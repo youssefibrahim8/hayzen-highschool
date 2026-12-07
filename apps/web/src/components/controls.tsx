@@ -33,6 +33,18 @@ export function Switch(props: {
 export interface SelectOption<V extends string> {
   readonly value: V;
   readonly label: ReactNode;
+  /** Options sharing a group render under one heading, in the order the groups first appear. */
+  readonly group?: string;
+}
+
+function groupOptions<V extends string>(options: ReadonlyArray<SelectOption<V>>) {
+  const groups: Array<{ label: string | undefined; options: SelectOption<V>[] }> = [];
+  for (const o of options) {
+    const last = groups.find((g) => g.label === o.group);
+    if (last) last.options.push(o);
+    else groups.push({ label: o.group, options: [o] });
+  }
+  return groups;
 }
 
 export function Select<V extends string>(props: {
@@ -67,13 +79,22 @@ export function Select<V extends string>(props: {
       <BaseSelect.Portal>
         <BaseSelect.Positioner sideOffset={6} alignItemWithTrigger={false} className="z-50 outline-none">
           <BaseSelect.Popup className="popup max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1">
-            {props.options.map((o) => (
-              <BaseSelect.Item key={o.value} value={o.value} className="menu-item justify-between pr-2">
-                <BaseSelect.ItemText>{o.label}</BaseSelect.ItemText>
-                <BaseSelect.ItemIndicator className="flex">
-                  <Check size={14} />
-                </BaseSelect.ItemIndicator>
-              </BaseSelect.Item>
+            {groupOptions(props.options).map((g, gi) => (
+              <BaseSelect.Group key={g.label ?? `group-${gi}`}>
+                {g.label && (
+                  <BaseSelect.GroupLabel className="px-2 pt-2 pb-1 text-2xs font-medium uppercase tracking-wide text-fg-subtle">
+                    {g.label}
+                  </BaseSelect.GroupLabel>
+                )}
+                {g.options.map((o) => (
+                  <BaseSelect.Item key={o.value} value={o.value} className="menu-item justify-between pr-2">
+                    <BaseSelect.ItemText>{o.label}</BaseSelect.ItemText>
+                    <BaseSelect.ItemIndicator className="flex">
+                      <Check size={14} />
+                    </BaseSelect.ItemIndicator>
+                  </BaseSelect.Item>
+                ))}
+              </BaseSelect.Group>
             ))}
           </BaseSelect.Popup>
         </BaseSelect.Positioner>

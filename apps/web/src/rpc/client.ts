@@ -80,6 +80,8 @@ const LONG_METHODS: ReadonlySet<string> = new Set([
   "brightspace.connect",
   "brightspace.syncNow",
   "university.syncAll",
+  "classroom.connect",
+  "classroom.syncNow",
   "ai.chatgpt.signIn",
   "ai.provider.test",
   "data.export",

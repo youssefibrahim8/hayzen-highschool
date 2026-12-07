@@ -825,6 +825,8 @@ export class SqliteEngine {
 
   applyBrightspaceSync(payload: {
     universityId: UniversityId;
+    /** Which LMS wrote these rows: "bs" Brightspace (default) or "gc" Google Classroom. Pruning only touches that LMS's rows. */
+    idPrefix?: "bs" | "gc" | undefined;
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -833,6 +835,7 @@ export class SqliteEngine {
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
     syncedAt: string;
   }): { coursesSynced: number; changesProposed: number; revision: number } {
+    const prefix = payload.idPrefix ?? "bs";
     return this.runRealDbTransaction(() => {
       const existingCourses = new Map(
         this.readAllJson<Course>("courses").map((c) => [c.id, c]),
@@ -844,20 +847,20 @@ export class SqliteEngine {
         const keepIds = new Set<string>(payload.courses.map((c) => c.id));
         const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");
         const delCourseAsmts = this.activeDb.prepare(
-          "DELETE FROM assessments WHERE course_id = ? AND id LIKE 'asmt_bs_%'",
+          `DELETE FROM assessments WHERE course_id = ? AND id LIKE 'asmt_${prefix}_%'`,
         );
         const delCourseMatsFts = this.activeDb.prepare("DELETE FROM material_chunks_fts WHERE course_id = ?");
         const delCourseMats = this.activeDb.prepare(
-          "DELETE FROM materials WHERE course_id = ? AND id LIKE 'mat_bs_%'",
+          `DELETE FROM materials WHERE course_id = ? AND id LIKE 'mat_${prefix}_%'`,
         );
         const delCourseSources = this.activeDb.prepare(
-          "DELETE FROM sources WHERE course_id = ? AND id LIKE 'src_bs_%'",
+          `DELETE FROM sources WHERE course_id = ? AND id LIKE 'src_${prefix}_%'`,
         );
         const delCourseAnnouncements = this.activeDb.prepare(
-          "DELETE FROM announcements WHERE course_id = ? AND id LIKE 'ann_bs_%'",
+          `DELETE FROM announcements WHERE course_id = ? AND id LIKE 'ann_${prefix}_%'`,
         );
         for (const [id] of existingCourses) {
-          if (id.startsWith("course_bs_") && !keepIds.has(id)) {
+          if (id.startsWith(`course_${prefix}_`) && !keepIds.has(id)) {
             delCourseAsmts.run(id);
             delCourseMatsFts.run(id);
             delCourseMats.run(id);
@@ -911,7 +914,7 @@ export class SqliteEngine {
           ).map((r) => r.external_id),
         );
         const delSyncedCourseAnns = this.activeDb.prepare(
-          "DELETE FROM announcements WHERE course_id = ? AND id LIKE 'ann_bs_%'",
+          `DELETE FROM announcements WHERE course_id = ? AND id LIKE 'ann_${prefix}_%'`,
         );
         for (const c of payload.courses) {
           delSyncedCourseAnns.run(c.id);
@@ -1009,10 +1012,14 @@ export class SqliteEngine {
       const detectedTerm = payload.courses
         .map((c) => c.term)
         .find((t) => t && t !== "Current Semester");
-      this.setMeta(this.activeDb, "term_label", detectedTerm ?? "Current Semester");
+      // Brightspace knows the real term ("Fall 2026"); Classroom only fills the label when nothing better is there.
+      const currentTerm = this.getMeta(this.activeDb, "term_label");
+      if (prefix === "bs" || !currentTerm || currentTerm === "Current Semester") {
+        this.setMeta(this.activeDb, "term_label", detectedTerm ?? "Current Semester");
+      }
 
       const conn: Connection = {
-        provider: "brightspace",
+        provider: prefix === "gc" ? "google_classroom" : "brightspace",
         universityId: payload.universityId,
         state: "connected",
         lastSuccessAt: payload.syncedAt,

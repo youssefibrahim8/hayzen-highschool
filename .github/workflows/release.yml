@@ -170,6 +170,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+        env:
+          # Optional Google OAuth "Desktop app" client for Google Classroom. Unset → Classroom shows
+          # "not available in this build" (see docs/operations/02_google-classroom.md).
+          HAYZEN_GOOGLE_CLIENT_ID: ${{ secrets.HAYZEN_GOOGLE_CLIENT_ID }}
+          HAYZEN_GOOGLE_CLIENT_SECRET: ${{ secrets.HAYZEN_GOOGLE_CLIENT_SECRET }}
 
       - name: Package installers
         shell: bash

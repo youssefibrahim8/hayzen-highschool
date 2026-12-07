@@ -13,9 +13,14 @@ export const PROVIDER_LABEL: Readonly<Record<ConnectionProvider, { readonly name
   brightspace: { name: "Brightspace", what: "Courses, assessments, grades, announcements" },
   banner_sis: { name: "SIS Portal", what: "Timetable, exams, official grades, holds" },
   uachieve_audit: { name: "Degree Audit", what: "Program requirements and remaining courses" },
+  google_classroom: { name: "Google Classroom", what: "Classes, classwork, returned grades, announcements" },
 };
 
+/** Platforms behind the school's own sign-in (one SSO session). Google Classroom signs in separately. */
 export const PROVIDER_ORDER: readonly ConnectionProvider[] = ["brightspace", "banner_sis", "uachieve_audit"];
+
+/** Every platform, for status dots and summaries. */
+export const ALL_PROVIDERS: readonly ConnectionProvider[] = [...PROVIDER_ORDER, "google_classroom"];
 
 export function connectionOf(
   connections: ReadonlyArray<Connection> | undefined,

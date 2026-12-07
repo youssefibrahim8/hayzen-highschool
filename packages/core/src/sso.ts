@@ -107,6 +107,9 @@ export function isPlatformSignInCompleteUrl(
       return isBannerHomeUrl(url, universityId);
     case "uachieve_audit":
       return Boolean(uni.audit && isPortalOriginReady(url, uni.audit.origin));
+    case "google_classroom":
+      // Classroom signs in through the system browser (OAuth), never the embedded sign-in window.
+      return false;
   }
 }
 

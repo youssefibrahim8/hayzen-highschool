@@ -46,6 +46,27 @@ Verified live against Carleton Central (`central.carleton.ca/prod/`):
 - Always enter `${audit.origin}${audit.listPath}` (`/selfservice/audit/list.html`) directly so Chromium completes the `/selfservice` SAML POST in one hop, and treat `/saml/(login|sso)` URLs or `name="SAMLRequest"|"SAMLResponse"|"wresult"` HTML as `redirectedToSso` rather than an empty audit list.
 - Once authenticated, sync locates the newest `read.html?...` link via `parseUAchieveLatestAuditLink` and parses requirement groups via `parseUAchieveAuditHtml`.
 
+## High Schools
+
+School profiles carry `level: "university" | "secondary"`. Secondary profiles have no `sis`/`audit`, so the SIS, exams, CGPA and Degree screens stay hidden; `letterGrades` + `failingGrade` give them their own grade labels.
+
+### Ontario VLE boards (Brightspace)
+- Ontario's Virtual Learning Environment is the Ministry's Brightspace at `https://<board>.elearningontario.ca`, one host per board, so the existing `brightspace_d2l` driver is reused unchanged. 53 boards are generated from `ONTARIO_VLE_BOARDS` in [`packages/core/src/universities.ts`](../../packages/core/src/universities.ts).
+- Every host was checked live (Dec 2026) with `GET /d2l/login?noredirect=1`; the board name comes from that page's `<title>`, so it matches what students see. The D2L Ontario page lists boards but loads their URLs by script, so it isn't a usable source.
+- **Sign-in provider (probed live, Dec 2026, in Electron with Hayzen's sign-in UA and client hints, no credentials):** 28 boards land on Microsoft Entra (`login.microsoftonline.com`) with the email field showing, 19 show the board's own Brightspace login page with buttons, Near North uses its own ADFS, and 5 land on Google sign-in: Halton DSB, Huron-Superior CDSB, Superior North CDSB, Upper Grand DSB and Windsor-Essex CDSB. **Google blocks sign-in from embedded browsers**, usually after the email step, so those five are tagged `signInProvider: "google"` and the UI warns and points to Google Classroom. Google's first page loaded without the block; past that is unverified without a real account.
+- No `instructorRoleIds` are set for boards (role ids differ per board and are unknown), so instructor lookup is skipped.
+- Not yet verified with a live board student account: the Brightspace parser assumptions (term names, course codes like `MCR3U-01`) came from university shells.
+
+### Google Classroom — `google_classroom`
+- **Why it's different:** Google refuses sign-in inside Electron/CEF, and Classroom's web app has no stable JSON a session cookie could reach. So Classroom uses the official **Classroom API** with installed-app OAuth (system browser + PKCE + `127.0.0.1` loopback), never the embedded partition. Setup: [operations/02_google-classroom.md](../operations/02_google-classroom.md).
+- **Under-18 accounts:** Google Workspace for Education blocks unconfigured third-party apps for users designated under 18. Most high-school students will need their school admin to allow Hayzen. The consent page then never redirects back, so the loopback waits until cancel/timeout; the UI explains this while waiting.
+- **It's an account, not a school:** Classroom sits next to any secondary profile (and alone in the `classroom` profile). Its rows use `course_gc_` / `asmt_gc_` / `src_gc_` / `ann_gc_` ids and the shared `applyBrightspaceSync(..., idPrefix: "gc")`, so a Brightspace sync never prunes Classroom rows and vice versa. Disconnecting the school leaves Classroom linked.
+- **UTC due dates:** `dueDate`/`dueTime` are UTC. "11:59 PM" in Toronto arrives as the next day 04:59 UTC; the local date must come from the instant. proto3 JSON omits zero fields, so `dueTime: {}` is 00:00 UTC.
+- **Stale classes:** teachers rarely archive, so `courseStates=ACTIVE` returns past years too. `selectActiveClassroomCourses` keeps classes with activity (course or coursework created/updated, or work due) in the last 120 days, newest first, capped at 15.
+- **Grades:** `assignedGrade` is only visible once returned. `TOTAL_POINTS` courses weight each item by its share of all points, which reproduces Classroom's Σearned/Σpossible. `WEIGHTED_CATEGORIES` become Hayzen categories (`weight` is percent × 10,000 in the API) with item shares by points.
+- **Privacy:** no roster scope; submissions are always `userId=me`; announcement author ids are ignored.
+- Not yet verified against a live Classroom account; parsing is covered by fixtures shaped from the API reference.
+
 ## Adding a New University or Platform Driver
 
 - **Adding a university that uses existing drivers (Brightspace / Banner / uAchieve):** Follow [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) and add a manifest entry in [`packages/core/src/universities.ts`](../../packages/core/src/universities.ts).

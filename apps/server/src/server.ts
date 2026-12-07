@@ -1,5 +1,7 @@
 import type { AiService, BrightspaceBridge, SecretStore, SemesterStore } from "./interfaces.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
+import { createGoogleClassroomAuth, resolveGoogleOAuthClient } from "./classroom/google-oauth.js";
+import { createClassroomService } from "./classroom/service.js";
 import { createDevFileSecretStore } from "./secrets/file-secret-store.js";
 import { createSqliteSemesterStore } from "./store/sqlite-store.js";
 import { startRpcServer, type StartedRpcServer } from "./rpc/ws-server.js";
@@ -12,6 +14,8 @@ export interface CreateServerOptions {
   readonly bridge?: BrightspaceBridge | null | undefined;
   readonly ai?: AiService | undefined;
   readonly openExternal?: ((url: string) => Promise<void>) | undefined;
+  /** Google OAuth client for Classroom. Omitted → read from HAYZEN_GOOGLE_CLIENT_ID/SECRET; null → Classroom off. */
+  readonly googleOAuthClient?: { clientId: string; clientSecret?: string | undefined } | null | undefined;
   readonly port?: number | undefined;
   readonly token?: string | undefined;
   readonly allowedOrigins?: ReadonlyArray<string> | undefined;
@@ -40,6 +44,15 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
   // Fast (<2ms, 0 BrowserWindows) cookie check so stale "connected" rows from a prior app launch
   // immediately reflect `needs_reauth` instead of showing misleading green dots until the user clicks Sync.
   await brightspace.reconcileSessionState().catch(() => undefined);
+  const classroom = createClassroomService({
+    store,
+    auth: createGoogleClassroomAuth({
+      secrets,
+      client: options.googleOAuthClient === undefined ? resolveGoogleOAuthClient() : options.googleOAuthClient,
+      openBrowser: options.openExternal,
+    }),
+    emitProgress: brightspace.emitProgress,
+  });
 
   let ai: AiService;
   if (options.ai) {
@@ -94,6 +107,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     store,
     secrets,
     brightspace,
+    classroom,
     bridge,
     ai,
     port: options.port,

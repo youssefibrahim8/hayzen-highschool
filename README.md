@@ -1,6 +1,6 @@
 # Hayzen
 
-**Your university life, understood.**
+**Your school life, understood. University and high school.**
 
 Hayzen is a **100% free, open-source, local-first AI desktop workspace** for university students. Sign in **once** through your university's built-in SSO browser (no IT admin approval needed) to bring your entire academic graph—**courses, live grades, course materials, weekly class timetable, official exam schedule & seat rows, official transcript & CGPA, holds, and degree audit**—into local SQLite on your own laptop, ready for any AI model you choose.
 
@@ -9,6 +9,7 @@ Hayzen is a **100% free, open-source, local-first AI desktop workspace** for uni
 - **1-click Sign in & Sync:** On single-SSO universities (like Carleton University), signing in once syncs Brightspace (courses, grades, and content), Carleton Central (Ellucian Banner SSB timetable, exams, and CGPA), and myAudit (uAchieve degree audit) together—with zero passwords stored in Hayzen, honest zero-window session checks, and automatic companion **Lab / Tutorial** shell merging.
 - **Resizable Side View & FSRS flashcards:** Open **PDF, PPTX, DOCX, and Markdown** course materials beside your chat with local **BM25 full-text search**, semantic highlights, **FSRS spaced-repetition flashcards**, and universal drag-and-drop into AI context chips.
 - **Zero-App-Store iPad companion:** Pair an iPad over local Wi-Fi from **Settings → iPad & Tablets** (opt in with `HAYZEN_ALLOW_LAN=1` or `lan-pairing.enabled`), scan the QR code in Safari, and tap **Add to Home Screen** for live Apple Pencil ink and Follow-Me page sync—no Mac or Apple Developer account needed.
+- **High school too:** All 53 Ontario school boards on the provincial VLE (Brightspace) are built in, with Ontario achievement levels. **Google Classroom** connects through Google's official API in your own browser (read-only, never classmates), on its own or next to your board's VLE. See [the user guide](./docs/user/README.md#high-school-students).
 - **Built for any university:** Reusable platform drivers (`brightspace_d2l`, `ellucian_banner_ssb`, `uachieve_audit`) + tiny declarative manifests mean any student can add their school in under 40 lines. See [CONTRIBUTING-UNIVERSITIES.md](./CONTRIBUTING-UNIVERSITIES.md).
 - **AI-first, model-agnostic:** Use your existing local subscriptions (**Claude Code**, **Antigravity / Gemini**, **Codex**), **Sign in with ChatGPT**, **Ollama** (100% offline & free), or any API key (**Anthropic**, **Gemini**, **OpenAI / OpenRouter / Groq**)—with deterministic academic tools and server-verified `[S:id]` citations.
 - **Code computes, AI interprets:** Course grades, drop-lowest rules, minimum-exam hurdles, CGPA projections, and open study slots are calculated deterministically in `@hayzen/core`. AI suggestions always land in your **Inbox** with transactional Approve / Dismiss / Undo.

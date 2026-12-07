@@ -859,12 +859,12 @@ export default function TodayPage() {
           action={
             mode === "live" ? (
               <Button size="sm" onClick={() => setConnectOpen(true)}>
-                Connect your university
+                Connect your school
               </Button>
             ) : undefined
           }
         >
-          Your classes, exams, deadlines and tasks appear here once your university is connected.
+          Your classes, exams, deadlines and tasks appear here once your school is connected.
         </EmptyNote>
       ) : (
         <div className="grid gap-x-8 xl:grid-cols-[minmax(0,1fr)_340px]">

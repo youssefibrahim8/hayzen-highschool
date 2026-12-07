@@ -21,6 +21,8 @@ import { cx, relativeTime } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useUi } from "~/state/store";
 import { Progress } from "./bits";
+import { isSecondary, lmsName, schoolOptions } from "~/lib/schools";
+import { ClassroomConnect } from "./ClassroomConnect";
 import { FieldLabel, Select } from "./controls";
 
 /** University manifests from the server, falling back to the bundled list on older servers. */
@@ -51,9 +53,16 @@ const CAPABILITIES: ReadonlyArray<{ readonly key: keyof UniversityManifestSummar
 
 export function CapabilityChips({ summary }: { readonly summary: UniversityManifestSummary | undefined }) {
   if (!summary) return null;
+  // High schools have no SIS, exams portal or degree audit in Hayzen; showing them as "off" is just noise.
+  const chips = isSecondary(summary)
+    ? [
+        { key: "lms" as const, label: lmsName(summary) },
+        { key: "googleClassroom" as const, label: "Google Classroom" },
+      ]
+    : CAPABILITIES;
   return (
     <ul className="flex flex-wrap gap-1.5">
-      {CAPABILITIES.map(({ key, label }) => {
+      {chips.map(({ key, label }) => {
         const on = summary.capabilities[key];
         return (
           <li key={key}>
@@ -123,7 +132,7 @@ function PlatformRow(props: {
           )}
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {supported ? meta.what : "Not configured for this university yet"}
+          {supported ? meta.what : "Not configured for this school yet"}
         </p>
         {supported && conn?.error && !isActivelySyncing && (effectiveState === "error" || effectiveState === "needs_reauth") && (
           <p className="mt-1 text-xs leading-relaxed text-destructive-foreground">{conn.error}</p>
@@ -191,7 +200,12 @@ export function ConnectSheet() {
     brightspace: summary?.capabilities.lms ?? true,
     banner_sis: summary?.capabilities.timetable ?? false,
     uachieve_audit: summary?.capabilities.degreeAudit ?? false,
+    // Classroom has its own Google sign-in and its own row below; the school sign-in never covers it.
+    google_classroom: false,
   };
+  const secondary = isSecondary(summary);
+  const hasSchoolLms = summary?.capabilities.lms ?? true;
+  const listedProviders = secondary ? PROVIDER_ORDER.filter((p) => supported[p]) : PROVIDER_ORDER;
 
   const connFor = (p: ConnectionProvider): Connection | undefined =>
     p === "brightspace" ? bs : connectionOf(connections, p);
@@ -295,18 +309,20 @@ export function ConnectSheet() {
     <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
       <DialogPopup className="max-w-[560px]">
         <DialogHeader>
-          <DialogTitle>Connect your university</DialogTitle>
+          <DialogTitle>Connect your school</DialogTitle>
           <DialogDescription>
-            Sign in once through your university's official login page. Hayzen syncs your courses, timetable, exams, and degree audit locally — your password never touches Hayzen.
+            {secondary
+              ? "Sign in through your school board's own login page, and connect Google Classroom if your teachers use it. Hayzen keeps your classes, work and grades on this computer — your password never touches Hayzen."
+              : "Sign in once through your university's official login page. Hayzen syncs your courses, timetable, exams, and degree audit locally — your password never touches Hayzen."}
           </DialogDescription>
         </DialogHeader>
 
         <DialogPanel>
-          <FieldLabel label="University">
+          <FieldLabel label="School">
             <Select
-              label="University"
+              label="School"
               value={university}
-              options={universities.map((u) => ({ value: u.id, label: u.name }))}
+              options={schoolOptions(universities)}
               onChange={setUniversity}
               disabled={anyConnected || busy || syncing}
             />
@@ -324,12 +340,24 @@ export function ConnectSheet() {
             </Alert>
           )}
 
+          {hasSchoolLms && summary?.signInProvider === "google" && (
+            <Alert variant="warning" size="compact">
+              <AlertCircle />
+              <AlertTitle>{profile.shortName} signs in with Google</AlertTitle>
+              <AlertDescription>
+                Google sometimes refuses to sign in inside apps. If the sign-in window shows "This browser or app may not be
+                secure", connect Google Classroom below instead, or add your work by hand.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {listedProviders.length > 0 && (
           <ul
             className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
             role="status"
             aria-live="polite"
           >
-            {PROVIDER_ORDER.map((p) => (
+            {listedProviders.map((p) => (
               <PlatformRow
                 key={p}
                 provider={p}
@@ -342,6 +370,13 @@ export function ConnectSheet() {
               />
             ))}
           </ul>
+          )}
+
+          {summary?.capabilities.googleClassroom && (
+            <div className="rounded-xl border border-border bg-card px-3.5 py-3">
+              <ClassroomConnect />
+            </div>
+          )}
 
           {(syncing || syncLog.length > 0) && (
             <div className="space-y-2 rounded-xl border border-border bg-card px-3.5 py-3">
@@ -434,7 +469,7 @@ export function ConnectSheet() {
           <div className="flex gap-2.5 text-xs text-muted-foreground">
             <GitPullRequest className="mt-0.5 size-3.5 flex-none" />
             <p className="leading-relaxed">
-              <span className="font-medium text-foreground">Don't see your university?</span> Hayzen is open source — add your school's manifest in{" "}
+              <span className="font-medium text-foreground">Don't see your school?</span> High schools can pick "Other high school (Google Classroom)". Hayzen is open source — add your school's manifest in{" "}
               <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">packages/core/src/universities.ts</code>{" "}
               and open a PR so every student at your school benefits.
             </p>
@@ -443,7 +478,7 @@ export function ConnectSheet() {
 
         <DialogFooter className="flex-wrap justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            {(!anyConnected || anyNeedsReauth) && (
+            {hasSchoolLms && (!anyConnected || anyNeedsReauth) && (
               <Button
                 variant={anyConnected ? "outline" : "default"}
                 disabled={busy || syncing || mode === "offline"}

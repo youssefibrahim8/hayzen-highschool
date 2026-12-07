@@ -335,6 +335,22 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "brightspace.syncNow":
       case "brightspace.disconnect":
         return this.unavailable("Connecting Brightspace");
+      case "classroom.status":
+      case "classroom.cancelConnect":
+        return {
+          connection: this.semester.connections.find((c) => c.provider === "google_classroom") ?? {
+            provider: "google_classroom",
+            universityId: this.settings.universityId,
+            state: "disconnected",
+            courseCount: 0,
+          },
+          configured: false,
+          inProgress: false,
+        };
+      case "classroom.connect":
+      case "classroom.syncNow":
+      case "classroom.disconnect":
+        return this.unavailable("Connecting Google Classroom");
       case "ai.providers.list":
       case "ai.provider.save":
       case "ai.provider.test":

@@ -130,8 +130,17 @@ export const PlatformDriverKindSchema = z.enum([
   "uachieve_audit",
   "canvas_lms",
   "moodle_lms",
+  "google_classroom",
 ]);
 export type PlatformDriverKind = z.infer<typeof PlatformDriverKindSchema>;
+
+/** University/college vs. high school. Decides which features and wording a school gets. */
+export const SchoolLevelSchema = z.enum(["university", "secondary"]);
+export type SchoolLevel = z.infer<typeof SchoolLevelSchema>;
+
+/** Who runs the school's sign-in page. Google sign-in is often refused inside embedded browsers. */
+export const SchoolSignInProviderSchema = z.enum(["microsoft", "google", "other"]);
+export type SchoolSignInProvider = z.infer<typeof SchoolSignInProviderSchema>;
 
 export const UniversityManifestSummarySchema = z.object({
   id: UniversityIdSchema,
@@ -140,6 +149,10 @@ export const UniversityManifestSummarySchema = z.object({
   domain: z.string(),
   portalName: z.string(),
   gpaMaximum: z.number(),
+  level: SchoolLevelSchema.default("university"),
+  /** Grouping label for pickers, e.g. "Ontario". */
+  region: z.string().max(80).optional(),
+  signInProvider: SchoolSignInProviderSchema.optional(),
   drivers: z.array(PlatformDriverKindSchema),
   capabilities: z.object({
     lms: z.boolean(),
@@ -148,6 +161,8 @@ export const UniversityManifestSummarySchema = z.object({
     officialGrades: z.boolean(),
     degreeAudit: z.boolean(),
     singleSso: z.boolean(),
+    /** Google Classroom can be connected next to (or instead of) the school's LMS. */
+    googleClassroom: z.boolean().default(false),
   }),
 });
 export type UniversityManifestSummary = z.infer<typeof UniversityManifestSummarySchema>;
@@ -406,6 +421,8 @@ export const SourceKindSchema = z.enum([
   "brightspace_grade",
   "brightspace_calendar",
   "brightspace_file",
+  "classroom_coursework",
+  "classroom_announcement",
   "banner_schedule",
   "banner_exam",
   "banner_grades",
@@ -511,7 +528,7 @@ export const ConnectionStateSchema = z.enum([
 ]);
 export type ConnectionState = z.infer<typeof ConnectionStateSchema>;
 
-export const ConnectionProviderSchema = z.enum(["brightspace", "banner_sis", "uachieve_audit"]);
+export const ConnectionProviderSchema = z.enum(["brightspace", "banner_sis", "uachieve_audit", "google_classroom"]);
 export type ConnectionProvider = z.infer<typeof ConnectionProviderSchema>;
 
 export const ConnectionSchema = z.object({
@@ -524,6 +541,17 @@ export const ConnectionSchema = z.object({
   courseCount: z.number().int().min(0).default(0),
 });
 export type Connection = z.infer<typeof ConnectionSchema>;
+
+/** Google Classroom link state. Tokens never leave the server; the client sees only this. */
+export const ClassroomStatusSchema = z.object({
+  connection: ConnectionSchema,
+  /** False when this build ships without a Google OAuth client, so Classroom can't be connected. */
+  configured: z.boolean(),
+  /** Google account the student signed in with (shown so they can tell school and personal accounts apart). */
+  email: z.string().max(320).optional(),
+  inProgress: z.boolean().default(false),
+});
+export type ClassroomStatus = z.infer<typeof ClassroomStatusSchema>;
 
 export const SyncProgressEventSchema = z.object({
   platform: ConnectionProviderSchema.optional(),

@@ -203,7 +203,7 @@ export default function CoursesPage() {
           action={
             mode === "live" ? (
               <Button size="sm" onClick={() => setConnectOpen(true)}>
-                Connect your university
+                Connect your school
               </Button>
             ) : undefined
           }

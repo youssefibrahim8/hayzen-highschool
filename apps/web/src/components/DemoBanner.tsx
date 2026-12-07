@@ -21,7 +21,7 @@ export function DemoBanner() {
       {error && <span className="text-destructive-foreground">{error}</span>}
       <span className="ml-auto flex items-center gap-1.5">
         <Button size="xs" onClick={() => setConnectOpen(true)}>
-          Connect your university
+          Connect your school
         </Button>
         <Button
           size="xs"

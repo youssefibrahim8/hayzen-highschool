@@ -8,6 +8,14 @@ Hayzen is designed so any student from any university can add first-class suppor
 | **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb` | Carleton Central, McGill Minerva, Dalhousie, MUN, hundreds of Banner schools |
 | **Degree Audit** (remaining graduation requirements, major CGPA) | `uachieve_audit` | Carleton myAudit, uOttawa, dozens of uAchieve schools |
 
+## High Schools
+
+High schools are school profiles with `level: "secondary"`. They get no CGPA, SIS or degree-audit UI, can use their own grade labels (`letterGrades` + `failingGrade`), and offer **Google Classroom** next to their LMS.
+
+- **Ontario boards on the VLE** are generated from one table, `ONTARIO_VLE_BOARDS` in [packages/core/src/universities.ts](packages/core/src/universities.ts): `[id, name, shortName, signInProvider?]`, where `id` is the board's `https://<id>.elearningontario.ca` host. To add a missing board, check `https://<id>.elearningontario.ca/d2l/login?noredirect=1` answers with the board's name in its `<title>`, then add one line. Set `signInProvider` to `"google"` if `/d2l/login` redirects to `accounts.google.com` (the UI then warns students that Google may refuse the embedded sign-in), or `"microsoft"` for `sts.windows.net`.
+- **Other high schools on Brightspace:** call `ontarioVleBoard()`'s shape by hand (`level: "secondary"`, `region`, your `lms.origin`).
+- **Google Classroom** needs no per-school entry: it works for any Google account, and schools not listed can pick "Other high school (Google Classroom)".
+
 ## How Single-SSO Works
 When your university uses one shared Identity Provider (Microsoft Entra, ADFS, Shibboleth, CAS), Hayzen stores cookies in one isolated Electron partition per school. Signing in **once** automatically authenticates your LMS, SIS, and Degree Audit with zero passwords stored in Hayzen and zero IT admin registration required.
 

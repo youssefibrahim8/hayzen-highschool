@@ -1,5 +1,5 @@
 import type { ThreadId } from "@hayzen/contracts";
-import { getUniversity } from "@hayzen/core";
+import { getUniversity, schoolLevel } from "@hayzen/core";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   ArrowDownToLine,
@@ -28,7 +28,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
-import { CONNECTION_WORD, lastSyncAt, overallState, PROVIDER_LABEL, PROVIDER_ORDER, connectionOf, stateDot } from "~/lib/connections";
+import { ALL_PROVIDERS, CONNECTION_WORD, lastSyncAt, overallState, PROVIDER_LABEL, connectionOf, stateDot } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { primaryUpdateAction, shouldShowUpdatePill } from "~/lib/updates";
 import { useDesktopUpdate } from "~/lib/useDesktopUpdate";
@@ -459,7 +459,7 @@ function UniversityBar() {
           type="button"
           onClick={() => setConnectOpen(true)}
           className="flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-sidebar-row-hover"
-          title="Manage university connection"
+          title="Manage school connection"
         >
           <span className="grid size-6 flex-none place-items-center rounded-md bg-primary/12 text-2xs font-bold text-primary">
             {uni.shortName.slice(0, 2).toUpperCase()}
@@ -469,9 +469,9 @@ function UniversityBar() {
             <span className="block truncate text-xs tabular-nums text-sidebar-muted-foreground">{line}</span>
           </span>
           <span className="flex flex-none items-center gap-1" aria-hidden>
-            {PROVIDER_ORDER.map((p) => {
+            {ALL_PROVIDERS.map((p) => {
               const c = connectionOf(connections, p);
-              if (!c && p !== "brightspace") return null;
+              if (!c && (p !== "brightspace" || !uni.lms)) return null;
               return <span key={p} title={`${PROVIDER_LABEL[p].name}: ${CONNECTION_WORD[c?.state ?? "disconnected"]}`} className={cx("size-1.5 rounded-full", stateDot(c?.state))} />;
             })}
           </span>
@@ -524,7 +524,11 @@ function UniversityBar() {
 
 export function Sidebar() {
   const { sidebarOpen, setSidebarOpen, setPaletteOpen, requestNewChat } = useUi();
+  const { settings, semester } = useHayzen();
   const navigate = useNavigate();
+  // High schools have no transcript or degree audit in Hayzen, so the Degree page would always be empty.
+  const highSchool = schoolLevel(getUniversity(settings?.universityId ?? semester?.universityId ?? "carleton")) === "secondary";
+  const nav = highSchool ? NAV.filter((item) => item.to !== "/degree") : NAV;
 
   const newChat = () => {
     requestNewChat();
@@ -570,7 +574,7 @@ export function Sidebar() {
         <div className="mx-(--sidebar-content-inset) my-2 h-px flex-none bg-sidebar-border" />
 
         <ul className="flex flex-none flex-col gap-0.5 px-(--sidebar-content-inset)">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <li key={item.to}>
               <Link
                 to={item.to}

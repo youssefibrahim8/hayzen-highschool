@@ -15,6 +15,7 @@ import {
   AssessmentStateSchema,
   ChangeIdSchema,
   ChangeSchema,
+  ClassroomStatusSchema,
   ConnectionProviderSchema,
   ConnectionSchema,
   CourseColorSchema,
@@ -318,6 +319,42 @@ export const RPC_METHODS = {
     kind: "unary",
     input: EmptyInput,
     output: ConnectionSchema,
+  }),
+
+  // Google Classroom (official API, system-browser OAuth; works next to any school's LMS)
+  "classroom.status": defineMethod({
+    name: "classroom.status",
+    kind: "unary",
+    input: EmptyInput,
+    output: ClassroomStatusSchema,
+  }),
+  "classroom.connect": defineMethod({
+    name: "classroom.connect",
+    kind: "unary",
+    input: EmptyInput,
+    output: ClassroomStatusSchema,
+  }),
+  "classroom.cancelConnect": defineMethod({
+    name: "classroom.cancelConnect",
+    kind: "unary",
+    input: EmptyInput,
+    output: ClassroomStatusSchema,
+  }),
+  "classroom.syncNow": defineMethod({
+    name: "classroom.syncNow",
+    kind: "unary",
+    input: EmptyInput,
+    output: z.object({
+      connection: ConnectionSchema,
+      coursesSynced: z.number().int().min(0),
+      changesProposed: z.number().int().min(0),
+    }),
+  }),
+  "classroom.disconnect": defineMethod({
+    name: "classroom.disconnect",
+    kind: "unary",
+    input: EmptyInput,
+    output: ClassroomStatusSchema,
   }),
   "sync.progress": defineMethod({
     name: "sync.progress",

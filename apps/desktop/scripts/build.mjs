@@ -45,6 +45,12 @@ await Promise.all([
     minify: true,
     external,
     plugins: [lazyAiExternalPlugin, lazyUpdaterExternalPlugin],
+    // Google Classroom's OAuth client is baked in at build time (a Desktop-app client id is public by
+    // design). Empty when unset, and the app then reports Classroom as unavailable.
+    define: {
+      __HAYZEN_GOOGLE_CLIENT_ID__: JSON.stringify(process.env.HAYZEN_GOOGLE_CLIENT_ID ?? ""),
+      __HAYZEN_GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.HAYZEN_GOOGLE_CLIENT_SECRET ?? ""),
+    },
     entryPoints: [resolve(desktopDir, "src/main.ts")],
     outfile: resolve(outDir, "main.cjs"),
   }),

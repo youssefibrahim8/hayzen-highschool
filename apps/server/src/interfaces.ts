@@ -205,8 +205,10 @@ export interface SemesterStore {
   // Sync persistence
   readonly getConnection: () => Promise<Connection>;
   readonly saveConnection: (connection: Connection) => Promise<Connection>;
+  /** Writes one LMS's synced courses. `idPrefix` "gc" stores Google Classroom rows next to Brightspace ("bs") ones. */
   readonly applyBrightspaceSync: (payload: {
     universityId: UniversityId;
+    idPrefix?: "bs" | "gc" | undefined;
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;

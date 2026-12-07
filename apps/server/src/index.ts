@@ -3,6 +3,7 @@ export * from "./server.js";
 export * from "./tools/registry.js";
 export * from "./brightspace/parser.js";
 export * from "./brightspace/sync.js";
+export { resolveGoogleOAuthClient } from "./classroom/google-oauth.js";
 export * from "./store/sqlite-store.js";
 export * from "./secrets/file-secret-store.js";
 export * from "./sync/pairing.js";

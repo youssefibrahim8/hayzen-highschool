@@ -12,7 +12,7 @@ Download Hayzen from [hayzen.ca](https://hayzen.ca) or the [latest GitHub releas
 
 Hayzen checks for updates in the background. When one is out, an **Update available** pill appears at the bottom of the sidebar: click it to download, then **Restart to update**. Nothing downloads or installs without your click, and your data stays where it is. **Settings → Updates** shows your version, lets you check by hand, and switches between **Stable** releases and **Nightly** builds of the newest changes.
 
-## 1. Connect Your University (1-Click Sign in & Sync)
+## 1. Connect Your School (1-Click Sign in & Sync)
 
 The first time you open Hayzen, a one-page setup asks for two things: your university, and (optionally) an AI. It finds Claude Code, Codex and Antigravity already installed on your computer, so using one is a single click. You can skip setup with **Explore sample data first** and come back any time from **Settings → University → Open setup**. Quitting halfway is fine: setup picks up where you left off.
 
@@ -28,6 +28,18 @@ To connect later, or to sign in again:
 **How Hayzen keeps your course list honest and clean:**
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
 - **Automatic Lab / Tutorial merging:** Companion Brightspace shells (such as separate Lab or Tutorial sections) are automatically merged into their parent course so deadlines, files, and grades stay in one place.
+
+### High school students
+
+Hayzen works for high school too:
+
+- **Ontario school boards (the VLE):** pick your board under **Ontario high schools (VLE)** — e.g. *Ottawa-Carleton District School Board* — and click **Sign in**. Your board's VLE is Brightspace, so you sign in on your board's own page and Hayzen syncs your courses, assignments, quizzes, grades and announcements. Marks show as Ontario achievement levels (Level 4+ … Level 1-, R below 50%).
+- **Google Classroom:** in **Settings → School**, click **Connect** on the Google Classroom row. Google opens in your normal browser; sign in with your school Google account and allow access. Hayzen reads your classes, your own classwork and returned grades, and class announcements. It can't see classmates.
+  - **"Access blocked" or "needs admin approval"?** Many schools don't let students under 18 use apps until an admin approves them. Ask your school's IT team to allow Hayzen, or add your work by hand in the meantime.
+- **School not listed?** Pick **Other high school (Google Classroom)** to use Classroom on its own.
+- **Your board signs in with Google** (Halton, Huron-Superior Catholic, Superior North Catholic, Upper Grand, Windsor-Essex Catholic)? Google sometimes refuses to sign in inside apps. If the sign-in window says "This browser or app may not be secure", use Google Classroom instead.
+
+High schools don't show CGPA, the SIS timetable or the degree audit, since those are university systems.
 
 Don't see your university yet? Anyone can add a school in under 40 lines — see [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) or file a [University integration request](../../.github/ISSUE_TEMPLATE/university_request.yml).
 

@@ -1,4 +1,10 @@
-import type { PlatformDriverKind, UniversityId, UniversityManifestSummary } from "@hayzen/contracts";
+import type {
+  PlatformDriverKind,
+  SchoolLevel,
+  SchoolSignInProvider,
+  UniversityId,
+  UniversityManifestSummary,
+} from "@hayzen/contracts";
 
 export interface BrightspaceDriverConfig {
   readonly driver: "brightspace_d2l";
@@ -59,6 +65,20 @@ export interface UniversityProfile {
   readonly lms?: BrightspaceDriverConfig;
   readonly sis?: BannerSsbDriverConfig;
   readonly audit?: UAchieveAuditDriverConfig;
+  /** "university" (default) or "secondary" for high schools. Secondary schools get no CGPA, SIS or degree audit UI. */
+  readonly level?: SchoolLevel;
+  /** Grouping label for school pickers, e.g. "Ontario". */
+  readonly region?: string;
+  /** Who runs the sign-in page. Google sign-in may refuse to load inside Hayzen's embedded window. */
+  readonly signInProvider?: SchoolSignInProvider;
+  /** Label below the lowest `letterGrades` cut-off (default "F"; Ontario secondary uses "R"). */
+  readonly failingGrade?: string;
+  /** Offer Google Classroom next to (or instead of) the LMS. Defaults to true for secondary schools. */
+  readonly googleClassroom?: boolean;
+}
+
+export function schoolLevel(profile: Pick<UniversityProfile, "level">): SchoolLevel {
+  return profile.level ?? "university";
 }
 
 const CARLETON_GRADE_POINTS: Readonly<Record<string, number>> = {
@@ -90,6 +110,147 @@ const UOTTAWA_GRADE_POINTS: Readonly<Record<string, number>> = {
   D: 1,
   E: 0,
   F: 0,
+};
+
+
+/**
+ * Ontario achievement-level chart for secondary marks (percent → level), as used on Ontario
+ * report cards and rubrics. Below 50% is "R" (credit not yet earned).
+ */
+const ONTARIO_SECONDARY_LEVELS: ReadonlyArray<readonly [string, number]> = [
+  ["Level 4+", 95],
+  ["Level 4", 87],
+  ["Level 4-", 80],
+  ["Level 3+", 77],
+  ["Level 3", 73],
+  ["Level 3-", 70],
+  ["Level 2+", 67],
+  ["Level 2", 63],
+  ["Level 2-", 60],
+  ["Level 1+", 57],
+  ["Level 1", 53],
+  ["Level 1-", 50],
+];
+
+/**
+ * Ontario's Virtual Learning Environment (VLE) is Brightspace, run by the Ministry of Education at
+ * `https://<board>.elearningontario.ca` for each school board. Every host below was checked live
+ * (Dec 2026): `/d2l/login` answers, and the board name is the login page's own title. The sign-in
+ * provider is where `/d2l/login` lands in an Electron window set up like Hayzen's sign-in window
+ * (Microsoft Entra, Google SAML, or the board's own ADFS); unset when the board shows its own
+ * login page with several buttons.
+ * Boards not listed here either were not found under an obvious host name or don't use the VLE.
+ */
+const ONTARIO_VLE_BOARDS: ReadonlyArray<readonly [id: string, name: string, shortName: string, signIn?: SchoolSignInProvider]> = [
+  ["adsb", "Algoma District School Board", "Algoma DSB", "microsoft"],
+  ["alcdsb", "Algonquin and Lakeshore Catholic District School Board", "ALCDSB", "microsoft"],
+  ["amdsb", "Avon Maitland District School Board", "Avon Maitland DSB", "microsoft"],
+  ["bwdsb", "Bluewater District School Board", "Bluewater DSB", "microsoft"],
+  ["bhncdsb", "Brant Haldimand Norfolk Catholic District School Board", "BHNCDSB"],
+  ["bgcdsb", "Bruce-Grey Catholic District School Board", "Bruce-Grey CDSB", "microsoft"],
+  ["cdsbeo", "Catholic District School Board of Eastern Ontario", "CDSBEO", "microsoft"],
+  ["dsbn", "District School Board of Niagara", "DSBN", "microsoft"],
+  ["dpcdsb", "Dufferin-Peel Catholic District School Board", "Dufferin-Peel CDSB", "microsoft"],
+  ["durham", "Durham District School Board", "Durham DSB", "microsoft"],
+  ["gedsb", "Grand Erie District School Board", "Grand Erie DSB", "microsoft"],
+  ["gecdsb", "Greater Essex County District School Board", "Greater Essex DSB", "microsoft"],
+  ["hcdsb", "Halton Catholic District School Board", "Halton CDSB", "microsoft"],
+  ["hdsb", "Halton District School Board", "Halton DSB", "google"],
+  ["hwcdsb", "Hamilton-Wentworth Catholic District School Board", "HWCDSB", "microsoft"],
+  ["hwdsb", "Hamilton-Wentworth District School Board", "HWDSB", "microsoft"],
+  ["hpedsb", "Hastings and Prince Edward District School Board", "HPEDSB", "microsoft"],
+  ["hpcdsb", "Huron Perth Catholic District School Board", "Huron Perth CDSB"],
+  ["hscdsb", "Huron-Superior Catholic District School Board", "Huron-Superior CDSB", "google"],
+  ["kprdsb", "Kawartha Pine Ridge District School Board", "KPRDSB", "microsoft"],
+  ["kpdsb", "Keewatin-Patricia District School Board", "Keewatin-Patricia DSB"],
+  ["kcdsb", "Kenora Catholic District School Board", "Kenora CDSB", "microsoft"],
+  ["lkdsb", "Lambton Kent District School Board", "Lambton Kent DSB", "microsoft"],
+  ["ldsb", "Limestone District School Board", "Limestone DSB", "microsoft"],
+  ["ldcsb", "London District Catholic School Board", "London Catholic", "microsoft"],
+  ["nndsb", "Near North District School Board", "Near North DSB", "other"],
+  ["ncdsb", "Northeastern Catholic District School Board", "Northeastern CDSB"],
+  ["npsc", "Nipissing-Parry Sound Catholic District School Board", "NPSCDSB", "microsoft"],
+  ["ocsb", "Ottawa Catholic School Board", "OCSB"],
+  ["ocdsb", "Ottawa-Carleton District School Board", "OCDSB", "microsoft"],
+  ["pdsb", "Peel District School Board", "Peel DSB", "microsoft"],
+  ["pvnccdsb", "Peterborough Victoria Northumberland and Clarington Catholic District School Board", "PVNC Catholic", "microsoft"],
+  ["rdsb", "Rainbow District School Board", "Rainbow DSB"],
+  ["rrdsb", "Rainy River District School Board", "Rainy River DSB", "microsoft"],
+  ["rccdsb", "Renfrew County Catholic District School Board", "Renfrew County CDSB", "microsoft"],
+  ["rcdsb", "Renfrew County District School Board", "Renfrew County DSB"],
+  ["sccdsb", "St. Clair Catholic District School Board", "St. Clair CDSB", "microsoft"],
+  ["scdsb", "Simcoe County District School Board", "Simcoe County DSB", "microsoft"],
+  ["smcdsb", "Simcoe Muskoka Catholic District School Board", "Simcoe Muskoka CDSB", "microsoft"],
+  ["sncdsb", "Superior North Catholic District School Board", "Superior North CDSB", "google"],
+  ["sgdsb", "Superior-Greenstone District School Board", "Superior-Greenstone DSB", "microsoft"],
+  ["tvdsb", "Thames Valley District School Board", "Thames Valley DSB"],
+  ["tbcdsb", "Thunder Bay Catholic District School Board", "Thunder Bay CDSB"],
+  ["tcdsb", "Toronto Catholic District School Board", "TCDSB", "microsoft"],
+  ["tdsb", "Toronto District School Board", "TDSB", "microsoft"],
+  ["tldsb", "Trillium Lakelands District School Board", "Trillium Lakelands DSB"],
+  ["ucdsb", "Upper Canada District School Board", "Upper Canada DSB", "microsoft"],
+  ["ugdsb", "Upper Grand District School Board", "Upper Grand DSB", "google"],
+  ["wcdsb", "Waterloo Catholic District School Board", "Waterloo CDSB", "microsoft"],
+  ["wrdsb", "Waterloo Region District School Board", "Waterloo Region DSB", "microsoft"],
+  ["wecdsb", "Windsor-Essex Catholic District School Board", "Windsor-Essex CDSB", "google"],
+  ["ycdsb", "York Catholic District School Board", "York CDSB", "microsoft"],
+  ["yrdsb", "York Region District School Board", "YRDSB"],
+];
+
+/** Builds a high-school profile for an Ontario board that uses the provincial Brightspace VLE. */
+export function ontarioVleBoard(
+  id: string,
+  name: string,
+  shortName: string,
+  signInProvider?: SchoolSignInProvider,
+): UniversityProfile {
+  const origin = `https://${id}.elearningontario.ca`;
+  return {
+    id,
+    name,
+    shortName,
+    domain: `${id}.elearningontario.ca`,
+    brightspaceOrigin: origin,
+    portalName: "the VLE",
+    portalUrl: `${origin}/`,
+    // Ontario secondary marks are percentages; the "GPA" is the credit average out of 100.
+    gpaMaximum: 100,
+    courseExample: "MCR3U",
+    letterGrades: ONTARIO_SECONDARY_LEVELS,
+    gradePoints: {},
+    failingGrade: "R",
+    level: "secondary",
+    region: "Ontario",
+    googleClassroom: true,
+    ...(signInProvider ? { signInProvider } : {}),
+    lms: { driver: "brightspace_d2l", origin },
+  };
+}
+
+/**
+ * For students whose school is not listed (or uses only Google Classroom): no school LMS, just
+ * Classroom and Hayzen's own planner. Percent grades, no letter scale.
+ */
+const GOOGLE_CLASSROOM_ONLY: UniversityProfile = {
+  id: "classroom",
+  name: "Other high school (Google Classroom)",
+  shortName: "High school",
+  domain: "classroom.google.com",
+  brightspaceOrigin: "https://classroom.google.com",
+  portalName: "Google Classroom",
+  portalUrl: "https://classroom.google.com/",
+  gpaMaximum: 100,
+  courseExample: "English 10",
+  letterGrades: [
+    ["A", 90],
+    ["B", 80],
+    ["C", 70],
+    ["D", 60],
+  ],
+  gradePoints: {},
+  level: "secondary",
+  signInProvider: "google",
+  googleClassroom: true,
 };
 
 const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
@@ -177,6 +338,11 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
   },
 });
 
+for (const [id, name, shortName, signIn] of ONTARIO_VLE_BOARDS) {
+  BUILTIN_UNIVERSITIES[id] = ontarioVleBoard(id, name, shortName, signIn);
+}
+BUILTIN_UNIVERSITIES[GOOGLE_CLASSROOM_ONLY.id] = GOOGLE_CLASSROOM_ONLY;
+
 export const UNIVERSITIES: Readonly<Record<string, UniversityProfile>> = BUILTIN_UNIVERSITIES;
 
 const RESERVED_PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -222,6 +388,9 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
     if (u.lms) drivers.push(u.lms.driver);
     if (u.sis) drivers.push(u.sis.driver);
     if (u.audit) drivers.push(u.audit.driver);
+    const level = schoolLevel(u);
+    const classroom = u.googleClassroom ?? level === "secondary";
+    if (classroom) drivers.push("google_classroom");
     return {
       id: u.id,
       name: u.name,
@@ -229,6 +398,9 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
       domain: u.domain,
       portalName: u.portalName,
       gpaMaximum: u.gpaMaximum,
+      level,
+      ...(u.region ? { region: u.region } : {}),
+      ...(u.signInProvider ? { signInProvider: u.signInProvider } : {}),
       drivers,
       capabilities: {
         lms: Boolean(u.lms),
@@ -237,6 +409,7 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
         officialGrades: Boolean(u.sis),
         degreeAudit: Boolean(u.audit),
         singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis),
+        googleClassroom: classroom,
       },
     };
   });
@@ -251,7 +424,7 @@ export function universityLetterGrade(
   const uni = getUniversity(universityId);
   const value = finalRounding && uni.id === "uottawa" ? Math.round(percent) : percent;
   const match = uni.letterGrades.find(([, min]) => value >= min);
-  return match ? match[0] : "F";
+  return match ? match[0] : (uni.failingGrade ?? "F");
 }
 
 export function isBrightspaceHomeUrl(url: string, universityId: UniversityId): boolean {

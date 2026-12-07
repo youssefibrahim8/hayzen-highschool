@@ -216,7 +216,7 @@ function SyncBanner() {
         </Badge>
       )}
       <span className="min-w-0 flex-1 truncate text-foreground">
-        {syncProgress?.message ?? "Syncing your university…"}
+        {syncProgress?.message ?? "Syncing your school…"}
       </span>
       {syncProgress && syncProgress.total > 0 && (
         <span className="flex-none tabular-nums text-muted-foreground">

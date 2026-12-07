@@ -156,6 +156,12 @@ export function createBrightspaceService(deps: {
       await deps.store.updateSettings({ universityId });
       const uni = getUniversity(universityId);
       const targetPlatform: ConnectionProvider = requestedPlatform ?? "brightspace";
+      if (targetPlatform === "google_classroom") {
+        throw new HayzenRpcError("Invalid", "Google Classroom connects through classroom.connect, not the school sign-in window.");
+      }
+      if (targetPlatform === "brightspace" && !uni.lms) {
+        throw new HayzenRpcError("Invalid", `${uni.name} has no school LMS to sign in to. Connect Google Classroom instead.`);
+      }
 
       const prevSemester = await deps.store.getSemester();
       const prevByProvider = new Map(prevSemester.connections.map((c) => [c.provider, c]));
@@ -746,7 +752,8 @@ export function createBrightspaceService(deps: {
           await deps.bridge.clearSession(prev.universityId);
         }
         for (const conn of sem.connections) {
-          if (conn.provider !== "brightspace") {
+          // Google Classroom has its own Google sign-in; disconnecting the school leaves it linked.
+          if (conn.provider !== "brightspace" && conn.provider !== "google_classroom") {
             await deps.store.saveConnection({
               provider: conn.provider,
               universityId: prev.universityId,

@@ -249,7 +249,7 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
       <DialogHeader>
         <DialogTitle>{editing ? `Edit ${noun}` : `New ${noun}`}</DialogTitle>
         {assessment && !isManualAssessment(assessment) && (
-          <DialogDescription>From your university. Your edits stay until a sync finds a different value, which comes to your Inbox first.</DialogDescription>
+          <DialogDescription>From your school. Your edits stay until a sync finds a different value, which comes to your Inbox first.</DialogDescription>
         )}
       </DialogHeader>
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">

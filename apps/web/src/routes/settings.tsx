@@ -50,11 +50,15 @@ import {
 import { Input } from "~/components/ui/input";
 import {
   Select,
+  SelectGroup,
+  SelectGroupLabel,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import { ClassroomConnect } from "~/components/ClassroomConnect";
+import { isSecondary, lmsName, schoolGroup, sortSchools } from "~/lib/schools";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
@@ -88,7 +92,7 @@ import { themePreference, useHayzen, useNow, useStudy, useUi, type ThemePreferen
 const SECTIONS = [
   ["appearance", "Appearance"],
   ["notifications", "Notifications"],
-  ["university", "University"],
+  ["university", "School"],
   ["ai", "AI providers"],
   ["devices", "iPad & Tablets"],
   ["mcp", "Local MCP"],
@@ -700,14 +704,30 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
   const [signingInPlatform, setSigningInPlatform] = useState<ConnectionProvider | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const secondary = isSecondary(summary);
+  const showClassroom =
+    (summary?.capabilities.googleClassroom ?? false) || Boolean(connectionOf(semester?.connections, "google_classroom"));
+  const schoolGroups = sortSchools(universities).reduce<Array<{ label: string; items: typeof universities[number][] }>>(
+    (groups, u) => {
+      const label = schoolGroup(u);
+      const last = groups[groups.length - 1];
+      if (last?.label === label) last.items.push(u);
+      else groups.push({ label, items: [u] });
+      return groups;
+    },
+    [],
+  );
+
   const visiblePlatforms = PROVIDER_ORDER.filter((p) => {
-    if (p === "brightspace") return true;
+    if (p === "brightspace") return summary?.capabilities.lms ?? true;
     if (p === "banner_sis") return summary?.capabilities.timetable ?? Boolean(connectionOf(semester?.connections, p));
     if (p === "uachieve_audit") return summary?.capabilities.degreeAudit ?? Boolean(connectionOf(semester?.connections, p));
     return false;
   });
 
-  const anyConnected = visiblePlatforms.some((p) => connectionOf(semester?.connections, p)?.state === "connected");
+  const anyConnected = [...visiblePlatforms, ...(showClassroom ? (["google_classroom"] as const) : [])].some(
+    (p) => connectionOf(semester?.connections, p)?.state === "connected",
+  );
 
   const signInPlatform = async (platform: ConnectionProvider) => {
     setSigningInPlatform(platform);
@@ -730,8 +750,12 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
     <div className="space-y-2.5">
       <SettingsGroup>
         <SettingsRow
-          title="Your university"
-          description="Sets letter grades, the GPA scale and which platforms Hayzen connects to."
+          title="Your school"
+          description={
+            secondary
+              ? "Sets the grade scale (Ontario achievement levels for VLE boards) and which platforms Hayzen connects to."
+              : "Sets letter grades, the GPA scale and which platforms Hayzen connects to."
+          }
           control={
             <div className="w-64">
               <Select
@@ -743,14 +767,19 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
                   updateSettings({ universityId: v as UniversityId }).catch((e) => onError(errorMessage(e)));
                 }}
               >
-                <SelectTrigger size="sm" aria-label="University">
+                <SelectTrigger size="sm" aria-label="School">
                   <SelectValue>{summary?.name ?? current}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  {universities.map((u) => (
-                    <SelectItem key={u.id} value={u.id}>
-                      {u.name}
-                    </SelectItem>
+                  {schoolGroups.map((g) => (
+                    <SelectGroup key={g.label}>
+                      <SelectGroupLabel>{g.label}</SelectGroupLabel>
+                      {g.items.map((u) => (
+                        <SelectItem key={u.id} value={u.id}>
+                          {u.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectPopup>
               </Select>
@@ -765,7 +794,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
         {mode === "live" && (
           <SettingsRow
             title="Setup"
-            description="Walk through connecting your university and choosing an AI again."
+            description="Walk through connecting your school and choosing an AI again."
             control={
               <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/welcome" })}>
                 Open setup
@@ -793,7 +822,9 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
               <span className={cx("size-2 flex-none rounded-full", stateDot(effectiveState))} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium text-foreground">{PROVIDER_LABEL[p].name}</span>
+                  <span className="text-sm font-medium text-foreground">
+                    {p === "brightspace" ? lmsName(summary) : PROVIDER_LABEL[p].name}
+                  </span>
                   <span
                     className={cx(
                       "text-xs",
@@ -837,6 +868,8 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
             </div>
           );
         })}
+
+        {showClassroom && <ClassroomConnect className="px-4 py-3" />}
 
         <div className="flex flex-wrap items-center justify-end gap-2 bg-muted/20 px-4 py-2.5">
           {anyConnected && mode === "live" && (
@@ -1852,8 +1885,8 @@ export default function SettingsPage() {
 
       <SettingsSection
         id="university"
-        title="University"
-        note="One sign-in connects Brightspace, your SIS portal and the degree audit."
+        title="School"
+        note="One school sign-in connects your LMS (and, at universities, the SIS and degree audit). High schools can add Google Classroom."
       >
         <University onError={setError} />
       </SettingsSection>

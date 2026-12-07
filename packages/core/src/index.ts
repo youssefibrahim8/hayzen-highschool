@@ -19,3 +19,4 @@ export * from "./ics.js";
 export * from "./lms-activity.js";
 export * from "./notifications.js";
 export * from "./theme-pack.js";
+export * from "./google-classroom.js";

@@ -9,9 +9,10 @@ import type {
   ProviderConfig,
   SaveProviderInput,
   ThreadId,
+  SchoolLevel,
 } from "@hayzen/contracts";
 import { HayzenRpcError } from "@hayzen/contracts";
-import { verifyCitations } from "@hayzen/core";
+import { getUniversity, schoolLevel, verifyCitations } from "@hayzen/core";
 import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import { EAGER_HAYZEN_TOOLS, type HayzenToolDef, type ToolExecutionResult } from "../tools/registry.js";
@@ -50,10 +51,18 @@ type ProviderMeta = {
   accountEmail?: string | undefined;
 };
 
-export function buildSystemPrompt(opts: { now: Date; timezone: string }): string {
+export function buildSystemPrompt(opts: { now: Date; timezone: string; level?: SchoolLevel | undefined }): string {
+  const highSchool = opts.level === "secondary";
   return [
-    "You are Hayzen, a sharp, calm, local-first academic assistant for a university student.",
+    `You are Hayzen, a sharp, calm, local-first academic assistant for a ${highSchool ? "high school" : "university"} student.`,
     `Current time: ${opts.now.toISOString()} (student timezone: ${opts.timezone}).`,
+    ...(highSchool
+      ? [
+          "This student is in high school and may be under 18: keep the tone friendly and age-appropriate, say teacher rather than professor, and explain ideas at a high-school level.",
+          "High schools have no CGPA, SIS timetable or degree audit in Hayzen, so don't offer those tools. Marks are percentages; Ontario boards also use achievement levels (Level 1–4, R below 50%).",
+          "Work may come from the school's Brightspace (Ontario VLE) and from Google Classroom; both are official sources.",
+        ]
+      : []),
     "",
     "Capabilities & tools (T3-style deferred discovery):",
     "- Eager tools loaded now: `get_today`, `search_semester`, `get_course`, `get_source`, `simulate_grade`, `material_search`, `propose_change`, plus `tool_search` and `tool_call`.",
@@ -438,7 +447,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const stream = streamLocalCliChat({
           id: providerId,
           model,
-          systemPrompt: buildSystemPrompt({ now: new Date(), timezone: settings.timezone }),
+          systemPrompt: buildSystemPrompt({ now: new Date(), timezone: settings.timezone, level: schoolLevel(getUniversity(settings.universityId)) }),
           contextText,
           history,
           prompt: turnPrompt,
@@ -489,7 +498,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
 
         const result = streamText({
           model: languageModel,
-          system: buildSystemPrompt({ now: new Date(), timezone: settings.timezone }),
+          system: buildSystemPrompt({ now: new Date(), timezone: settings.timezone, level: schoolLevel(getUniversity(settings.universityId)) }),
           messages,
           tools,
           maxSteps: MAX_STEPS,

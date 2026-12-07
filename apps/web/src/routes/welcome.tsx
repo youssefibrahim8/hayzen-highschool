@@ -8,7 +8,9 @@ import { isReady, PROVIDER_SHORT } from "~/components/chat/providers";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { ClassroomConnect } from "~/components/ClassroomConnect";
+import { lmsName, schoolGroup, sortSchools } from "~/lib/schools";
 import { Spinner } from "~/components/ui/spinner";
 import { PROVIDER_LABEL } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
@@ -52,7 +54,7 @@ export default function WelcomeRoute() {
       <img src="./icon.png" alt="" width={32} height={32} className="mb-5 size-8 rounded-[8px]" />
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">Welcome to Hayzen</h1>
       <p className="mt-1.5 text-sm text-muted-foreground">
-        Connect your university once, and Hayzen keeps your courses, deadlines and grades in one place.
+        Connect your school once, and Hayzen keeps your courses, deadlines and grades in one place.
       </p>
 
       <div className="mt-10 border-t border-border/60">
@@ -77,7 +79,7 @@ export default function WelcomeRoute() {
           </Button>
         )}
         <div className="flex items-center gap-3">
-          {!own && <span className="text-xs text-muted-foreground">Connect your university to start.</span>}
+          {!own && <span className="text-xs text-muted-foreground">Connect your school to start.</span>}
           <Button disabled={!own || busy} onClick={() => void finish("open")}>
             {finishing === "open" && <Spinner />}
             Open my semester
@@ -136,9 +138,10 @@ function whatSyncs(summary: UniversityManifestSummary | undefined): string | nul
   if (!summary) return null;
   const c = summary.capabilities;
   const parts: string[] = [];
-  if (c.lms) parts.push("courses and grades from Brightspace");
+  if (c.lms) parts.push(`courses and grades from ${lmsName(summary)}`);
   if (c.timetable) parts.push(`your timetable${c.exams ? " and exams" : ""} from ${summary.portalName}`);
   if (c.degreeAudit) parts.push("your degree audit");
+  if (c.googleClassroom) parts.push(c.lms ? "Google Classroom if your teachers use it" : "your classes and classwork from Google Classroom");
   if (parts.length === 0) return null;
   const sentence = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")}${parts.length > 2 ? "," : ""} and ${parts.at(-1)}`;
   return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
@@ -234,7 +237,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
   }
 
   return (
-    <Band title="University">
+    <Band title="School">
       <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
         <RowIcon>
           <GraduationCap className="size-4" />
@@ -245,19 +248,32 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
             disabled={own || busy || offline}
             onValueChange={(v) => v && setUniversity(v as UniversityId)}
           >
-            <SelectTrigger size="sm" aria-label="University">
+            <SelectTrigger size="sm" aria-label="School">
               <SelectValue>{summary?.name ?? profile.name}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              {universities.map((u) => (
-                <SelectItem key={u.id} value={u.id}>
-                  {u.name}
-                </SelectItem>
-              ))}
+              {sortSchools(universities)
+                .reduce<Array<{ label: string; items: UniversityManifestSummary[] }>>((groups, u) => {
+                  const label = schoolGroup(u);
+                  const last = groups[groups.length - 1];
+                  if (last?.label === label) last.items.push(u);
+                  else groups.push({ label, items: [u] });
+                  return groups;
+                }, [])
+                .map((g) => (
+                  <SelectGroup key={g.label}>
+                    <SelectGroupLabel>{g.label}</SelectGroupLabel>
+                    {g.items.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.name}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
             </SelectPopup>
           </Select>
         </div>
-        {!own && !busy && (
+        {!own && !busy && (summary?.capabilities.lms ?? true) && (
           <Button size="sm" className="ml-8 sm:ml-auto" disabled={offline} onClick={() => void connect()}>
             <LogIn />
             Sign in with {profile.shortName}
@@ -267,9 +283,14 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
 
       {!own && !busy && (
         <p className="ml-8 mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
-          {whatSyncs(summary)} You sign in on {profile.shortName}'s own page; Hayzen never sees your password.
+          {whatSyncs(summary)}{" "}
+          {(summary?.capabilities.lms ?? true)
+            ? `You sign in on ${profile.shortName}'s own page; Hayzen never sees your password.`
+            : "You sign in on Google's own page; Hayzen never sees your password."}
         </p>
       )}
+
+      {summary?.capabilities.googleClassroom && !offline && !busy && <ClassroomConnect className="ml-8 mt-2" />}
 
       {status && <div className="mt-1">{status}</div>}
 
@@ -305,7 +326,7 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
             rel="noreferrer noopener"
             className="underline decoration-current/40 underline-offset-2 hover:text-foreground"
           >
-            Add your university
+            Add your school
           </a>{" "}
           — each one is a small file any student can contribute.
         </p>

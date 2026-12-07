@@ -1,0 +1,561 @@
+{
+ "_comment": "Trimmed from https://classroom.googleapis.com/$discovery/rest?version=v1 (revision 20261201). Only the schemas/methods Hayzen reads. Refresh with the same subset if Google changes the API.",
+ "methods": {
+  "courses.announcements.list": {
+   "parameters": [
+    "announcementStates",
+    "courseId",
+    "orderBy",
+    "pageSize",
+    "pageToken"
+   ],
+   "path": "v1/courses/{courseId}/announcements",
+   "scopes": [
+    "https://www.googleapis.com/auth/classroom.announcements",
+    "https://www.googleapis.com/auth/classroom.announcements.readonly"
+   ]
+  },
+  "courses.courseWork.list": {
+   "parameters": [
+    "courseId",
+    "courseWorkStates",
+    "orderBy",
+    "pageSize",
+    "pageToken"
+   ],
+   "path": "v1/courses/{courseId}/courseWork",
+   "scopes": [
+    "https://www.googleapis.com/auth/classroom.coursework.me",
+    "https://www.googleapis.com/auth/classroom.coursework.me.readonly",
+    "https://www.googleapis.com/auth/classroom.coursework.students",
+    "https://www.googleapis.com/auth/classroom.coursework.students.readonly"
+   ]
+  },
+  "courses.courseWork.studentSubmissions.list": {
+   "parameters": [
+    "courseId",
+    "courseWorkId",
+    "late",
+    "pageSize",
+    "pageToken",
+    "states",
+    "userId"
+   ],
+   "path": "v1/courses/{courseId}/courseWork/{courseWorkId}/studentSubmissions",
+   "scopes": [
+    "https://www.googleapis.com/auth/classroom.coursework.me",
+    "https://www.googleapis.com/auth/classroom.coursework.me.readonly",
+    "https://www.googleapis.com/auth/classroom.coursework.students",
+    "https://www.googleapis.com/auth/classroom.coursework.students.readonly",
+    "https://www.googleapis.com/auth/classroom.student-submissions.me.readonly",
+    "https://www.googleapis.com/auth/classroom.student-submissions.students.readonly"
+   ]
+  },
+  "courses.list": {
+   "parameters": [
+    "courseStates",
+    "pageSize",
+    "pageToken",
+    "studentId",
+    "teacherId"
+   ],
+   "path": "v1/courses",
+   "scopes": [
+    "https://www.googleapis.com/auth/classroom.courses",
+    "https://www.googleapis.com/auth/classroom.courses.readonly"
+   ]
+  }
+ },
+ "revision": "20261201",
+ "schemas": {
+  "Announcement": {
+   "properties": {
+    "alternateLink": {
+     "type": "string"
+    },
+    "assigneeMode": {
+     "enum": [
+      "ASSIGNEE_MODE_UNSPECIFIED",
+      "ALL_STUDENTS",
+      "INDIVIDUAL_STUDENTS"
+     ],
+     "type": "string"
+    },
+    "courseId": {
+     "type": "string"
+    },
+    "creationTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "creatorUserId": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "individualStudentsOptions": {
+     "$ref": "IndividualStudentsOptions"
+    },
+    "materials": {
+     "items": {
+      "$ref": "Material"
+     },
+     "type": "array"
+    },
+    "scheduledTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "ANNOUNCEMENT_STATE_UNSPECIFIED",
+      "PUBLISHED",
+      "DRAFT",
+      "DELETED"
+     ],
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    },
+    "updateTime": {
+     "format": "google-datetime",
+     "type": "string"
+    }
+   }
+  },
+  "Course": {
+   "properties": {
+    "alternateLink": {
+     "type": "string"
+    },
+    "calendarId": {
+     "type": "string"
+    },
+    "courseGroupEmail": {
+     "type": "string"
+    },
+    "courseMaterialSets": {
+     "items": {
+      "$ref": "CourseMaterialSet"
+     },
+     "type": "array"
+    },
+    "courseState": {
+     "enum": [
+      "COURSE_STATE_UNSPECIFIED",
+      "ACTIVE",
+      "ARCHIVED",
+      "PROVISIONED",
+      "DECLINED",
+      "SUSPENDED"
+     ],
+     "type": "string"
+    },
+    "creationTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "descriptionHeading": {
+     "type": "string"
+    },
+    "enrollmentCode": {
+     "type": "string"
+    },
+    "gradebookSettings": {
+     "$ref": "GradebookSettings"
+    },
+    "guardiansEnabled": {
+     "type": "boolean"
+    },
+    "id": {
+     "type": "string"
+    },
+    "levels": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "ownerId": {
+     "type": "string"
+    },
+    "room": {
+     "type": "string"
+    },
+    "section": {
+     "type": "string"
+    },
+    "subject": {
+     "type": "string"
+    },
+    "teacherFolder": {
+     "$ref": "DriveFolder"
+    },
+    "teacherGroupEmail": {
+     "type": "string"
+    },
+    "updateTime": {
+     "format": "google-datetime",
+     "type": "string"
+    }
+   }
+  },
+  "CourseWork": {
+   "properties": {
+    "alternateLink": {
+     "type": "string"
+    },
+    "assigneeMode": {
+     "enum": [
+      "ASSIGNEE_MODE_UNSPECIFIED",
+      "ALL_STUDENTS",
+      "INDIVIDUAL_STUDENTS"
+     ],
+     "type": "string"
+    },
+    "assignment": {
+     "$ref": "Assignment"
+    },
+    "associatedWithDeveloper": {
+     "type": "boolean"
+    },
+    "courseId": {
+     "type": "string"
+    },
+    "creationTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "creatorUserId": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "dueDate": {
+     "$ref": "Date"
+    },
+    "dueTime": {
+     "$ref": "TimeOfDay"
+    },
+    "gradeCategory": {
+     "$ref": "GradeCategory"
+    },
+    "gradingPeriodId": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "individualStudentsOptions": {
+     "$ref": "IndividualStudentsOptions"
+    },
+    "materials": {
+     "items": {
+      "$ref": "Material"
+     },
+     "type": "array"
+    },
+    "maxPoints": {
+     "format": "double",
+     "type": "number"
+    },
+    "multipleChoiceQuestion": {
+     "$ref": "MultipleChoiceQuestion"
+    },
+    "scheduledTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "COURSE_WORK_STATE_UNSPECIFIED",
+      "PUBLISHED",
+      "DRAFT",
+      "DELETED"
+     ],
+     "type": "string"
+    },
+    "submissionModificationMode": {
+     "enum": [
+      "SUBMISSION_MODIFICATION_MODE_UNSPECIFIED",
+      "MODIFIABLE_UNTIL_TURNED_IN",
+      "MODIFIABLE"
+     ],
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "topicId": {
+     "type": "string"
+    },
+    "updateTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "workType": {
+     "enum": [
+      "COURSE_WORK_TYPE_UNSPECIFIED",
+      "ASSIGNMENT",
+      "SHORT_ANSWER_QUESTION",
+      "MULTIPLE_CHOICE_QUESTION"
+     ],
+     "type": "string"
+    }
+   }
+  },
+  "Date": {
+   "properties": {
+    "day": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "month": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "year": {
+     "format": "int32",
+     "type": "integer"
+    }
+   }
+  },
+  "GradeCategory": {
+   "properties": {
+    "defaultGradeDenominator": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "weight": {
+     "format": "int32",
+     "type": "integer"
+    }
+   }
+  },
+  "GradebookSettings": {
+   "properties": {
+    "calculationType": {
+     "enum": [
+      "CALCULATION_TYPE_UNSPECIFIED",
+      "TOTAL_POINTS",
+      "WEIGHTED_CATEGORIES"
+     ],
+     "type": "string"
+    },
+    "displaySetting": {
+     "enum": [
+      "DISPLAY_SETTING_UNSPECIFIED",
+      "SHOW_OVERALL_GRADE",
+      "HIDE_OVERALL_GRADE",
+      "SHOW_TEACHERS_ONLY"
+     ],
+     "type": "string"
+    },
+    "gradeCategories": {
+     "items": {
+      "$ref": "GradeCategory"
+     },
+     "type": "array"
+    }
+   }
+  },
+  "ListAnnouncementsResponse": {
+   "properties": {
+    "announcements": {
+     "items": {
+      "$ref": "Announcement"
+     },
+     "type": "array"
+    },
+    "nextPageToken": {
+     "type": "string"
+    }
+   }
+  },
+  "ListCourseWorkResponse": {
+   "properties": {
+    "courseWork": {
+     "items": {
+      "$ref": "CourseWork"
+     },
+     "type": "array"
+    },
+    "nextPageToken": {
+     "type": "string"
+    }
+   }
+  },
+  "ListCoursesResponse": {
+   "properties": {
+    "courses": {
+     "items": {
+      "$ref": "Course"
+     },
+     "type": "array"
+    },
+    "nextPageToken": {
+     "type": "string"
+    }
+   }
+  },
+  "ListStudentSubmissionsResponse": {
+   "properties": {
+    "nextPageToken": {
+     "type": "string"
+    },
+    "studentSubmissions": {
+     "items": {
+      "$ref": "StudentSubmission"
+     },
+     "type": "array"
+    }
+   }
+  },
+  "StateHistory": {
+   "properties": {
+    "actorUserId": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "STATE_UNSPECIFIED",
+      "CREATED",
+      "TURNED_IN",
+      "RETURNED",
+      "RECLAIMED_BY_STUDENT",
+      "STUDENT_EDITED_AFTER_TURN_IN"
+     ],
+     "type": "string"
+    },
+    "stateTimestamp": {
+     "format": "google-datetime",
+     "type": "string"
+    }
+   }
+  },
+  "StudentSubmission": {
+   "properties": {
+    "alternateLink": {
+     "type": "string"
+    },
+    "assignedGrade": {
+     "format": "double",
+     "type": "number"
+    },
+    "assignedRubricGrades": {
+     "type": "object"
+    },
+    "assignmentSubmission": {
+     "$ref": "AssignmentSubmission"
+    },
+    "associatedWithDeveloper": {
+     "type": "boolean"
+    },
+    "courseId": {
+     "type": "string"
+    },
+    "courseWorkId": {
+     "type": "string"
+    },
+    "courseWorkType": {
+     "enum": [
+      "COURSE_WORK_TYPE_UNSPECIFIED",
+      "ASSIGNMENT",
+      "SHORT_ANSWER_QUESTION",
+      "MULTIPLE_CHOICE_QUESTION"
+     ],
+     "type": "string"
+    },
+    "creationTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "draftGrade": {
+     "format": "double",
+     "type": "number"
+    },
+    "draftRubricGrades": {
+     "type": "object"
+    },
+    "id": {
+     "type": "string"
+    },
+    "late": {
+     "type": "boolean"
+    },
+    "multipleChoiceSubmission": {
+     "$ref": "MultipleChoiceSubmission"
+    },
+    "shortAnswerSubmission": {
+     "$ref": "ShortAnswerSubmission"
+    },
+    "state": {
+     "enum": [
+      "SUBMISSION_STATE_UNSPECIFIED",
+      "NEW",
+      "CREATED",
+      "TURNED_IN",
+      "RETURNED",
+      "RECLAIMED_BY_STUDENT"
+     ],
+     "type": "string"
+    },
+    "submissionHistory": {
+     "items": {
+      "$ref": "SubmissionHistory"
+     },
+     "type": "array"
+    },
+    "updateTime": {
+     "format": "google-datetime",
+     "type": "string"
+    },
+    "userId": {
+     "type": "string"
+    }
+   }
+  },
+  "SubmissionHistory": {
+   "properties": {
+    "gradeHistory": {
+     "$ref": "GradeHistory"
+    },
+    "stateHistory": {
+     "$ref": "StateHistory"
+    }
+   }
+  },
+  "TimeOfDay": {
+   "properties": {
+    "hours": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "minutes": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "nanos": {
+     "format": "int32",
+     "type": "integer"
+    },
+    "seconds": {
+     "format": "int32",
+     "type": "integer"
+    }
+   }
+  }
+ }
+}

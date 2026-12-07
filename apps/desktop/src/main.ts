@@ -10,7 +10,7 @@ import {
   type DesktopNotice,
   type HayzenDesktopBootstrap,
 } from "@hayzen/contracts";
-import { createServer, type HayzenServerInstance } from "@hayzen/server";
+import { createServer, resolveGoogleOAuthClient, type HayzenServerInstance } from "@hayzen/server";
 import { createElectronBrightspaceBridge } from "./browser-session.js";
 import { createElectronSafeStorage } from "./safe-storage.js";
 import {
@@ -21,6 +21,10 @@ import {
   type WindowBounds,
 } from "./security.js";
 import { startUpdateController } from "./updates/controller.js";
+
+/** Injected by scripts/build.mjs (`define`); empty strings when the build had no Google client. */
+declare const __HAYZEN_GOOGLE_CLIENT_ID__: string;
+declare const __HAYZEN_GOOGLE_CLIENT_SECRET__: string;
 
 const currentDir = __dirname;
 const bootStartMs = performance.now();
@@ -408,6 +412,11 @@ if (!gotLock) {
         },
         allowedOrigins,
         notifier: { show: showNotice },
+        // A runtime env var wins (handy for local testing); otherwise use the client baked in at build.
+        googleOAuthClient: resolveGoogleOAuthClient({
+          HAYZEN_GOOGLE_CLIENT_ID: process.env.HAYZEN_GOOGLE_CLIENT_ID || __HAYZEN_GOOGLE_CLIENT_ID__,
+          HAYZEN_GOOGLE_CLIENT_SECRET: process.env.HAYZEN_GOOGLE_CLIENT_SECRET || __HAYZEN_GOOGLE_CLIENT_SECRET__,
+        }),
       });
     serverInstance = await startServer();
 

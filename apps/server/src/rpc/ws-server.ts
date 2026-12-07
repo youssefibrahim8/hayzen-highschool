@@ -25,6 +25,7 @@ import type { AiService, BrightspaceBridge, SemesterStore, SecretStore } from ".
 import { listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
 import { syncUniversityAll } from "../connectors/university-sync.js";
 import type { BrightspaceService } from "../brightspace/sync.js";
+import type { ClassroomService } from "../classroom/service.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
 import { getMcpToolDescriptors } from "../tools/registry.js";
 import { resolveBlobPath, serveBlobHttpRange } from "../materials/blob-store.js";
@@ -115,6 +116,8 @@ export interface RpcServerDeps {
   readonly store: SemesterStore;
   readonly secrets: SecretStore;
   readonly brightspace: BrightspaceService;
+  /** Google Classroom (official API). Optional so tests and older embedders keep working. */
+  readonly classroom?: ClassroomService | undefined;
   readonly bridge: BrightspaceBridge | null;
   readonly ai: AiService;
   readonly port?: number | undefined;
@@ -746,7 +749,7 @@ async function dispatchUnary(
     readonly deviceSockets: Map<string, Set<WebSocket>>;
   },
 ): Promise<unknown> {
-  const { store, secrets, brightspace, bridge, ai, version } = ctx.deps;
+  const { store, secrets, brightspace, classroom, bridge, ai, version } = ctx.deps;
 
   switch (method) {
     case "server.hello":
@@ -797,14 +800,50 @@ async function dispatchUnary(
 
     case "university.list":
       return listUniversitySummaries();
-    case "university.syncAll":
-      return syncUniversityAll({
-        store,
-        bridge,
-        brightspace,
-        universityId: input.universityId as never,
-        onProgress: brightspace.emitProgress,
-      });
+    case "university.syncAll": {
+      // Classroom isn't behind the school's SSO, so it syncs even when the school LMS fails; the
+      // school's error still surfaces afterwards so the student sees it.
+      const classroomLinked = classroom ? await classroom.isLinked().catch(() => false) : false;
+      let schoolResult: Awaited<ReturnType<typeof syncUniversityAll>> | null = null;
+      let schoolError: unknown = null;
+      // A Classroom-only student who never signed in to the school LMS shouldn't get a
+      // "sign in to Brightspace" error on every sync.
+      const bsConn = (await store.getSemester()).connections.find((c) => c.provider === "brightspace");
+      const skipSchool = classroomLinked && (!bsConn || bsConn.state === "disconnected");
+      if (!skipSchool) try {
+        schoolResult = await syncUniversityAll({
+          store,
+          bridge,
+          brightspace,
+          universityId: input.universityId as never,
+          onProgress: brightspace.emitProgress,
+        });
+      } catch (err) {
+        schoolError = err;
+      }
+      let classroomCourses = 0;
+      let classroomChanges = 0;
+      if (classroom && classroomLinked) {
+        try {
+          const gc = await classroom.syncNow();
+          classroomCourses = gc.coursesSynced;
+          classroomChanges = gc.changesProposed;
+        } catch (err) {
+          // Only the school's error is rethrown; Classroom's own row already records its failure.
+          if (!schoolError && !schoolResult) schoolError = err;
+        }
+      }
+      if (schoolError) throw schoolError;
+      const sem = await store.getSemester();
+      return {
+        connections: sem.connections,
+        coursesSynced: (schoolResult?.coursesSynced ?? 0) + classroomCourses,
+        meetingsSynced: schoolResult?.meetingsSynced ?? 0,
+        examsSynced: schoolResult?.examsSynced ?? 0,
+        transcriptCoursesSynced: schoolResult?.transcriptCoursesSynced ?? 0,
+        changesProposed: (schoolResult?.changesProposed ?? 0) + classroomChanges,
+      };
+    }
 
     case "brightspace.status":
       return brightspace.status();
@@ -817,6 +856,19 @@ async function dispatchUnary(
       return brightspace.syncNow(input.universityId as never);
     case "brightspace.disconnect":
       return brightspace.disconnect();
+
+    case "classroom.status":
+    case "classroom.connect":
+    case "classroom.cancelConnect":
+    case "classroom.syncNow":
+    case "classroom.disconnect": {
+      if (!classroom) throw new HayzenRpcError("Unavailable", "Google Classroom isn't available in this build.");
+      if (method === "classroom.status") return classroom.status();
+      if (method === "classroom.connect") return classroom.connect();
+      if (method === "classroom.cancelConnect") return classroom.cancelConnect();
+      if (method === "classroom.syncNow") return classroom.syncNow();
+      return classroom.disconnect();
+    }
 
     case "demo.load":
       return store.loadDemo();
