@@ -1,4 +1,13 @@
-# Hayzen
+# Hayzen Highschool
+
+> An extension of [Hayzen](https://github.com/omaribrahim6/hayzen) that brings it to **high school students**. Hayzen itself is built for university students; this project adds:
+>
+> - **All 53 Ontario school boards on the provincial VLE** (Brightspace at `<board>.elearningontario.ca`), each address and sign-in provider checked live, with Ontario achievement levels (Level 4+ … R).
+> - **A Google Classroom connector** using Google's official API: sign-in in the student's own browser (PKCE + loopback OAuth), read-only scopes, never reads classmates. It handles UTC due dates, stale classes, and points-based or weighted-category grades.
+> - **A high-school mode** across the app: "school" wording, a grouped school picker, university-only screens hidden, and an age-appropriate AI assistant.
+> - **Tests** (+53), including checks against Google's published Classroom API definition and a live Electron probe of every board's sign-in page.
+>
+> Design notes: [connector internals](./docs/internals/02_university-connectors.md#high-schools) · [Google Classroom setup](./docs/operations/02_google-classroom.md). Everything below is Hayzen's original README, updated for high school support.
 
 **Your school life, understood. University and high school.**
 
