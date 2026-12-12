@@ -16,6 +16,7 @@
 - [00 · Development Runbook](operations/00_development.md) — Prerequisites, local dev commands, Windows `ELECTRON_RUN_AS_NODE` gotcha, and data directory locations.
 - [01 · Release & Maintenance](operations/01_release.md) — Cutting Stable and Nightly releases, installers and auto-updates, signing secrets, pre-release checklist, security triage.
 - [02 · Google Classroom OAuth setup](operations/02_google-classroom.md) — Creating the Google OAuth client, scopes, verification, and the school-admin blocks students hit.
+- [03 · Upstream Sync](operations/03_upstream-sync.md) — How new Hayzen releases flow into Hayzen Highschool: the daily sync PR, the optional token, and merging conflicts by hand.
 
 ## Governance
 - [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONTRIBUTING-UNIVERSITIES.md](../CONTRIBUTING-UNIVERSITIES.md) · [SECURITY.md](../SECURITY.md) · [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) · [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)

@@ -1,0 +1,175 @@
+name: Upstream Sync
+
+# Keeps Hayzen Highschool up to date with the original Hayzen (omaribrahim6/hayzen).
+# Once a day it checks upstream main. If it has commits main doesn't, it mirrors upstream
+# main to the `upstream-sync` branch and opens (or updates) a PR into main, after test-merging
+# it and running typecheck + tests on the result. Nothing reaches main until the PR is merged
+# with "Create a merge commit" (squash or rebase would drop upstream's history, and every
+# later sync would then conflict).
+#
+# Pushing upstream commits that edit .github/workflows/ needs a token with the `workflows`
+# permission, which GITHUB_TOKEN can never have. Add a fine-grained PAT for this repo as the
+# UPSTREAM_SYNC_TOKEN secret (Contents, Pull requests, Workflows: read & write) to cover that;
+# it also lets CI run on the sync PR. Without it, the run opens an issue in those cases instead.
+
+on:
+  schedule:
+    - cron: "17 9 * * *" # daily, 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: omaribrahim6/hayzen
+  UPSTREAM_BRANCH: main
+  SYNC_BRANCH: upstream-sync
+
+jobs:
+  sync:
+    name: Check upstream Hayzen
+    if: github.repository == 'youssefibrahim8/hayzen-highschool'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Fetch upstream
+        id: upstream
+        run: |
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}"
+          up=$(git rev-parse "upstream/${UPSTREAM_BRANCH}")
+          echo "sha=$up" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short "$up")" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$up" HEAD; then
+            echo "behind=0" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with ${UPSTREAM_REPO}@${up}."
+          else
+            n=$(git rev-list --count "HEAD..$up")
+            echo "behind=$n" >> "$GITHUB_OUTPUT"
+            echo "$n new upstream commits."
+            {
+              echo "log<<HAYZEN_EOF"
+              git log --no-merges --format='- %s (`%h`)' "HEAD..$up" | head -60
+              echo "HAYZEN_EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Close a stale sync PR
+        if: steps.upstream.outputs.behind == '0'
+        run: |
+          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$pr" ]; then
+            gh pr close "$pr" --comment "main already contains upstream ${{ steps.upstream.outputs.short }}, so this sync isn't needed any more." --delete-branch
+          fi
+
+      - name: Test-merge upstream into main
+        id: merge
+        if: steps.upstream.outputs.behind != '0'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git merge --no-ff --no-edit "${{ steps.upstream.outputs.sha }}"; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "files<<HAYZEN_EOF"
+              git diff --name-only --diff-filter=U | sed 's/^/- `/; s/$/`/'
+              echo "HAYZEN_EOF"
+            } >> "$GITHUB_OUTPUT"
+            git merge --abort
+          fi
+
+      - uses: pnpm/action-setup@v4
+        if: steps.merge.outputs.clean == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.merge.outputs.clean == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Typecheck and test the merged code
+        id: verify
+        if: steps.merge.outputs.clean == 'true'
+        continue-on-error: true
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+
+      - name: Push upstream to the sync branch
+        id: push
+        if: steps.upstream.outputs.behind != '0'
+        run: |
+          if git push --force origin "${{ steps.upstream.outputs.sha }}:refs/heads/${SYNC_BRANCH}" 2> push.err; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            cat push.err
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            if grep -qi "workflow" push.err; then echo "reason=workflows" >> "$GITHUB_OUTPUT"; else exit 1; fi
+          fi
+
+      - name: Open or update the sync PR
+        if: steps.push.outputs.ok == 'true'
+        env:
+          BEHIND: ${{ steps.upstream.outputs.behind }}
+          SHORT: ${{ steps.upstream.outputs.short }}
+          LOG: ${{ steps.upstream.outputs.log }}
+          CLEAN: ${{ steps.merge.outputs.clean }}
+          CONFLICTS: ${{ steps.merge.outputs.files }}
+          VERIFY: ${{ steps.verify.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$CLEAN" = "true" ] && [ "$VERIFY" = "success" ]; then
+            status="✅ Merges cleanly, and typecheck + tests pass on the merged code ([run]($RUN_URL))."
+          elif [ "$CLEAN" = "true" ]; then
+            status="⚠️ Merges cleanly, but typecheck or tests **fail** on the merged code ([run]($RUN_URL)). Fix that before merging."
+          else
+            status=$(printf '❌ **Conflicts with Hayzen Highschool changes** in:\n%s\n\nResolve locally: `git fetch upstream && git merge upstream/main`, fix the files, run `pnpm typecheck && pnpm test`, then push to main. This PR closes itself on the next run.' "$CONFLICTS")
+          fi
+          title="chore: sync ${BEHIND} commits from upstream Hayzen (${SHORT})"
+          body=$(cat <<EOF
+          Automatic sync from [${UPSTREAM_REPO}](https://github.com/${UPSTREAM_REPO}) \`${UPSTREAM_BRANCH}\` @ \`${SHORT}\`.
+
+          ${status}
+
+          > **Merge with "Create a merge commit".** Squash or rebase drops upstream's history, and every later sync would conflict.
+
+          <details><summary>${BEHIND} new upstream commits</summary>
+
+          ${LOG}
+
+          </details>
+          EOF
+          )
+          pr=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body "$body"
+          else
+            gh pr create --base "${{ github.event.repository.default_branch }}" --head "$SYNC_BRANCH" --title "$title" --body "$body"
+          fi
+
+      - name: Ask for a manual sync when upstream edits workflows
+        if: steps.push.outputs.reason == 'workflows'
+        env:
+          SHORT: ${{ steps.upstream.outputs.short }}
+        run: |
+          title="Upstream Hayzen changed workflow files: sync by hand"
+          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')" ]; then
+            gh issue create --title "$title" --body "Upstream \`${SHORT}\` edits \`.github/workflows/\`, which the built-in Actions token isn't allowed to push. Either run \`git fetch upstream && git merge upstream/main\` locally and push, or add an \`UPSTREAM_SYNC_TOKEN\` secret (fine-grained PAT for this repo with Contents, Pull requests and Workflows read & write) so future syncs handle it."
+          fi
