@@ -61,7 +61,8 @@ export interface UpdateControllerOptions {
 }
 
 export function startUpdateController(options: UpdateControllerOptions): void {
-  const version = app.getVersion();
+  // The dev/start launchers pass the checkout's version; packaged builds fall back to the bundle's.
+  const version = process.env.HAYZEN_BUILD_VERSION?.trim() || app.getVersion();
   const buildInfo = readBuildInfo();
   const appUpdateYml = join(process.resourcesPath, "app-update.yml");
   let feedYml = "";

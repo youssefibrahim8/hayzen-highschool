@@ -34,6 +34,7 @@ import {
   transitionConnection,
 } from "@hayzen/core";
 import type { BrightspaceService } from "../brightspace/sync.js";
+import { syncPeopleSoftAudit, syncPeopleSoftSis, type PeopleSoftSyncContext } from "./peoplesoft-sync.js";
 import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
 
 export interface UniversitySyncResult {
@@ -191,8 +192,31 @@ export async function syncUniversityAll(deps: {
     }
     const lookupCourseId = (code: string): CourseId | undefined => courseIdByCode.get(normCode(code));
 
+    const peopleSoft: PeopleSoftSyncContext = {
+      store: deps.store,
+      fetchPortalPage: deps.bridge.fetchPortalPage,
+      universityId,
+      uni,
+      syncedAt,
+      emit,
+      signal: deps.signal,
+      lookupCourseId,
+      normCode,
+    };
+
+    // Phase 2 (PeopleSoft Campus Solutions, e.g. uOttawa uoCampus): same outcomes as the Banner phase below.
+    if (uni.sis?.driver === "peoplesoft_cs" && !deps.signal?.aborted) {
+      const prevSis = prevByProvider.get("banner_sis");
+      await deps.store.saveConnection(markConnectionSyncing(prevSis, "banner_sis", universityId, syncedAt));
+      emit({ platform: "banner_sis", phase: "connecting", message: `Connecting to ${uni.portalName} via shared SSO…`, done: 0, total: 5 });
+      const saved = await syncPeopleSoftSis(peopleSoft, uni.sis, prevSis);
+      meetingsSynced = saved.meetingsSynced;
+      examsSynced = saved.examsSynced;
+      transcriptCoursesSynced = saved.transcriptCoursesSynced;
+    }
+
     // Phase 2: Ellucian Banner SSB (Timetable, Exams, Official Grades, Registration Status, Holds)
-    if (uni.sis && !deps.signal?.aborted) {
+    if (uni.sis?.driver === "ellucian_banner_ssb" && !deps.signal?.aborted) {
       const sis = uni.sis;
       const prevSis = prevByProvider.get("banner_sis");
       const base = sis.basePath.replace(/\/$/, "");
@@ -571,8 +595,15 @@ export async function syncUniversityAll(deps: {
       }
     }
 
+    // Phase 3 (PeopleSoft Academic Advisement, e.g. uOttawa My Academic Requirements)
+    if (uni.audit?.driver === "peoplesoft_cs" && !deps.signal?.aborted) {
+      const prevAudit = prevByProvider.get("uachieve_audit");
+      await deps.store.saveConnection(markConnectionSyncing(prevAudit, "uachieve_audit", universityId, syncedAt));
+      await syncPeopleSoftAudit(peopleSoft, uni.audit, prevAudit);
+    }
+
     // Phase 3: CollegeSource uAchieve Degree Audit (e.g. Carleton myAudit)
-    if (uni.audit && !deps.signal?.aborted) {
+    if (uni.audit?.driver === "uachieve_audit" && !deps.signal?.aborted) {
       const audit = uni.audit;
       const prevAudit = prevByProvider.get("uachieve_audit");
       await deps.store.saveConnection(

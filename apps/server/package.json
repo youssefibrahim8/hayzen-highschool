@@ -1,6 +1,6 @@
 {
   "name": "@hayzen/server",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0-alpha.5",
   "private": true,
   "type": "module",
   "exports": {
@@ -19,12 +19,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^1.2.12",
-    "@ai-sdk/google": "^1.2.19",
-    "@ai-sdk/openai": "^1.3.22",
+    "@ai-sdk/anthropic": "^2.0.117",
+    "@ai-sdk/google": "^2.0.115",
+    "@ai-sdk/openai": "^2.0.145",
     "@hayzen/contracts": "workspace:*",
     "@hayzen/core": "workspace:*",
-    "ai": "^4.3.16",
+    "ai": "^5.0.296",
     "ws": "^8.18.2",
     "zod": "^4.0.0"
   },

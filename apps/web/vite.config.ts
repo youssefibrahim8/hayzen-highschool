@@ -11,7 +11,7 @@ export default defineConfig({
   resolve: {
     alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
   },
-  server: { port: 5173, strictPort: true },
+  server: { host: "127.0.0.1", port: 5173, strictPort: true },
   build: {
     target: "es2022",
     outDir: "dist",
@@ -20,6 +20,11 @@ export default defineConfig({
     cssCodeSplit: true,
     modulePreload: { polyfill: false },
     rollupOptions: {
+      // `ipad.html` is the iPad companion, served by the desktop to paired tablets at `/ipad/`.
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        ipad: fileURLToPath(new URL("./ipad.html", import.meta.url)),
+      },
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;

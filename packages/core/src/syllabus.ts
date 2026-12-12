@@ -131,7 +131,7 @@ export function parseSyllabusDropRules(text: string): ParsedDropRule[] {
 
   // Split into logical clauses by newline, pipe, or sentence boundary (keep semicolons inside parentheticals)
   const clauses = text
-    .split(/\r?\n|\s*\|\s*|(?<=[.!?])\s+(?=[A-Z0-9-])/)
+    .split(/\r?\n|\||(?<=[.!?])\s+(?=[A-Z0-9-])/)
     .map((c) => c.trim())
     .filter((c) => c.length >= 6);
 

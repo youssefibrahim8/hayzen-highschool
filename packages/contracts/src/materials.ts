@@ -12,6 +12,9 @@ export type AnnotationId = z.infer<typeof AnnotationIdSchema>;
 export const FlashcardIdSchema = z.string().min(1).max(200).brand<"FlashcardId">();
 export type FlashcardId = z.infer<typeof FlashcardIdSchema>;
 
+export const FolderIdSchema = z.string().min(1).max(200).brand<"FolderId">();
+export type FolderId = z.infer<typeof FolderIdSchema>;
+
 // ── Course Materials ─────────────────────────────────────────────────────────
 
 export const MaterialSourceKindSchema = z.enum([
@@ -19,6 +22,7 @@ export const MaterialSourceKindSchema = z.enum([
   "local_import",
   "lecture_note",
   "audio",
+  "notebook",
 ]);
 export type MaterialSourceKind = z.infer<typeof MaterialSourceKindSchema>;
 
@@ -30,6 +34,24 @@ export const MaterialDownloadStateSchema = z.enum([
   "error",
 ]);
 export type MaterialDownloadState = z.infer<typeof MaterialDownloadStateSchema>;
+
+/** Paper style for a handwritten notebook page. */
+export const NotebookPaperSchema = z.enum(["blank", "lined", "grid", "dotted"]);
+export type NotebookPaper = z.infer<typeof NotebookPaperSchema>;
+
+export const NotebookPageSchema = z.object({ paper: NotebookPaperSchema });
+export type NotebookPage = z.infer<typeof NotebookPageSchema>;
+
+export const MAX_NOTEBOOK_PAGES = 500;
+
+/** Pages of a handwritten notebook. The ink itself lives in annotations, like ink on a PDF. */
+export const NotebookSchema = z.object({
+  pages: z.array(NotebookPageSchema).min(1).max(MAX_NOTEBOOK_PAGES),
+});
+export type Notebook = z.infer<typeof NotebookSchema>;
+
+/** Mime type of a notebook "material": it has no file, only pages and ink. */
+export const NOTEBOOK_MIME_TYPE = "application/vnd.hayzen.notebook";
 
 export const CourseMaterialSchema = z.object({
   id: MaterialIdSchema,
@@ -47,11 +69,47 @@ export const CourseMaterialSchema = z.object({
   remoteOrgUnitId: z.string().max(64).optional(),
   remoteTopicId: z.string().max(64).optional(),
   remoteUrl: HttpUrlSchema.optional(),
+  remoteModifiedAt: z.string().datetime({ offset: true }).optional(),
+  htmlIndexed: z.boolean().optional(),
   error: z.string().max(1000).optional(),
+  /** Folder in the notes library (notebooks only for now). */
+  folderId: FolderIdSchema.optional(),
+  /** Present only when `sourceKind` is "notebook". */
+  notebook: NotebookSchema.optional(),
   createdAt: z.string().datetime({ offset: true }),
   updatedAt: z.string().datetime({ offset: true }),
 });
 export type CourseMaterial = z.infer<typeof CourseMaterialSchema>;
+
+/** A folder of notebooks, optionally tied to a class. */
+export const NoteFolderSchema = z.object({
+  id: FolderIdSchema,
+  name: z.string().trim().min(1).max(120),
+  courseId: CourseIdSchema.optional(),
+  createdAt: z.string().datetime({ offset: true }),
+  updatedAt: z.string().datetime({ offset: true }),
+});
+export type NoteFolder = z.infer<typeof NoteFolderSchema>;
+
+// ── Desk link: what each screen has open, live ───────────────────────────────
+
+export const DeskPaneSchema = z.object({
+  materialId: MaterialIdSchema,
+  pageNumber: z.number().int().min(1).max(100_000),
+  /** The reading line's position down that page, 0 (top) to 1 (bottom). */
+  offset: z.number().min(0).max(1).default(0),
+});
+export type DeskPane = z.infer<typeof DeskPaneSchema>;
+
+/** One screen's open document, or two side by side (lecture left, notes right). */
+export const DeskViewSchema = z.object({
+  /** "desktop" for the computer, else the paired device's id. */
+  deviceId: z.string().min(1).max(80),
+  deviceName: z.string().max(80),
+  panes: z.array(DeskPaneSchema).min(1).max(2),
+  updatedAt: z.string().datetime({ offset: true }),
+});
+export type DeskView = z.infer<typeof DeskViewSchema>;
 
 export const MaterialPageSchema = z.object({
   materialId: MaterialIdSchema,
@@ -170,8 +228,16 @@ export type Flashcard = z.infer<typeof FlashcardSchema>;
 
 // ── Drag-and-Drop AI Composer Context Chips ──────────────────────────────────
 
+/** A cropped picture of a lasso selection, so a vision model can read handwriting and diagrams. */
+export const SELECTION_IMAGE_MAX_CHARS = 1_600_000;
+export const SelectionImageSchema = z
+  .string()
+  .max(SELECTION_IMAGE_MAX_CHARS)
+  .regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, "Expected a base64 image data URL");
+
 export const ChatContextItemSchema = z.object({
-  kind: z.enum(["material", "material_page", "annotation", "assessment", "course", "exam"]),
+  /** "selection": an area the student circled on a page (slide text, their own ink, or both). */
+  kind: z.enum(["material", "material_page", "annotation", "assessment", "course", "exam", "selection"]),
   id: z.string().min(1),
   label: z.string().min(1).max(200),
   courseId: CourseIdSchema.optional(),
@@ -182,5 +248,7 @@ export const ChatContextItemSchema = z.object({
   assessmentId: AssessmentIdSchema.optional(),
   examId: ExamIdSchema.optional(),
   excerpt: z.string().max(1000).optional(),
+  /** Only on a "selection": sent to the model with the turn, never stored with the message. */
+  image: SelectionImageSchema.optional(),
 });
 export type ChatContextItem = z.infer<typeof ChatContextItemSchema>;

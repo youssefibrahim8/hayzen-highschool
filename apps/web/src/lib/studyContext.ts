@@ -1,9 +1,11 @@
 import type {
   AnnotationColor,
   AnnotationTag,
+  Assessment,
   ChatContextItem,
   Course,
   CourseMaterial,
+  ExamEvent,
   MaterialAnnotation,
 } from "@hayzen/contracts";
 import type { DragEvent } from "react";
@@ -69,6 +71,21 @@ export function materialContextItem(material: CourseMaterial, course?: Pick<Cour
     label: material.fileName.slice(0, 200),
     materialId: material.id,
     ...courseFields(course),
+  };
+}
+
+export function assessmentContextItem(assessment: Pick<Assessment, "id" | "title">, course?: Pick<Course, "id" | "code">): ChatContextItem {
+  return { kind: "assessment", id: assessment.id, label: assessment.title.slice(0, 200), assessmentId: assessment.id, ...courseFields(course) };
+}
+
+export function examContextItem(exam: Pick<ExamEvent, "id" | "examType" | "courseCode" | "courseId">): ChatContextItem {
+  return {
+    kind: "exam",
+    id: exam.id,
+    label: `${exam.courseCode} ${exam.examType.toLowerCase()} exam`,
+    examId: exam.id,
+    courseCode: exam.courseCode,
+    ...(exam.courseId ? { courseId: exam.courseId } : {}),
   };
 }
 

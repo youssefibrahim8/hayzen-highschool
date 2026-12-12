@@ -1,31 +1,26 @@
-import type { ChatContextItem, ChatMessage, MaterialId, ProviderConfig, SourceId, ThreadId } from "@hayzen/contracts";
+import { SessionBar } from "~/components/chat/SessionBar";
+import type { ChatContextItem, ChatMessage, StudyRecord, MaterialId, ProviderConfig, SourceId, ThreadId } from "@hayzen/contracts";
+import { HayzenMark } from "~/components/HayzenMark";
+import { Mascot } from "~/components/Mascot";
 import { evaluateCourseGrades, getLocalParts, selectToday, universityLetterGrade } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
-  AlertTriangle,
-  BookOpenCheck,
-  CalendarClock,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
-  Clock,
   FileText,
-  GraduationCap,
   Inbox,
   Loader2,
-  MapPin,
   Pencil,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
-  Target,
-  Timer,
   Wrench,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { InlineError, Stat } from "~/components/bits";
+import { InlineError } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -38,14 +33,18 @@ import { Elapsed } from "~/components/chat/Elapsed";
 import { citationOrder } from "~/components/chat/markdown";
 import { composerMainSurfaceClassName, ComposerSurface } from "~/components/chat/ComposerSurface";
 import { MessageCopyButton } from "~/components/chat/MessageCopyButton";
+import { AttachMenu } from "~/components/chat/AttachMenu";
 import { ModelPicker } from "~/components/chat/ModelPicker";
+import { modelFullName } from "~/components/chat/modelName";
 import { canRecall, PROMPT_HISTORY_IDLE, promptHistory, stepPromptHistory, type PromptHistoryState } from "~/components/chat/promptHistory";
-import { PROVIDER_SHORT, useProviders } from "~/components/chat/providers";
+import { EFFORTS, PROVIDER_SHORT, useProviders } from "~/components/chat/providers";
 import { expandSlashCommand, filterSlashCommands, parseSlashQuery, type SlashCommand } from "~/components/chat/slashCommands";
 import { ScrollToEndButton, useTimelineFollow } from "~/components/chat/TimelineFollow";
 import { ChangeCard } from "~/components/ChangeCard";
-import { countdownLabel, cx, formatDay, clockLabel } from "~/lib/format";
-import { cgpaOf, findNextClass, minutesLabel, upcomingExams } from "~/lib/schedule";
+import { ProviderLogo } from "~/components/ProviderLogo";
+import { cx, formatDay } from "~/lib/format";
+import { recordAnswer } from "~/lib/starPrompt";
+import { upcomingExams } from "~/lib/schedule";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
 
@@ -107,14 +106,16 @@ function Citation({ id, index, verified }: { readonly id: string; readonly index
   );
 }
 
-function MessageBody({ content, verifiedIds, streaming }: { readonly content: string; readonly verifiedIds: ReadonlyArray<string> | null; readonly streaming?: boolean }) {
+function MessageBody({ content, verifiedIds, streaming, lesson }: { readonly lesson?:ChatMarkdownRenderers["lesson"]; readonly content: string; readonly verifiedIds: ReadonlyArray<string> | null; readonly streaming?: boolean }) {
   const order = useMemo(() => citationOrder(content), [content]);
   const renderers = useMemo<ChatMarkdownRenderers>(
     () => ({
+      lesson,
       cite: (id) => <Citation id={id} index={order.indexOf(id) + 1} verified={verifiedIds === null ? null : verifiedIds.includes(id)} />,
       material: (materialId, page) => <MaterialCitation materialId={materialId} page={page} />,
+      copyCode: (code) => <MessageCopyButton text={code} label="Copy code" />,
     }),
-    [order, verifiedIds],
+    [order, verifiedIds, lesson],
   );
   return <ChatMarkdown content={content} renderers={renderers} streaming={streaming ?? false} />;
 }
@@ -253,14 +254,16 @@ function ProposalCards({ items }: { readonly items: ReadonlyArray<{ readonly cha
 }
 
 function AssistantAvatar() {
-  return <img src="./icon.png" alt="" width={20} height={20} className="mt-0.5 size-5 flex-none rounded-[5px]" />;
+  return <HayzenMark className="mt-0.5 h-[18px] w-5 text-foreground" />;
 }
 
 function AssistantMessage({
   m,
   providers,
   onRegenerate,
+  lesson,
 }: {
+  readonly lesson: ChatMarkdownRenderers["lesson"];
   readonly m: ChatMessage;
   readonly providers: ReadonlyArray<ProviderConfig>;
   /** Only the latest answer can be regenerated. */
@@ -273,22 +276,17 @@ function AssistantMessage({
       <AssistantAvatar />
       <div className="min-w-0 flex-1">
         <ToolActivityRow tools={tools} running={false} />
-        <MessageBody content={m.content} verifiedIds={m.verifiedSourceIds} />
-        {m.unverifiedClaims && (
-          <p className="mt-3 flex items-start gap-2 rounded-md border border-warn/25 bg-warn-soft px-3 py-2 text-[0.75rem] text-warn">
-            <AlertTriangle size={13} className="mt-0.5 flex-none" />
-            Part of this answer couldn't be matched to a source Hayzen checked. Treat unmarked claims as unverified.
-          </p>
-        )}
+        <MessageBody lesson={lesson} content={m.content} verifiedIds={m.verifiedSourceIds} />
         <SourcesFooter content={m.content} verifiedIds={m.verifiedSourceIds} />
         <ProposalCards items={m.proposedChangeIds.map((changeId) => ({ changeId }))} />
         <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
           <MessageCopyButton text={m.content} label="Copy answer" />
           {onRegenerate && <IconAction label="Regenerate answer" onClick={onRegenerate} icon={<RefreshCw className="size-3" />} />}
           {(providerLabel || m.model) && (
-            <span className="truncate">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              {m.providerId && <ProviderLogo id={m.providerId} className="size-3" />}
               {providerLabel}
-              {m.model ? ` · ${m.model}` : ""}
+              {m.model && m.model !== "default" ? ` · ${modelFullName(m.model)}` : ""}
             </span>
           )}
           {m.stopped && <span className="flex-none text-fg-subtle">· Stopped early</span>}
@@ -336,10 +334,9 @@ function UserMessage({
 // Provider & model selection
 // ═════════════════════════════════════════════════════════════════════════════
 // ═════════════════════════════════════════════════════════════════════════════
-// Empty state: live student context + starters
+// Empty state: a few asks built from the student's own week
 // ═════════════════════════════════════════════════════════════════════════════
 interface Starter {
-  readonly icon: ReactNode;
   readonly title: string;
   readonly prompt: string;
 }
@@ -356,110 +353,55 @@ function useStarters(): Starter[] {
     const exam = upcomingExams(semester, localDate)[0];
     if (exam) {
       out.push({
-        icon: <Timer size={14} />,
-        title: `Study plan for ${exam.exam.courseCode}`,
+        title: `Plan my study days for the ${exam.exam.courseCode} exam`,
         prompt: `Build me a day-by-day study plan for my ${exam.exam.courseCode} ${exam.exam.examType.toLowerCase()} exam on ${formatDay(exam.exam.date, { weekday: "long", month: "long", day: "numeric" })}, using my free time around classes.`,
       });
     }
     const first = today.urgentAssessments[0] ?? today.upcomingAssessments[0];
     if (first?.course) {
-      out.push({ icon: <Clock size={14} />, title: `Plan ${first.assessment.title}`, prompt: `How should I plan my time for ${first.assessment.title} in ${first.course.code}?` });
+      out.push({ title: `Fit ${first.assessment.title} into my week`, prompt: `How should I plan my time for ${first.assessment.title} in ${first.course.code}?` });
     }
+    const change = today.pendingChanges[0];
+    if (change) out.push({ title: `Why did ${change.entityTitle} change?`, prompt: `Why did "${change.entityTitle}" change, and where does it say so?` });
     for (const course of semester.courses) {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const res = evaluateCourseGrades(course, items);
       if (res.summary.complete && res.summary.currentPercent !== null && items.some((a) => a.score === null)) {
         const letter = universityLetterGrade(Math.min(90, res.summary.currentPercent + 5), course.universityId);
-        out.push({ icon: <Target size={14} />, title: `What do I need in ${course.code}?`, prompt: `What do I need on the rest of ${course.code} to finish with an ${letter}?` });
+        out.push({ title: `What do I need in ${course.code} for an ${letter}?`, prompt: `What do I need on the rest of ${course.code} to finish with an ${letter}?` });
         break;
       }
     }
     if (semester.degreeAudit && semester.degreeAudit.requirements.length > 0) {
-      out.push({ icon: <GraduationCap size={14} />, title: "What's left for my degree?", prompt: "Using my degree audit, which requirements are still incomplete and which courses should I take next term?" });
+      out.push({ title: "What's left for my degree?", prompt: "Using my degree audit, which requirements are still incomplete and which courses should I take next term?" });
     }
-    if ((semester.transcript ?? []).length > 0) {
-      out.push({ icon: <BookOpenCheck size={14} />, title: "CGPA what-if", prompt: "If I get an A- in every course this term, what will my CGPA be?" });
-    }
-    const change = today.pendingChanges[0];
-    if (change) out.push({ icon: <Inbox size={14} />, title: `Why did ${change.entityTitle} change?`, prompt: `Why did "${change.entityTitle}" change, and where does it say so?` });
-    if (semester.meetings.length > 0) out.push({ icon: <CalendarClock size={14} />, title: "Find study blocks this week", prompt: "Find my free study blocks this week around my class timetable." });
-    if (semester.courses.length > 0) out.push({ icon: <Sparkles size={14} />, title: "What's due this week?", prompt: "What's due in the next seven days, heaviest first?" });
-    return out.slice(0, 6);
+    if (semester.meetings.length > 0) out.push({ title: "Find study blocks this week", prompt: "Find my free study blocks this week around my class timetable." });
+    if (semester.courses.length > 0) out.push({ title: "What's due this week, heaviest first?", prompt: "What's due in the next seven days, heaviest first?" });
+    return out.slice(0, 4);
   }, [semester, now, tz]);
-}
-
-function ContextStrip() {
-  const semester = useSemester();
-  const now = useNow();
-  const { settings } = useHayzen();
-  const tz = settings?.timezone ?? "America/Toronto";
-  const localDate = getLocalParts(now, tz).date;
-  const next = useMemo(() => findNextClass(semester, now, tz), [semester, now, tz]);
-  const exam = useMemo(() => upcomingExams(semester, localDate)[0], [semester, localDate]);
-  const dueSoon = useMemo(() => selectToday(semester, now, tz).urgentAssessments.length, [semester, now, tz]);
-  const cgpa = useMemo(() => cgpaOf(semester), [semester]);
-
-  const nextValue = next ? (next.course?.code ?? "Class") : "—";
-  const nextSub = next
-    ? next.status === "in_progress"
-      ? `Now · until ${clockLabel(next.meeting.endTime)}${next.meeting.location ? ` · ${next.meeting.location}` : ""}`
-      : next.status === "upcoming" && next.minutesUntil !== null
-        ? `${minutesLabel(next.minutesUntil)} · ${next.meeting.location ?? clockLabel(next.meeting.startTime)}`
-        : `${formatDay(next.date, { weekday: "short" })} ${clockLabel(next.meeting.startTime)}${next.meeting.location ? ` · ${next.meeting.location}` : ""}`
-    : "No classes this week";
-
-  return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-line bg-line sm:grid-cols-4">
-      <Link to="/today" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
-        <Stat label="Next class" icon={<MapPin size={11} />} value={nextValue} sub={nextSub} tone={next?.status === "in_progress" ? "accent" : "default"} />
-      </Link>
-      <Link to="/calendar" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
-        <Stat
-          label="Next exam"
-          icon={<Timer size={11} />}
-          value={exam ? `${exam.exam.courseCode} · ${countdownLabel(exam.days)}` : "—"}
-          sub={exam ? `${formatDay(exam.exam.date)} ${clockLabel(exam.exam.startTime)}${exam.exam.location ? ` · ${exam.exam.location}` : ""}` : "No exams scheduled"}
-          tone={exam && exam.days <= 7 ? "warn" : "default"}
-        />
-      </Link>
-      <Link to="/today" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
-        <Stat label="Due soon" icon={<Clock size={11} />} value={dueSoon === 0 ? "All clear" : `${dueSoon} item${dueSoon === 1 ? "" : "s"}`} sub="Next 3 days" tone={dueSoon > 0 ? "warn" : "ok"} />
-      </Link>
-      <Link to="/degree" className="bg-surface px-3.5 py-3 transition-colors hover:bg-surface-2">
-        <Stat label="CGPA" icon={<GraduationCap size={11} />} value={cgpa.value === null ? "—" : `${cgpa.value.toFixed(2)} / ${cgpa.scale}`} sub={semester.profile?.academicStanding ?? "From your transcript"} />
-      </Link>
-    </div>
-  );
 }
 
 function EmptyState({ onStarter, blocked }: { readonly onStarter: (prompt: string) => void; readonly blocked: ReactNode | null }) {
   const starters = useStarters();
   const semester = useSemester();
   return (
-    <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(12vh,96px)]">
-      <img src="./icon.png" alt="" width={36} height={36} className="mb-4 size-9 rounded-[9px]" />
-      <h2 className="text-[1.4rem] font-semibold tracking-tight">What can I help you with?</h2>
-      <p className="mt-1 text-[0.8125rem] text-fg-muted">
-        Answers come from your {semester.termLabel || "semester"} data. Every cited fact links to its source, and any edit lands in your Inbox for approval.
-      </p>
-      <div className="mt-5">
-        <ContextStrip />
-      </div>
+    <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(16vh,128px)]">
+      <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
+      <h2 className="text-[1.4rem] font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.15rem] folder:leading-tight">What should Hayzen do?</h2>
+      <p className="mt-1 text-[0.8125rem] text-fg-muted">Answers cite your {semester.termLabel || "semester"} data. Edits wait in your Inbox.</p>
       {blocked}
       {starters.length > 0 && !blocked && (
-        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+        <ul className="mt-6 divide-y divide-line border-y border-line folder:divide-y-[1.5px] folder:border-y-[1.5px]">
           {starters.map((s) => (
             <li key={s.title}>
               <button
                 type="button"
+                title={s.prompt}
                 onClick={() => onStarter(s.prompt)}
-                className="group flex h-full w-full items-start gap-2.5 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-surface-2"
+                className="group flex w-full items-center gap-2 py-2.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:text-foreground folder:py-3 folder:text-sm"
               >
-                <span className="mt-px flex-none text-fg-subtle transition-colors group-hover:text-brand-ink">{s.icon}</span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[0.8125rem] font-medium">{s.title}</span>
-                  <span className="mt-0.5 line-clamp-2 block text-[0.72rem] text-fg-subtle">{s.prompt}</span>
-                </span>
+                <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                <ArrowRight size={14} className="flex-none opacity-0 transition-opacity group-hover:opacity-100 folder:opacity-40" />
               </button>
             </li>
           ))}
@@ -532,14 +474,18 @@ const THREAD_SKELETON_DELAY_MS = 120;
 export default function AssistantPage() {
   const { transport, mode, reloadThreads } = useHayzen();
   const { newChatNonce, requestNewChat } = useUi();
-  const { composerContext, clearContextItems, composerFocusNonce } = useStudy();
+  const { composerContext, clearContextItems, composerFocusNonce, materials, fileUrl, openMaterialTab } = useStudy();
   const drop = useComposerDrop();
-  const search = useSearch({ from: "/" });
-  const navigate = useNavigate({ from: "/" });
+  const search = useSearch({ from: "/ask" });
+  const navigate = useNavigate({ from: "/ask" });
   const threadId = (search.thread ?? null) as ThreadId | null;
   const providerState = useProviders();
 
   const [messages, setMessages] = useState<ReadonlyArray<ChatMessage>>([]);
+  const saveProgress = async (input: StudyRecord) => {
+    const updated=await transport.call("study.record",input);
+    setMessages(list=>list.map(msg=>msg.id===updated.id?updated:msg));
+  };
   const [loadedThreadId, setLoadedThreadId] = useState<ThreadId | null>(null);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -556,11 +502,13 @@ export default function AssistantPage() {
   const turnThread = useRef<ThreadId | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const uploadRef = useRef<(() => void) | null>(null);
   const autoSent = useRef(false);
   const activeThreadRef = useRef(threadId);
   activeThreadRef.current = threadId;
 
-  const providerReady = providerState.providers === null ? null : providerState.selected !== null;
+  const waitingForModels = providerState.selected?.id === "chatgpt_oauth" && !providerState.chatGpt.catalog;
+  const providerReady = providerState.providers === null || waitingForModels ? null : !!providerState.model;
   const running = turn?.running ?? false;
   const loadingThread =
     threadId !== null &&
@@ -576,6 +524,7 @@ export default function AssistantPage() {
   /** Focus the composer without stealing focus from sidebar rename/filter or open modals (t3code pattern, MIT). */
   const focusComposerIfSafe = useCallback(() => {
     const active = document.activeElement;
+    if (active?.closest("[data-side-view]")) return;
     if (active?.matches("[data-sidebar-row] input, [data-sidebar-filter]")) return;
     if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not(#composer-slash-menu)')) return;
     inputRef.current?.focus();
@@ -694,7 +643,7 @@ export default function AssistantPage() {
   const send = useCallback(
     (prompt: string, opts: SendOptions = {}) => {
       const text = prompt.trim();
-      if (!text || turn?.running || providerReady === false) return;
+      if (!text || turn?.running || !providerReady) return;
       const replace = opts.replace;
       const contextItems = [...(opts.contextItems ?? composerContext)];
       if (!opts.contextItems) clearContextItems();
@@ -714,7 +663,8 @@ export default function AssistantPage() {
       setTurn({ prompt: text, text: "", tools: [], proposed: [], error: null, running: true, stopping: false, startedAt: Date.now(), contextItems });
       scrollToEnd();
       const selected = providerState.selected;
-      const overrideModel = selected ? providerState.prefs.models[selected.id] : undefined;
+      const overrideModel = providerState.model;
+      const effort = selected && EFFORTS[selected.id] ? providerState.prefs.efforts[selected.id] : undefined;
       cancelRef.current = transport.stream(
         "chat.send",
         {
@@ -722,6 +672,7 @@ export default function AssistantPage() {
           ...(threadId ? { threadId } : {}),
           ...(selected ? { providerId: selected.id } : {}),
           ...(overrideModel ? { model: overrideModel } : {}),
+          ...(effort ? { effort } : {}),
           ...(contextItems.length > 0 ? { contextItems } : {}),
           ...(replace && threadId ? { replaceFromMessageId: replace.id } : {}),
         },
@@ -734,6 +685,7 @@ export default function AssistantPage() {
               setLoadedThreadId(evt.threadId);
               void navigate({ search: { thread: evt.threadId }, replace: true });
             }
+            if (evt.type === "done") recordAnswer();
             // Ignore late events if the user navigated to a different thread.
             if (activeThreadRef.current !== streamThreadId) return;
             if (evt.type === "done") {
@@ -753,6 +705,8 @@ export default function AssistantPage() {
                 },
                 evt.message,
               ]);
+              const figure = evt.message.study?.blocks.find(b => b.type === "figure");
+              if (figure?.type === "figure") openMaterialTab(figure.materialId, figure.page);
             }
             setTurn((t) => {
               if (!t) return t;
@@ -799,7 +753,7 @@ export default function AssistantPage() {
         },
       );
     },
-    [turn?.running, providerReady, threadId, providerState.selected, providerState.prefs, transport, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd],
+    [turn?.running, providerReady, threadId, providerState.selected, providerState.model, providerState.prefs, transport, navigate, reloadThreads, composerContext, clearContextItems, scrollToEnd, openMaterialTab],
   );
 
   // "Attach page to AI" (Side View) and other attach actions ask the composer to take focus.
@@ -901,7 +855,7 @@ export default function AssistantPage() {
         void navigate({ search: {} });
         return;
       }
-      if (mode === "enter" && cmd.mode === "send" && providerReady !== false) {
+      if (mode === "enter" && cmd.mode === "send" && providerReady) {
         send(cmd.prompt);
         return;
       }
@@ -920,10 +874,22 @@ export default function AssistantPage() {
   const empty = !loadingThread && loadError === null && messages.length === 0 && !turn;
 
   const blocked: ReactNode | null =
-    providerReady === false ? (
+    providerReady === null ? (
+      <p className="mt-4 text-sm text-fg-muted">{waitingForModels ? "Loading ChatGPT models…" : "Loading AI connections…"}</p>
+    ) : !providerReady ? (
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-dashed border-line-strong px-4 py-3 text-[0.8125rem] text-fg-muted">
         {mode === "offline" ? (
           <span>Chatting needs the Hayzen desktop app. This window is an offline preview — explore the views from the sidebar.</span>
+        ) : providerState.selected?.id === "chatgpt_oauth" ? (
+          <>
+            <span>{providerState.chatGpt.catalog?.error ?? "No ChatGPT models available."} You can choose another provider.</span>
+            <Button size="xs" variant="outline" onClick={providerState.chatGpt.retry}>Retry</Button>
+          </>
+        ) : providerState.error || providerState.unavailable ? (
+          <>
+            <span>{providerState.error ?? "Couldn't check your selected connection. You can choose another provider."}</span>
+            <Button size="xs" variant="outline" onClick={() => void providerState.refresh()}>Retry</Button>
+          </>
         ) : (
           <>
             <span>Connect an AI provider to start — ChatGPT, Claude Code, Antigravity, Codex, Ollama or any API key.</span>
@@ -937,7 +903,7 @@ export default function AssistantPage() {
 
   const retryActions = (prompt: string, contextItems: ReadonlyArray<ChatContextItem>) => (
     <div className="mt-2 flex gap-2">
-      <Button size="xs" variant="outline" disabled={providerReady === false} onClick={() => retry(prompt, contextItems)}>
+      <Button size="xs" variant="outline" disabled={!providerReady} onClick={() => retry(prompt, contextItems)}>
         <RotateCcw /> Try again
       </Button>
       {unanswered && (
@@ -951,6 +917,7 @@ export default function AssistantPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {!loadingThread && <SessionBar save={saveProgress} messages={messages} send={send} disabled={!!turn?.running||!providerReady}/>}
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           {loadingThread ? (
             <ThreadSkeleton visible={showSkeleton} />
@@ -976,8 +943,12 @@ export default function AssistantPage() {
                   ) : (
                     <AssistantMessage
                       m={m}
+                      lesson={m.study ? {message:m,ask:send,url:id=>{
+                        const mat=materials.find(item=>item.id===id);
+                        return mat?.sha256 && /\.pdf$/i.test(mat.fileName) ? fileUrl(mat.sha256) : null;
+                      },save:saveProgress} : undefined}
                       providers={providerState.providers ?? []}
-                      onRegenerate={!running && !turn && i === lastAssistantIndex && i === shown.length - 1 && providerReady !== false ? () => regenerate(i) : undefined}
+                      onRegenerate={!running && !turn && i === lastAssistantIndex && i === shown.length - 1 && providerReady ? () => regenerate(i) : undefined}
                     />
                   )}
                 </li>
@@ -997,7 +968,11 @@ export default function AssistantPage() {
                     <UserMessage content={turn.prompt} contextItems={turn.contextItems} />
                   </li>
                   <li aria-live="polite" aria-busy={turn.running} className="flex gap-3">
-                    <AssistantAvatar />
+                    {turn.running && !turn.stopping && !turn.text && turn.tools.length === 0 ? (
+                      <Mascot pose="thinking" className="-mx-2.5 -my-2 size-10 flex-none" />
+                    ) : (
+                      <AssistantAvatar />
+                    )}
                     <div className="min-w-0 flex-1">
                       <ToolActivityRow tools={turn.tools} running={turn.running} startedAt={turn.text ? undefined : turn.startedAt} />
                       {turn.text ? (
@@ -1079,7 +1054,6 @@ export default function AssistantPage() {
                       rows={1}
                       value={draft}
                       maxLength={16000}
-                      autoFocus
                       aria-expanded={slashOpen || undefined}
                       aria-controls={slashOpen ? "composer-slash-menu" : undefined}
                       aria-activedescendant={slashOpen && slashItems[slashIndex] ? `composer-slash-${slashItems[slashIndex].command}` : undefined}
@@ -1124,6 +1098,11 @@ export default function AssistantPage() {
                           e.currentTarget.form?.requestSubmit();
                           return;
                         }
+                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "u" && !running) {
+                          e.preventDefault();
+                          uploadRef.current?.();
+                          return;
+                        }
                         if (e.key === "Escape" && editing && !running) {
                           e.preventDefault();
                           cancelEdit();
@@ -1151,34 +1130,33 @@ export default function AssistantPage() {
                           ? "Choose an AI provider below to start…"
                           : composerContext.length > 0
                             ? "Ask about what you attached…"
-                            : "Ask about deadlines, exams, grades, your degree…"
+                            : "Ask anything. + to attach, / for commands"
                       }
                       aria-label={editing ? "Edit your message" : "Message Hayzen"}
                       className="block max-h-52 min-h-[calc(2lh)] w-full resize-none bg-transparent text-(length:--font-size-prompt,var(--text-sm)) leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground"
                     />
                   </div>
                   <div data-chat-composer-footer="true" className="flex min-w-0 flex-nowrap items-center gap-2 px-2 pb-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                    <div className="flex min-w-0 flex-1 items-center">
+                      <AttachMenu disabled={running} uploadRef={uploadRef} />
+                    </div>
+                    <div className="flex min-w-0 items-center gap-1.5">
                       <ModelPicker
                         state={providerState}
-                        disabled={running || providerState.providers === null || providerState.offline}
+                        disabled={running || providerState.offline}
                       />
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {!running && (
-                        <DictateButton
-                          disabled={providerReady === false || providerState.offline}
-                          onTranscript={(spoken) => {
-                            setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken));
-                            inputRef.current?.focus();
-                          }}
-                        />
-                      )}
+                      <DictateButton
+                        disabled={running || providerReady === false || providerState.offline}
+                        onTranscript={(spoken) => {
+                          setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken));
+                          inputRef.current?.focus();
+                        }}
+                      />
                       {running ? (
                         <StopButton onStop={stop} stopping={turn?.stopping ?? false} />
                       ) : (
                         <SendButton
-                          disabled={!draft.trim() || providerReady === false}
+                          disabled={!draft.trim() || !providerReady}
                           label={providerReady === false ? "Choose an AI provider first" : editing ? "Send edited message" : "Send"}
                         />
                       )}

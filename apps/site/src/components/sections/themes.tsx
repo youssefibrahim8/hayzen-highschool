@@ -149,7 +149,7 @@ export function Themes() {
     <section id="themes" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-24 sm:py-32">
       <div className="max-w-2xl">
         <p className="eyebrow">Themes</p>
-        <h2 className="mt-3 font-display text-4xl font-bold tracking-[-0.03em] text-balance sm:text-5xl">
+        <h2 className="mt-3 font-display text-4xl font-bold text-balance sm:text-5xl">
           Same semester. <span className="text-muted-foreground">Different mood.</span>
         </h2>
         <p className="mt-4 max-w-[52ch] text-[16px] leading-relaxed text-muted-foreground">

@@ -1,6 +1,6 @@
 import type { AnnotationTag, ChatContextItem } from "@hayzen/contracts";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { BookOpen, ClipboardList, FileText, Paperclip, Timer, X } from "lucide-react";
+import { BookOpen, ClipboardList, FileText, LassoSelect, Paperclip, Timer, X } from "lucide-react";
 import { useCallback, useState, type DragEvent, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 import { ANNOTATION_TONE, contextItemKey, hasDragContext, MAX_CONTEXT_ITEMS, readDragContext, TAG_COLOR, TAG_LABEL } from "~/lib/studyContext";
@@ -31,6 +31,8 @@ function ChipIcon({ item }: { readonly item: ChatContextItem }) {
       return <ClipboardList className="size-3 shrink-0 text-muted-foreground" />;
     case "exam":
       return <Timer className="size-3 shrink-0 text-muted-foreground" />;
+    case "selection":
+      return <LassoSelect className="size-3 shrink-0 text-primary" />;
   }
 }
 
@@ -126,7 +128,7 @@ export function useAttachToAi(): (item: ChatContextItem) => boolean {
     (item: ChatContextItem) => {
       const ok = addContextItem(item);
       if (!ok) return false;
-      if (pathname !== "/") void navigate({ to: "/", search: {} });
+      if (pathname !== "/ask") void navigate({ to: "/ask", search: {} });
       requestComposerFocus();
       return true;
     },

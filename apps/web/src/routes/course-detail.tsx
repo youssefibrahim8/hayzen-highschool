@@ -487,7 +487,7 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
 
   const result = useMemo(() => evaluateCourseGrades(course, items, target, scenario), [course, items, target, scenario]);
   const sim = result.simulation;
-  const open = items.filter((a) => a.score === null && a.state !== "excused" && a.state !== "missed" && !classifyUrgency(a, now).missed);
+  const open = result.planInputs ?? items.filter((a) => a.score === null && a.state !== "excused" && a.state !== "missed" && !classifyUrgency(a, now).missed);
   const letter = universityLetterGrade(target, course.universityId);
   const letters = getUniversity(course.universityId).letterGrades;
   const hasWhatIf = Object.keys(scenario).length > 0;
@@ -495,6 +495,8 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
   let headline: { text: string; tone: "ink" | "brick" | "ok" | "quiet"; sub: string };
   if (!sim.complete) {
     headline = { text: "Can't project yet", tone: "quiet", sub: "The grading scheme isn't complete enough to calculate honestly." };
+  } else if (result.examBlocked) {
+    headline = { text: "Minimum missed", tone: "brick", sub: "A required course minimum cannot be met with these scores." };
   } else if (sim.requiredOnOpen === null) {
     headline = sim.projectedFinal !== null
       ? { text: pct(sim.projectedFinal), tone: "ink", sub: `Projected final · ${universityLetterGrade(sim.projectedFinal, course.universityId, true)}` }
@@ -504,7 +506,7 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
   } else if (sim.requiredOnOpen <= 0) {
     headline = { text: "Secured", tone: "ok", sub: `You reach ${pct(target, 0)} even with 0% on what's left.` };
   } else {
-    headline = { text: pct(sim.requiredOnOpen), tone: "ink", sub: `average needed on ${hasWhatIf ? "the rest" : "everything left"}` };
+    headline = { text: pct(sim.requiredOnOpen, 2), tone: "ink", sub: `average needed on ${hasWhatIf ? "the rest" : "everything left"}` };
   }
 
   return (
@@ -559,7 +561,7 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
       </div>
 
       {result.examBlocked && (
-        <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-[0.8rem] text-bad">Minimum exam rule not met in this scenario.</p>
+        <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-[0.8rem] text-bad">A required minimum is unmet in this scenario.</p>
       )}
 
       {open.length > 0 && (
@@ -594,9 +596,9 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
         </div>
       )}
 
-      {(result.notes.length > 0 || (course.grading?.categories ?? []).some((c) => c.dropLowest > 0)) && (
+      {(result.notes.length > 0 || (course.syllabus?.plan ? [] : course.grading?.categories ?? []).some((c) => c.dropLowest > 0)) && (
         <ul className="mt-4 space-y-1.5 border-t border-line pt-3 text-[0.78rem] text-fg-subtle">
-          {(course.grading?.categories ?? [])
+          {(course.syllabus?.plan ? [] : course.grading?.categories ?? [])
             .filter((c) => c.dropLowest > 0)
             .map((c) => (
               <li key={c.id}>
@@ -971,7 +973,7 @@ export default function CourseDetailPage() {
             <Pencil />
           </Button>
           <Link
-            to="/"
+            to="/ask"
             search={{ q: `Give me a status report on ${course.code}: where I stand, what's next, and what I need on the rest.`, send: true }}
             className={buttonVariants({ size: "sm", variant: "outline" })}
             draggable

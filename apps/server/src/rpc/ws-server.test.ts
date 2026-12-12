@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
-import type { AnnotationOp } from "@hayzen/contracts";
-import { cleanupTempDirs, connectRpc, startTestServer } from "../test-support.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AnnotationOp, CourseId, CourseMaterial, MaterialId } from "@hayzen/contracts";
+import type { BrightspaceService } from "../brightspace/sync.js";
+import type { BrightspaceBridge } from "../interfaces.js";
+import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
+import { createSqliteSemesterStore } from "../store/sqlite-store.js";
+import { cleanupTempDirs, connectRpc, makeTempDir, startTestServer, stubAi } from "../test-support.js";
+import { startRpcServer } from "./ws-server.js";
 
 afterEach(() => {
   cleanupTempDirs();
@@ -129,6 +134,121 @@ describe("loopback RPC frame handling", () => {
       process.off("unhandledRejection", onUnhandled);
       client.close();
       await server.close();
+    }
+  });
+
+  it("restarts prefetch on a second sync for newly discovered PDFs and cancels prefetch + clears all university sessions on wipeAll", async () => {
+    const dir = makeTempDir("hayzen-prefetch-rpc-");
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const makePdfMat = (id: string, topic: string): CourseMaterial => ({
+      id: id as MaterialId,
+      courseId: "crs_comp" as CourseId,
+      sourceKind: "brightspace_content",
+      modulePath: "Week 1",
+      title: id,
+      fileName: `${id}.pdf`,
+      mimeType: "application/pdf",
+      byteSize: 0,
+      pageCount: 0,
+      downloadState: "metadata",
+      remoteOrgUnitId: "123",
+      remoteTopicId: topic,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+
+    let firstStarted!: () => void;
+    const firstStartedP = new Promise<void>((r) => { firstStarted = r; });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => { releaseFirst = r; });
+    const fetchedTopics: string[] = [];
+    const clearedUniversities: string[] = [];
+    const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n", "latin1");
+
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      fetchJson: async () => ({ status: 200, data: {}, isJson: true, redirectedToSso: false }),
+      fetchBinary: vi.fn(async (_uni, apiPath, signal) => {
+        const topic = /topics\/(\d+)\//.exec(apiPath)?.[1] ?? "";
+        fetchedTopics.push(topic);
+        if (topic === "1" && fetchedTopics.filter((t) => t === "1").length === 1) {
+          firstStarted();
+          await Promise.race([
+            firstGate,
+            new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true })),
+          ]);
+          if (signal?.aborted) {
+            return { status: 0, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: false };
+          }
+        }
+        return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+      }),
+      clearSession: vi.fn(async (uni) => {
+        clearedUniversities.push(uni);
+      }),
+    };
+
+    let syncCount = 0;
+    const brightspace: BrightspaceService = {
+      status: async () => store.getConnection(),
+      reconcileSessionState: async () => undefined,
+      connect: async () => store.getConnection(),
+      disconnect: async () => store.getConnection(),
+      subscribeProgress: () => () => undefined,
+      emitProgress: () => undefined,
+      syncNow: async () => {
+        syncCount += 1;
+        await store.applyBrightspaceSync({
+          universityId: "carleton",
+          courses: [],
+          assessments: [],
+          sources: [],
+          materials: syncCount === 1 ? [makePdfMat("mat_1", "1")] : [makePdfMat("mat_1", "1"), makePdfMat("mat_2", "2")],
+          proposedChanges: [],
+          syncedAt: new Date().toISOString(),
+        });
+        return { connection: await store.getConnection(), coursesSynced: 0, changesProposed: 0 };
+      },
+    };
+
+    const rpc = await startRpcServer({
+      version: "2.0.0-test",
+      dataDir: dir,
+      store,
+      secrets: createDevFileSecretStore(dir),
+      brightspace,
+      bridge,
+      ai: stubAi,
+    });
+    const client = await connectRpc(rpc.wsUrl, rpc.token);
+    try {
+      // Sync #1 lists mat_1 and begins prefetching it.
+      const s1 = await client.call("brightspace.syncNow", {});
+      expect(s1.ok).toBe(true);
+      await firstStartedP;
+
+      // Sync #2 runs while sync #1's prefetch is still in flight and discovers mat_2.
+      const s2 = await client.call("brightspace.syncNow", {});
+      expect(s2.ok).toBe(true);
+      releaseFirst();
+
+      await vi.waitFor(async () => {
+        const list = await store.listMaterials();
+        const m2 = list.find((m) => m.id === "mat_2");
+        expect(m2?.downloadState).toBe("indexed");
+      }, { timeout: 2000 });
+
+      // Switch settings.universityId away from carleton while carleton connection exists, then wipeAll.
+      await store.updateSettings({ universityId: "uottawa" as never });
+      const wipe = await client.call("data.wipeAll", { confirm: "DELETE_MY_DATA" });
+      expect(wipe.ok).toBe(true);
+      expect(clearedUniversities).toContain("uottawa");
+      expect(clearedUniversities).toContain("carleton");
+    } finally {
+      client.close();
+      await rpc.close();
+      await store.close();
     }
   });
 });

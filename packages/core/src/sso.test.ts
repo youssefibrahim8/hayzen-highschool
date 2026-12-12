@@ -169,7 +169,8 @@ describe("connection state transitions & concurrency", () => {
       "banner_sis",
       "uachieve_audit",
     ]);
-    expect(configuredProvidersForUniversity("uottawa")).toEqual(["brightspace"]);
+    // uOttawa: Brightspace + uoCampus (PeopleSoft) in the SIS row + My Academic Requirements in the audit row.
+    expect(configuredProvidersForUniversity("uottawa")).toEqual(["brightspace", "banner_sis", "uachieve_audit"]);
   });
 
   it("transitions connections truthfully across connected, needs_reauth, error, and not_configured", () => {

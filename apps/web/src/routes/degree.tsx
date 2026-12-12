@@ -1,5 +1,5 @@
 import type { DegreeAuditRequirement, StudentHold, TranscriptCourse } from "@hayzen/contracts";
-import { computeCgpaSummary, evaluateCourseGrades, getUniversity, simulateCgpa, universityLetterGrade } from "@hayzen/core";
+import { auditEntryUrl, computeCgpaSummary, evaluateCourseGrades, getUniversity, simulateCgpa, universityLetterGrade } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import {
   AlertOctagon,
@@ -467,7 +467,7 @@ function DegreeAudit() {
   if (!audit) {
     const auditConn = connectionOf(semester.connections, "uachieve_audit");
     const uni = getUniversity(semester.universityId);
-    const auditUrl = uni.audit ? `${uni.audit.origin}${uni.audit.listPath}` : null;
+    const auditUrl = auditEntryUrl(uni);
     return (
       <Section title="Degree audit" icon={<ListChecks size={13} />}>
         <EmptyNote
@@ -602,7 +602,7 @@ export default function DegreePage() {
       <PageHeader
         title="Degree & Transcript"
         actions={
-          <Link to="/" search={{ q: "Using my degree audit and transcript, what should I take next term to stay on track?", send: true }} className={buttonVariants({ size: "sm", variant: "outline" })}>
+          <Link to="/ask" search={{ q: "Using my degree audit and transcript, what should I take next term to stay on track?", send: true }} className={buttonVariants({ size: "sm", variant: "outline" })}>
             <Sparkles size={13} /> Plan next term
           </Link>
         }

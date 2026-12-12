@@ -23,6 +23,7 @@ import { useHayzen, useNow, useUi } from "~/state/store";
 import { Progress } from "./bits";
 import { isSecondary, lmsName, schoolOptions } from "~/lib/schools";
 import { ClassroomConnect } from "./ClassroomConnect";
+import { Mascot } from "./Mascot";
 import { FieldLabel, Select } from "./controls";
 
 /** University manifests from the server, falling back to the bundled list on older servers. */
@@ -328,6 +329,16 @@ export function ConnectSheet() {
             />
           </FieldLabel>
 
+          {anyNeedsReauth && !syncing && signingInPlatform === null && (
+            <div className="flex items-center gap-3">
+              <Mascot pose="reauth" className="size-16 flex-none" />
+              <p className="text-[0.8125rem] text-muted-foreground">
+                <span className="block font-medium text-foreground">Your sign-in expired.</span>
+                Sign in again and Hayzen picks up where it left off.
+              </p>
+            </div>
+          )}
+
           <CapabilityChips summary={summary} />
 
           {summary?.capabilities.singleSso && (
@@ -382,7 +393,7 @@ export function ConnectSheet() {
             <div className="space-y-2 rounded-xl border border-border bg-card px-3.5 py-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-xs font-medium text-foreground">
-                  {syncing ? <Spinner size="xs" className="text-primary" /> : <CheckCircle2 className="size-3.5 text-success" />}
+                  {syncing ? <Mascot pose="sync" className="-my-3 size-12" /> : <CheckCircle2 className="size-3.5 text-success" />}
                   {syncing
                     ? (activeProgress?.message ?? `Syncing ${profile.shortName}…`)
                     : "Sync activity"}

@@ -1,3 +1,4 @@
+import { recordStudyAnswer } from "@hayzen/core";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -5,6 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 import {
   AppSettingsSchema,
   AssessmentSchema,
+  CourseSyllabusSchema,
+  ExamEventSchema,
+  type MaterialId,
   HayzenRpcError,
   type AiProviderId,
   type Announcement,
@@ -249,7 +253,7 @@ export class SqliteEngine {
       const insConn = db.prepare("INSERT INTO connections (provider, json) VALUES (?, ?)");
       for (const conn of semester.connections) insConn.run(conn.provider, JSON.stringify(conn));
 
-      for (const tbl of ["materials", "material_pages", "material_chunks_fts", "annotations", "annotation_ops", "flashcards"]) {
+      for (const tbl of ["materials", "material_pages", "material_chunks_fts", "annotations", "annotation_ops", "flashcards", "note_folders"]) {
         db.exec(`DELETE FROM ${tbl};`);
       }
       if (semester.origin === "demo" && semester.courses.length > 0) {
@@ -528,6 +532,16 @@ export class SqliteEngine {
   }
 
   proposeChange(input: ProposeChangeInput): { change: Change; revision: number } {
+    if (input.field === "syllabus") {
+      const next = CourseSyllabusSchema.parse(input.newValue);
+      const previous = this.readAllJson<Change>("changes").find(c =>
+        c.entityId === input.entityId && c.field === "syllabus" &&
+        (c.newValue as { contentHash: string }).contentHash === next.contentHash);
+      if (previous) return { change: previous, revision: this.getRevision() };
+      for (const c of this.readAllJson<Change>("changes")) {
+        if (c.entityId === input.entityId && c.field === "syllabus" && c.status === "pending") this.dismissChange(c.id);
+      }
+    }
     const change: Change = {
       id: `chg_${randomUUID().slice(0, 12)}` as ChangeId,
       ...(input.courseId !== undefined ? { courseId: input.courseId } : {}),
@@ -555,6 +569,17 @@ export class SqliteEngine {
    * Single-transaction approve: applies the proposed change, records an immutable Receipt
    * containing the exact prior snapshot, appends an outbox record, and bumps revision atomically.
    */
+  private replaceExam(expected: unknown, replacement: unknown): ExamEvent {
+    const before = ExamEventSchema.parse(expected);
+    const after = ExamEventSchema.parse(replacement);
+    const current = this.readAllJson<ExamEvent>("exams").find(e => e.id === before.id);
+    if (!current || before.id !== after.id || JSON.stringify(ExamEventSchema.parse(current)) !== JSON.stringify(before))
+      throw new HayzenRpcError("Conflict", "The exam schedule changed. Review the latest exam first.");
+    this.activeDb.prepare("UPDATE exams SET date = ?, json = ? WHERE id = ?")
+      .run(after.date, JSON.stringify(after), after.id);
+    return current;
+  }
+
   approveChange(id: ChangeId): { change: Change; receipt: Receipt; revision: number } {
     this.activeDb.exec("BEGIN IMMEDIATE;");
     try {
@@ -568,7 +593,19 @@ export class SqliteEngine {
       }
 
       let previousSnapshot: unknown = null;
-      if (change.entityType === "assessment") {
+      if (change.entityType === "exam" && change.field === "deferral") {
+        previousSnapshot = this.replaceExam(change.oldValue, change.newValue);
+      } else if (change.entityType === "course" && change.field === "syllabus") {
+        const current = this.readAllJson<Course>("courses").find(c => c.id === change.entityId);
+        const next = CourseSyllabusSchema.parse(change.newValue);
+        const material = this.getMaterial(next.materialId as MaterialId);
+        if (!current || material?.courseId !== current.id || material.sha256 !== next.contentHash ||
+            JSON.stringify(current.syllabus ?? null) !== JSON.stringify(change.oldValue))
+          throw new HayzenRpcError("Conflict", "Course or outline changed. Review the latest outline.");
+        previousSnapshot = current;
+        this.activeDb.prepare("UPDATE courses SET json = ? WHERE id = ?")
+          .run(JSON.stringify({ ...current, syllabus: next }), current.id);
+      } else if (change.entityType === "assessment") {
         const aRow = this.activeDb
           .prepare("SELECT json FROM assessments WHERE id = ?")
           .get(change.entityId) as { json: string } | undefined;
@@ -723,7 +760,17 @@ export class SqliteEngine {
           .prepare("SELECT json FROM receipts WHERE id = ?")
           .get(change.receiptId) as { json: string } | undefined;
         const priorReceipt = rRow ? (JSON.parse(rRow.json) as Receipt) : null;
-        if (priorReceipt?.previousSnapshot && change.entityType === "assessment") {
+        if (priorReceipt?.previousSnapshot && change.entityType === "exam" && change.field === "deferral") {
+          restoredFrom = this.replaceExam(change.newValue, priorReceipt.previousSnapshot);
+        } else if (priorReceipt?.previousSnapshot && change.entityType === "course" && change.field === "syllabus") {
+          const prev = priorReceipt.previousSnapshot as Course;
+          const current = this.readAllJson<Course>("courses").find(c => c.id === prev.id);
+          if (!current || JSON.stringify(current.syllabus) !== JSON.stringify(change.newValue))
+            throw new HayzenRpcError("Conflict", "A newer outline has already been applied.");
+          restoredFrom = current;
+          this.activeDb.prepare("UPDATE courses SET json = ? WHERE id = ?")
+            .run(JSON.stringify({ ...current, syllabus: prev.syllabus }), current.id);
+        } else if (priorReceipt?.previousSnapshot && change.entityType === "assessment") {
           const prevAsmt = priorReceipt.previousSnapshot as Assessment;
           const currentRow = this.activeDb
             .prepare("SELECT json FROM assessments WHERE id = ?")
@@ -880,6 +927,7 @@ export class SqliteEngine {
         const merged: Course = {
           ...c,
           ...(prev ? { name: prev.name, color: prev.color } : {}),
+          ...(prev?.syllabus ? { syllabus: prev.syllabus } : {}),
           ...(!c.grading && prev?.grading ? { grading: prev.grading } : {}),
           ...(prev?.instructor ? { instructor: prev.instructor } : {}),
           ...(prev?.email ? { email: prev.email } : {}),
@@ -950,7 +998,9 @@ export class SqliteEngine {
         for (const mat of payload.materials) {
           const prevRow = getMat.get(mat.id) as { json: string } | undefined;
           const existing = prevRow ? (JSON.parse(prevRow.json) as CourseMaterial) : null;
-          if (existing?.downloadState === "indexed") {
+          const changed = mat.remoteModifiedAt && mat.remoteModifiedAt !== existing?.remoteModifiedAt;
+          const rawHtml = existing?.mimeType === "text/html" && !existing.htmlIndexed;
+          if (existing?.downloadState === "indexed" && !changed && !rawHtml) {
             // Preserve already-downloaded/indexed local copy while updating metadata
             const updated: CourseMaterial = {
               ...existing,
@@ -960,6 +1010,10 @@ export class SqliteEngine {
             };
             insMat.run(updated.id, updated.courseId ?? null, updated.sha256 ?? null, updated.updatedAt, JSON.stringify(updated));
           } else {
+            if (existing?.downloadState === "indexed") {
+              this.activeDb.prepare("DELETE FROM material_pages WHERE material_id = ?").run(mat.id);
+              this.activeDb.prepare("DELETE FROM material_chunks_fts WHERE material_id = ?").run(mat.id);
+            }
             insMat.run(mat.id, mat.courseId ?? null, mat.sha256 ?? null, mat.updatedAt, JSON.stringify(mat));
           }
         }
@@ -1093,11 +1147,17 @@ export class SqliteEngine {
       }
 
       if (payload.exams.length > 0) {
+        const moves = this.readAllJson<ExamEvent>("exams").filter(e => e.deferral);
         this.activeDb.exec("DELETE FROM exams;");
         const insExam = this.activeDb.prepare(
           "INSERT INTO exams (id, date, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, json = excluded.json",
         );
-        for (const ex of payload.exams) insExam.run(ex.id, ex.date, JSON.stringify(ex));
+        for (const official of payload.exams) {
+          const move = moves.find(e => e.id === official.id && e.deferral?.originalDate === official.date);
+          const ex = move && !payload.exams.some(e => e.courseCode === move.courseCode && e.termCode === move.termCode && e.examType === "Deferred")
+            ? move : official;
+          insExam.run(ex.id, ex.date, JSON.stringify(ex));
+        }
       }
 
       if (payload.transcript.length > 0) {
@@ -1358,6 +1418,19 @@ export class SqliteEngine {
     return Number(res.changes) > 0;
   }
 
+  recordStudy(input: import("@hayzen/contracts").StudyRecord): ChatMessage {
+    const row = this.activeDb.prepare("SELECT json FROM chat_messages WHERE id=? AND thread_id=?")
+      .get(input.messageId, input.threadId) as {json:string} | undefined;
+    if (!row) throw new HayzenRpcError("NotFound", "This lesson is no longer available.");
+    const message = JSON.parse(row.json) as ChatMessage;
+    const study = message.study && recordStudyAnswer(message.study, input, new Date());
+    if (!study) throw new HayzenRpcError("Invalid", "Invalid study response.");
+    message.study = study;
+    this.activeDb.prepare("UPDATE chat_messages SET json=? WHERE id=? AND thread_id=?")
+      .run(JSON.stringify(message), input.messageId, input.threadId);
+    return message;
+  }
+
   appendMessage(message: ChatMessage): ChatMessage {
     this.activeDb.exec("BEGIN IMMEDIATE;");
     try {
@@ -1396,6 +1469,9 @@ export class SqliteEngine {
   getMaterialBySha256(sha256: string, courseId?: CourseId) { return matOps.getMaterialBySha256Db(this.activeDb, sha256, courseId); }
   upsertMaterial(material: Parameters<typeof matOps.upsertMaterialDb>[2], pages?: Parameters<typeof matOps.upsertMaterialDb>[3]) { return matOps.upsertMaterialDb(this.activeDb, () => this.bumpRevision(), material, pages); }
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) { return matOps.deleteMaterialDb(this.activeDb, () => this.bumpRevision(), () => this.getRevision(), id); }
+  listFolders() { return matOps.listFoldersDb(this.activeDb); }
+  upsertFolder(folder: Parameters<typeof matOps.upsertFolderDb>[2]) { return matOps.upsertFolderDb(this.activeDb, () => this.bumpRevision(), folder); }
+  deleteFolder(id: Parameters<typeof matOps.deleteFolderDb>[3]) { return matOps.deleteFolderDb(this.activeDb, () => this.bumpRevision(), () => this.getRevision(), id); }
   readMaterialPages(materialId: Parameters<typeof matOps.readMaterialPagesDb>[1], startPage?: number, endPage?: number) { return matOps.readMaterialPagesDb(this.activeDb, materialId, startPage, endPage); }
   searchMaterials(input: Parameters<typeof matOps.searchMaterialsDb>[1]) { return matOps.searchMaterialsDb(this.activeDb, input); }
   listAnnotations(filter?: Parameters<typeof matOps.listAnnotationsDb>[1]) { return matOps.listAnnotationsDb(this.activeDb, filter); }

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { CourseId } from "@hayzen/contracts";
 import type { SemesterStore } from "../interfaces.js";
+import { importLocalMaterial } from "../materials/service.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
 import { compactToolSchema, EAGER_TOOL_NAMES, MAX_SEARCH_RESULTS, MAX_SEARCH_SCHEMA_BYTES, searchToolCatalog } from "./exposure.js";
@@ -404,4 +405,56 @@ describe("tool_call executes deferred tools against a real SQLite store", () => 
       await store.close();
     }
   });
+});
+
+it("accepts referenced course evidence beyond the summary cap and excludes unrelated IDs", async () => {
+  const sources = Array.from({ length: 43 }, (_, i) => ({ id: "src_" + i, courseId: "test" }));
+  const store = { getSemester: async () => ({
+    courses: [{ id: "test", code: "TEST", universityId: "carleton" }], sources, meetings: [],
+    assessments: [{ courseId: "test", id: "item", weight: null, score: null, sourceIds: ["src_31", "missing"] }],
+  }) } as unknown as SemesterStore;
+  const result = await HAYZEN_TOOLS.find((t) => t.name === "get_course")!.execute({ courseId: "test" }, store);
+  expect(result.sourceIds).toContain("src_31");
+  expect(result.sourceIds).not.toContain("missing");
+  expect(result.sourceIds).not.toContain("src_42");
+});
+
+it("consolidates a course only once per outline and restores the previous rules on undo", async () => {
+  const dataDir = makeTempDir();
+  const store = createSqliteSemesterStore({ dataDir });
+  try {
+    const courseId = (await store.getSemester()).courses[0]!.id;
+    const m = await importLocalMaterial(dataDir, store, {
+      courseId, fileName: "syllabus.html", mimeType: "text/html", isBase64: false,
+      content: "<h1>Evaluation</h1><p>Project 30%, Exam 70%</p>",
+    });
+    const propose = HAYZEN_TOOLS.find(t => t.name === "consolidate_course")!;
+    const input = propose.inputSchema.parse({
+      courseId, materialId: m.id, facts: [{topic:"Evaluation",detail:"Project and exam",page:1}],
+      plan: {components:[{name:"Project",weight:30,items:[{title:"Project A"}]},
+        {name:"Exam",weight:70,items:[{title:"Exam A"}]}]},
+    });
+    const details = await HAYZEN_TOOLS.find(t=>t.name === "get_course")!.execute({courseId},store);
+    expect(details.data).toMatchObject({firstRead:{materialId:m.id,pages:[{page:1}]}});
+    const r = await propose.execute(input, store);
+    const read = async () => (await store.getSemester()).courses.find(c => c.id === courseId)!;
+    expect((await read()).syllabus).toBeUndefined();
+    expect((await propose.execute(input,store)).proposedChangeId).toBe(r.proposedChangeId);
+    const change = (await store.getSemester()).changes.find(c => c.id === r.proposedChangeId)!;
+    await store.approveChange(change.id);
+    expect((await read()).syllabus?.contentHash).toBe(m.sha256);
+    const confirmed = await HAYZEN_TOOLS.find(t=>t.name === "get_course")!.execute({courseId},store);
+    expect(confirmed.data).not.toHaveProperty("firstRead");
+    const range = await HAYZEN_TOOLS.find(t=>t.name === "simulate_grade")!.execute({
+      courseId, targetPercent: 50, solveFor: "Exam A",
+    }, store);
+    expect(range.data).toMatchObject({bounds:{otherAtZero:{needed:71.43},otherAtFull:{needed:28.58}}});
+    const sim = await HAYZEN_TOOLS.find(t=>t.name === "simulate_grade")!.execute({
+      courseId, targetPercent: 50, scenarioScores: {"Project A": 50},
+    },store);
+    expect(sim.data).toMatchObject({estimate:true, simulation:{requiredOnOpen:50}});
+    await store.undoChange(change.id);
+    expect((await read()).syllabus).toBeUndefined();
+    expect((await propose.execute(input, store)).proposedChangeId).toBeUndefined();
+  } finally { await store.close(); }
 });

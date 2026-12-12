@@ -1,16 +1,20 @@
 import { app, BrowserWindow, session, type Session } from "electron";
 import type { ConnectionProvider, UniversityId } from "@hayzen/contracts";
 import {
+  auditEntryUrl,
   classifySsoPageState,
   getUniversity,
   isBannerSessionExpired,
+  isPeopleSoftSessionExpired,
   isBrightspaceHomeUrl,
   isPlatformSignInCompleteUrl,
   isPortalOriginReady,
   isSsoLogoutUrl,
   KeyedLock,
+  sisEntryUrl,
 } from "@hayzen/core";
 import type { BrightspaceBridge, BrightspaceFetchResult, PortalFetchOptions, PortalFetchResult } from "@hayzen/server";
+import { pickSessionCookies, toCookieSetDetails, type SessionCookieVault } from "./session-cookie-vault.js";
 
 const PARTITION_PREFIX = "persist:hayzen-brightspace-";
 
@@ -63,11 +67,37 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * The sign-in window has no address bar, so its title names the site the student is typing a
+ * password into. The URL parser returns hostnames in ASCII (punycode), so a look-alike Unicode
+ * domain cannot read as the real one.
+ */
+export function signInWindowTitle(baseTitle: string, pageUrl: string): string {
+  try {
+    const url = new URL(pageUrl);
+    if (url.protocol === "https:" && url.hostname) return `${url.hostname} · ${baseTitle}`;
+    if (url.protocol === "http:" && url.hostname) return `Not secure: ${url.hostname} · ${baseTitle}`;
+  } catch {
+    // Not a web page (blank, data: error page): the plain title is right.
+  }
+  return baseTitle;
+}
+
+const ERR_CONNECTION_RESET = -101;
+
 /** Self-contained load-error view so a failed or crashed sign-in page never leaves a dead black window. */
-function buildSignInErrorPageDataUrl(title: string, targetUrl: string, detail: string): string {
-  const safeTitle = escapeHtml(title);
-  const safeDetail = escapeHtml(detail);
-  const safeUrl = escapeHtml(targetUrl);
+function buildSignInErrorPageDataUrl(page: {
+  readonly title: string;
+  readonly detail: string;
+  readonly guidance: string;
+  readonly failedUrl: string;
+  readonly retryUrl: string;
+}): string {
+  const safeTitle = escapeHtml(page.title);
+  const safeDetail = escapeHtml(page.detail);
+  const safeGuidance = escapeHtml(page.guidance);
+  const safeFailedUrl = escapeHtml(page.failedUrl);
+  const safeRetryUrl = escapeHtml(page.retryUrl);
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -125,10 +155,10 @@ function buildSignInErrorPageDataUrl(title: string, targetUrl: string, detail: s
 <body>
   <div class="card">
     <h1>${safeTitle}</h1>
-    <p>Check your internet or campus VPN connection, then try loading the sign-in page again.</p>
-    <div class="meta">${safeDetail}<br/>${safeUrl}</div>
+    <p>${safeGuidance}</p>
+    <div class="meta">${safeDetail}<br/>${safeFailedUrl}</div>
     <div class="actions">
-      <a class="btn" href="${safeUrl}">Try again</a>
+      <a class="btn" href="${safeRetryUrl}">Try again</a>
     </div>
   </div>
 </body>
@@ -164,15 +194,30 @@ interface OriginWindowSlot {
  * same-origin Chromium request without concurrent callers clobbering each other's navigation.
  * Destroying all hidden windows in `endSync()` keeps idle RAM overhead at 0 MB.
  */
-export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWindow | null): BrightspaceBridge {
+export function createElectronBrightspaceBridge(
+  getParentWindow: () => BrowserWindow | null,
+  cookieVault?: SessionCookieVault,
+): BrightspaceBridge & { getReadySession: (id: UniversityId) => Promise<Session> } {
   const configuredPartitions = new Map<string, Session>();
+  /** Resolves once the vault's saved session cookies are back in the partition. */
+  const restoredPartitions = new Map<string, Promise<void>>();
+  const cookieVaultHandles = new Map<
+    string,
+    {
+      readonly save: () => Promise<void>;
+      readonly beginClear: () => void;
+      readonly endClear: () => void;
+    }
+  >();
   const windowSlots = new Map<string, OriginWindowSlot>();
   const slotLocks = new KeyedLock();
   let activeSignInWindow: BrowserWindow | null = null;
 
+  const partitionOf = (universityId: UniversityId) => `${PARTITION_PREFIX}${getUniversity(universityId).id}`;
+
   const getPersistentSession = (universityId: UniversityId): Session => {
     const safeUniId = getUniversity(universityId).id;
-    const partition = `${PARTITION_PREFIX}${safeUniId}`;
+    const partition = partitionOf(universityId);
     const cached = configuredPartitions.get(partition);
     if (cached) return cached;
 
@@ -206,6 +251,64 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
     });
 
     configuredPartitions.set(partition, bsSession);
+    restoredPartitions.set(partition, restoreSessionCookies(bsSession, partition, safeUniId));
+    return bsSession;
+  };
+
+  const restoreSessionCookies = async (bsSession: Session, partition: string, key: string): Promise<void> => {
+    if (!cookieVault) return;
+    const vault = cookieVault;
+    try {
+      const saved = vault.load(key);
+      await Promise.all(saved.map((c) => bsSession.cookies.set(toCookieSetDetails(c)).catch(() => undefined)));
+    } catch {
+      // A broken snapshot only means signing in again.
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let version = 0;
+    let clearingCount = 0;
+    const cancelPending = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const save = async () => {
+      if (clearingCount > 0) return;
+      cancelPending();
+      const v = ++version;
+      try {
+        const cookies = pickSessionCookies(await bsSession.cookies.get({}));
+        if (clearingCount > 0 || version !== v) return;
+        vault.save(key, cookies);
+      } catch {
+        // Non-fatal: the next cookie change retries.
+      }
+    };
+    cookieVaultHandles.set(partition, {
+      save,
+      beginClear() {
+        clearingCount += 1;
+        version += 1;
+        cancelPending();
+      },
+      endClear() {
+        clearingCount = Math.max(0, clearingCount - 1);
+        version += 1;
+        cancelPending();
+      },
+    });
+    bsSession.cookies.on("changed", (_event, cookie) => {
+      // Cookies with an expiry already survive restarts in Chromium's own store.
+      if (clearingCount > 0 || cookie.expirationDate !== undefined) return;
+      cancelPending();
+      timer = setTimeout(() => void save(), 1_000);
+    });
+  };
+
+  /** Every caller that reads or sends cookies goes through here so a restore never races a request. */
+  const getReadySession = async (universityId: UniversityId): Promise<Session> => {
+    const bsSession = getPersistentSession(universityId);
+    await restoredPartitions.get(partitionOf(universityId));
     return bsSession;
   };
 
@@ -757,7 +860,7 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
       }
 
       const gen = ++slot.generation;
-      const bsSession = getPersistentSession(universityId);
+      const bsSession = await getReadySession(universityId);
       const win = createHiddenWindow(bsSession);
       slot.win = win;
 
@@ -866,7 +969,7 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
 
   const hasSessionCookies = async (universityId: UniversityId): Promise<boolean> => {
     const uni = getUniversity(universityId);
-    const bsSession = getPersistentSession(universityId);
+    const bsSession = await getReadySession(universityId);
     const nowSec = Date.now() / 1000;
     const isLive = (c: Electron.Cookie) =>
       c.expirationDate === undefined || c.expirationDate > nowSec + 30;
@@ -928,7 +1031,7 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
       return;
     }
 
-    const bsSession = getPersistentSession(universityId);
+    const bsSession = await getReadySession(universityId);
     const uni = getUniversity(universityId);
     const parent = getParentWindow();
     const safeParent = parent && !parent.isDestroyed() ? parent : null;
@@ -937,20 +1040,24 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
     let startUrl = `${uni.brightspaceOrigin}/d2l/home`;
     let windowTitle = `Sign in to ${uni.shortName} — Hayzen`;
 
-    if (platform === "banner_sis" && uni.sis) {
-      startUrl = uni.sis.ssoEntryUrl;
+    const sisStart = sisEntryUrl(uni);
+    const auditStart = auditEntryUrl(uni);
+    if (platform === "banner_sis" && uni.sis && sisStart) {
+      startUrl = sisStart;
       windowTitle = `Sign in to ${uni.portalName} — Hayzen`;
       // Clear only stale Banner origin cookies before opening SSO entry so p_idm_logout is never triggered.
-      try {
-        const cookies = await bsSession.cookies.get({ url: uni.sis.origin });
-        for (const c of cookies) {
-          await bsSession.cookies.remove(uni.sis.origin, c.name).catch(() => undefined);
+      if (uni.sis.driver === "ellucian_banner_ssb") {
+        try {
+          const cookies = await bsSession.cookies.get({ url: uni.sis.origin });
+          for (const c of cookies) {
+            await bsSession.cookies.remove(uni.sis.origin, c.name).catch(() => undefined);
+          }
+        } catch {
+          // Non-fatal
         }
-      } catch {
-        // Non-fatal
       }
-    } else if (platform === "uachieve_audit" && uni.audit) {
-      startUrl = `${uni.audit.origin}${uni.audit.listPath}`;
+    } else if (platform === "uachieve_audit" && auditStart) {
+      startUrl = auditStart;
       windowTitle = `Sign in to ${uni.shortName} Degree Audit — Hayzen`;
     } else {
       targetPlatform = "brightspace";
@@ -972,6 +1079,22 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
         },
       });
       activeSignInWindow = win;
+
+      // Keep the current site in the title bar of the sign-in window and any SSO popup it opens.
+      // The page's own <title> is ignored: it is the one thing a look-alike page fully controls.
+      const showSiteInTitle = (target: BrowserWindow) => {
+        const refresh = () => {
+          if (!target.isDestroyed()) target.setTitle(signInWindowTitle(windowTitle, target.webContents.getURL()));
+        };
+        target.on("page-title-updated", (evt) => {
+          evt.preventDefault();
+          refresh();
+        });
+        target.webContents.on("did-navigate", refresh);
+        refresh();
+      };
+      showSiteInTitle(win);
+      win.webContents.on("did-create-window", (popup) => showSiteInTitle(popup));
 
       // Allow Duo / Microsoft Entra / SSO popups in the same isolated persistent session.
       win.webContents.setWindowOpenHandler(({ url }) => {
@@ -997,11 +1120,14 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
 
       let settled = false;
       let checkingLanded = false;
+      // An event that arrives while a check is running is replayed once that check ends.
+      let pendingTrigger: "commit" | "loaded" | null = null;
       const finish = async () => {
         if (settled) return;
         settled = true;
         try {
           await bsSession.cookies.flushStore();
+          await cookieVaultHandles.get(partitionOf(universityId))?.save();
         } catch {
           // Non-fatal flush error
         }
@@ -1010,19 +1136,30 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
         resolve();
       };
 
-      const showErrorPage = (detail: string, failedUrl: string) => {
+      const showErrorPage = (detail: string, failedUrl: string, errorCode?: number) => {
         if (settled || win.isDestroyed()) return;
-        const retryUrl = /^https:\/\//i.test(failedUrl) ? failedUrl : startUrl;
-        const dataUrl = buildSignInErrorPageDataUrl(
-          `Could not load ${uni.shortName} sign-in`,
-          retryUrl,
+        // Retry restarts the SSO flow; replaying a mid-redirect URL resends a stale SAMLRequest.
+        const dataUrl = buildSignInErrorPageDataUrl({
+          title: `Could not load ${uni.shortName} sign-in`,
           detail,
-        );
+          guidance:
+            errorCode === ERR_CONNECTION_RESET
+              ? "The sign-in server reset the connection. If a personal VPN is on, pause it or exclude Hayzen (universities often block consumer VPNs), or check your internet or campus VPN connection, then try again."
+              : "Check your internet connection, pause any personal VPN, or check your campus VPN connection, then try again.",
+          failedUrl: /^https:\/\//i.test(failedUrl) ? failedUrl : startUrl,
+          retryUrl: startUrl,
+        });
         void win.loadURL(dataUrl).catch(() => undefined);
       };
 
-      const checkLanded = async (navUrl: string) => {
-        if (settled || checkingLanded || win.isDestroyed()) return;
+      // `trigger` is "commit" for did-navigate (the new document exists but its body is not parsed
+      // yet) and "loaded" for did-finish-load / did-stop-loading / in-page navigations.
+      const checkLanded = async (navUrl: string, trigger: "commit" | "loaded" = "loaded") => {
+        if (settled || win.isDestroyed()) return;
+        if (checkingLanded) {
+          pendingTrigger = trigger; // replay the latest event, keeping whether its page has loaded
+          return;
+        }
         if (!isPlatformSignInCompleteUrl(navUrl, universityId, targetPlatform)) return;
         checkingLanded = true;
         try {
@@ -1032,11 +1169,23 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
             if (await verifyAuthenticatedInWindow(win)) {
               void finish();
             }
-          } else if (targetPlatform === "banner_sis") {
-            const snippet = await win.webContents
-              .executeJavaScript(`(document.documentElement?.innerHTML || "").slice(0, 2000)`, true)
-              .catch(() => "");
-            if (typeof snippet === "string" && !isBannerSessionExpired(snippet)) {
+          } else if (targetPlatform === "banner_sis" || uni.audit?.driver === "peoplesoft_cs") {
+            // PeopleSoft can serve its sign-in or timeout page from a component URL, and its markers
+            // sit well past the page head, so read as much of the page as the expired check scans.
+            const isPeopleSoft =
+              targetPlatform === "banner_sis" ? uni.sis?.driver === "peoplesoft_cs" : uni.audit?.driver === "peoplesoft_cs";
+            // PeopleSoft markers sit deep in the body, so reading at commit would see a partial page;
+            // did-finish-load follows. Banner keeps its original commit-time check: its expired test
+            // reads a short logout stub, which a fully loaded Banner menu could resemble.
+            if (isPeopleSoft && trigger === "commit") return;
+            const length = isPeopleSoft ? 40_000 : 2_000;
+            const snippet: unknown = await win.webContents
+              .executeJavaScript(`(document.documentElement?.innerHTML || "").slice(0, ${length})`, true)
+              .catch(() => (isPeopleSoft ? null : ""));
+            if (typeof snippet !== "string" || (isPeopleSoft && snippet.length === 0)) return;
+            const expired = isPeopleSoft ? isPeopleSoftSessionExpired : isBannerSessionExpired;
+            const samlHop = isPeopleSoft && /name\s*=\s*["']?(?:SAMLRequest|SAMLResponse|wresult)\b/i.test(snippet);
+            if (!expired(snippet) && !samlHop) {
               void finish();
             }
           } else {
@@ -1046,11 +1195,16 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
           // Wait for next navigation event
         } finally {
           checkingLanded = false;
+          const next = pendingTrigger;
+          pendingTrigger = null;
+          if (next && !settled && !win.isDestroyed()) {
+            void checkLanded(win.webContents.getURL(), next);
+          }
         }
       };
 
       win.webContents.on("did-navigate", (_event, url) => {
-        void checkLanded(url);
+        void checkLanded(url, "commit");
       });
       win.webContents.on("did-navigate-in-page", (_event, url) => {
         void checkLanded(url);
@@ -1058,10 +1212,13 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
       win.webContents.on("did-finish-load", () => {
         if (!win.isDestroyed()) void checkLanded(win.webContents.getURL());
       });
+      win.webContents.on("did-stop-loading", () => {
+        if (!win.isDestroyed()) void checkLanded(win.webContents.getURL());
+      });
       win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
         // -3 is ERR_ABORTED, which Chromium emits normally during redirects.
         if (!isMainFrame || errorCode === -3 || validatedURL.startsWith("data:")) return;
-        showErrorPage(`${errorDescription || "Load failed"} (${errorCode})`, validatedURL);
+        showErrorPage(`${errorDescription || "Load failed"} (${errorCode})`, validatedURL, errorCode);
       });
       win.webContents.on("render-process-gone", (_event, details) => {
         showErrorPage(`Browser renderer stopped unexpectedly (${details.reason}).`, startUrl);
@@ -1082,10 +1239,22 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
 
   const clearSession = async (universityId: UniversityId): Promise<void> => {
     destroyAllSyncWindows(universityId);
-    const bsSession = getPersistentSession(universityId);
-    await bsSession.clearStorageData({
-      storages: ["cookies", "localstorage", "indexdb", "serviceworkers", "cachestorage"],
-    });
+    const safeUniId = getUniversity(universityId).id;
+    const partition = partitionOf(universityId);
+    if (!configuredPartitions.has(partition)) {
+      cookieVault?.clear(safeUniId);
+    }
+    const bsSession = await getReadySession(universityId);
+    const vaultHandle = cookieVaultHandles.get(partition);
+    vaultHandle?.beginClear();
+    try {
+      await bsSession.clearStorageData({
+        storages: ["cookies", "localstorage", "indexdb", "serviceworkers", "cachestorage"],
+      });
+      cookieVault?.clear(safeUniId);
+    } finally {
+      vaultHandle?.endClear();
+    }
   };
 
   const executePortalFetch = async (
@@ -1123,7 +1292,7 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
         const head = html.slice(0, 4000);
         const redirectedToSso =
           !sameOrigin ||
-          /adfs\\/ls|microsoftonline|duosecurity|twbkwbis\\.p_idm_logout|wsignout1\\.0|\\/saml\\/(?:login|sso)(?:\\/|;|$)|\\/general\\/loginroute(?:\\.html)?(?:\\/|;|$)/i.test(finalUrl) ||
+          /adfs\\/ls|microsoftonline|duosecurity|twbkwbis\\.p_idm_logout|wsignout1\\.0|\\/saml\\/(?:login|sso)(?:\\/|;|$)|\\/general\\/loginroute(?:\\.html)?(?:\\/|;|$)|[?&]cmd=(?:login|logout)\\b|IScript_StartPage(?:$|[\\/;?])/i.test(finalUrl) ||
           /adfs\\/ls|microsoftonline|duosecurity|wsignout1\\.0|Session timeout occurred/i.test(head) ||
           /name\\s*=\\s*["'](?:SAMLRequest|SAMLResponse|wresult)["']/i.test(head) ||
           /<meta[^>]*http-equiv\\s*=\\s*["']?refresh["']?[^>]*twbkwbis\\.p_idm_logout/i.test(head) ||
@@ -1186,7 +1355,7 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
         return { win: slot.win, redirectedToSso: false, landedUrl: slot.win.webContents.getURL() };
       }
 
-      const bsSession = getPersistentSession(universityId);
+      const bsSession = await getReadySession(universityId);
       if (opts.clearOriginCookiesBeforeEntry) {
         // Clear ONLY cookies on expectedOrigin (e.g. stale Banner SESSID on central.carleton.ca)
         // while keeping the shared SSO IdP session (e.g. cufed.carleton.ca) completely intact!
@@ -1346,7 +1515,7 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
 
   const fetchBinary = async (universityId: UniversityId, apiPath: string, signal?: AbortSignal) => {
     const uni = getUniversity(universityId);
-    const bsSession = getPersistentSession(universityId);
+    const bsSession = await getReadySession(universityId);
     const expectedOrigin = new URL(uni.brightspaceOrigin).origin;
 
     const resolveSafeUrl = (candidate: string, base: string): string | null => {
@@ -1436,6 +1605,7 @@ export function createElectronBrightspaceBridge(getParentWindow: () => BrowserWi
   };
 
   return {
+    getReadySession,
     openSignInWindow,
     checkSession,
     hasSessionCookies,

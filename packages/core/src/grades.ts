@@ -1,3 +1,4 @@
+import { evaluateGradePlan } from "./grade-plan.js";
 import type { Assessment, AssessmentId, Course, GradeCategory } from "@hayzen/contracts";
 
 export interface GradeSummary {
@@ -29,6 +30,7 @@ export interface CourseGradesResult {
   readonly simulation: GradeSimulation;
   readonly notes: ReadonlyArray<string>;
   readonly categoryMode: boolean;
+  readonly planInputs?: ReadonlyArray<{id:string; title:string; weight:number}>;
   readonly examBlocked: boolean;
   readonly effectiveWeights: Readonly<Record<string, number>>;
   /** IDs of assessments currently dropped under category drop-lowest rules (unattempted/missed work drops first). */
@@ -216,6 +218,7 @@ export function evaluateCourseGrades(
   target = 85,
   scenario: Readonly<Record<string, number | null | undefined>> = {},
 ): CourseGradesResult {
+  if (course.syllabus?.plan) return evaluateGradePlan(course.syllabus.plan, assessments, target, scenario);
   const rules = course.grading;
   const categories = rules?.categories ?? [];
 

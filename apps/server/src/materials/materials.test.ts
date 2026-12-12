@@ -3,12 +3,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AnnotationOp, CourseId, MaterialId } from "@hayzen/contracts";
+import type { AnnotationOp, CourseId, FolderId, MaterialId } from "@hayzen/contracts";
 import { CURRENT_SCHEMA_VERSION } from "../db/schema.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
 import { cleanupTempDirs, makeTempDir, startTestServer } from "../test-support.js";
-import { decodeXmlEntities, extractDocumentPages, resolveBlobPath } from "./blob-store.js";
-import { importLocalMaterial, parseBrightspaceContentToc } from "./service.js";
+import { decodeXmlEntities, extractDocumentPages, resolveBlobPath, writeBlob } from "./blob-store.js";
+import { createNotebook, deleteFolder, deleteNotebook, saveFolder, updateNotebook } from "./notebooks.js";
+import type { CourseMaterial, SemesterOrigin } from "@hayzen/contracts";
+import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
+import { downloadBrightspaceMaterial, importLocalMaterial, parseBrightspaceContentToc, prefetchBrightspacePdfs } from "./service.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -195,7 +198,7 @@ describe("SQLite v3 materials schema & demo study data", () => {
         const names = (db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table')").all() as Array<{ name: string }>).map(
           (r) => r.name,
         );
-        for (const table of ["materials", "material_pages", "material_chunks_fts", "annotations", "annotation_ops", "flashcards"]) {
+        for (const table of ["materials", "material_pages", "material_chunks_fts", "annotations", "annotation_ops", "flashcards", "note_folders"]) {
           expect(names).toContain(table);
         }
         const fts = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'material_chunks_fts'").get() as { sql: string };
@@ -335,7 +338,7 @@ describe("OOXML (.pptx / .docx) extraction", () => {
     }
   });
 
-  it("falls back to numeric slide order and same-numbered notes when presentation.xml and .rels are absent", () => {
+  it("falls back to numeric slide order and same-numbered notes when presentation.xml and .rels are absent", async () => {
     const shape = (t: string) => pptPart("p:sld", pptShape([[t]]));
     const zip = buildZip([
       { name: "ppt/slides/slide11.xml", data: shape("Eleven") },
@@ -344,7 +347,7 @@ describe("OOXML (.pptx / .docx) extraction", () => {
       { name: "ppt/notesSlides/notesSlide2.xml", data: pptPart("p:notes", pptShape([["Say two"]], "body")) },
       { name: "ppt/media/image1.png", data: Buffer.alloc(64, 1), store: true },
     ]);
-    const { pageCount, pages } = extractDocumentPages(zip, "application/octet-stream", "deck.PPTX");
+    const { pageCount, pages } = await extractDocumentPages(zip, "application/octet-stream", "deck.PPTX");
     expect(pageCount).toBe(3);
     expect(pages).toEqual([
       { pageNumber: 1, heading: "Slide 1", textContent: "" },
@@ -389,43 +392,84 @@ describe("OOXML (.pptx / .docx) extraction", () => {
     }
   });
 
-  it("segments a long unbroken .docx with segmentTextDocument", () => {
+  it("segments a long unbroken .docx with segmentTextDocument", async () => {
     const paragraphs = Array.from({ length: 60 }, (_, i) => wordParagraph(`Paragraph ${i + 1}: ${"lorem ipsum ".repeat(10)}`)).join("");
-    const { pageCount, pages } = extractDocumentPages(buildSyntheticDocx(paragraphs), DOCX_MIME, "long.docx");
+    const { pageCount, pages } = await extractDocumentPages(buildSyntheticDocx(paragraphs), DOCX_MIME, "long.docx");
     expect(pageCount).toBeGreaterThan(1);
     expect(pages.every((p, i) => p.pageNumber === i + 1 && p.textContent.length <= 3600)).toBe(true);
     expect(pages.at(-1)!.textContent).toContain("Paragraph 60:");
   });
 
-  it("refuses zip bombs, lying headers, corrupt CRCs, and non-ZIP bytes without throwing", () => {
+  it("refuses zip bombs, lying headers, corrupt CRCs, and non-ZIP bytes without throwing", async () => {
     const empty = (bytes: Buffer, name = "x.docx") => extractDocumentPages(bytes, DOCX_MIME, name);
     const emptyResult = { pageCount: 1, pages: [{ pageNumber: 1, heading: "x.docx", textContent: "" }] };
 
     // 64 MiB of zeros deflates to ~64 KiB but exceeds the per-entry inflate cap.
     const bomb = buildZip([{ name: "word/document.xml", data: Buffer.alloc(64 * 1024 * 1024, 0x20) }]);
     expect(bomb.length).toBeLessThan(1024 * 1024);
-    expect(empty(bomb)).toEqual(emptyResult);
+    expect(await empty(bomb)).toEqual(emptyResult);
 
     // A header that understates the inflated size is caught by maxOutputLength, not trusted.
     const doc = buildSyntheticDocx(wordParagraph("Hello world") + wordParagraph("x".repeat(5000)));
     const lying = Buffer.from(doc);
     lying.writeUInt32LE(100, centralHeaderOffset(lying, "word/document.xml") + 24);
-    expect(empty(lying)).toEqual(emptyResult);
+    expect(await empty(lying)).toEqual(emptyResult);
 
     const corrupt = Buffer.from(doc);
     corrupt.writeUInt32LE(0xdeadbeef, centralHeaderOffset(corrupt, "word/document.xml") + 16);
-    expect(empty(corrupt)).toEqual(emptyResult);
+    expect(await empty(corrupt)).toEqual(emptyResult);
 
-    expect(empty(Buffer.from("PK\u0003\u0004 definitely not a zip"))).toEqual(emptyResult);
-    expect(empty(Buffer.alloc(0))).toEqual(emptyResult);
-    expect(empty(doc.subarray(0, doc.length - 5))).toEqual(emptyResult);
-    expect(extractDocumentPages(doc, DOCX_MIME, "x.docx").pages[0]!.textContent).toContain("Hello world");
+    expect(await empty(Buffer.from("PK\u0003\u0004 definitely not a zip"))).toEqual(emptyResult);
+    expect(await empty(Buffer.alloc(0))).toEqual(emptyResult);
+    expect(await empty(doc.subarray(0, doc.length - 5))).toEqual(emptyResult);
+    expect((await extractDocumentPages(doc, DOCX_MIME, "x.docx")).pages[0]!.textContent).toContain("Hello world");
   });
 
   it("decodes named and numeric XML entities exactly once", () => {
     expect(decodeXmlEntities("a &amp;lt; b &lt; c &gt; &quot;d&quot; &apos;e&apos; &#65;&#x42;&#X43; &#xD800; &bogus;")).toBe(
       "a &lt; b < c > \"d\" 'e' ABC  &bogus;",
     );
+  });
+});
+
+describe("notebooks & folders", () => {
+  it("creates notebooks in a folder's class, grows pages, and keeps notebooks when their folder goes", async () => {
+    const store = createSqliteSemesterStore({ dataDir: makeTempDir() });
+    try {
+      const course = "course_comp" as CourseId;
+      const folder = await saveFolder(store, { name: "Midterm prep", courseId: course });
+      const nb = await createNotebook(store, { title: "Week 5", folderId: folder.id, paper: "grid" });
+      expect(nb).toMatchObject({ sourceKind: "notebook", courseId: course, folderId: folder.id, pageCount: 1 });
+      expect(nb.notebook?.pages).toEqual([{ paper: "grid" }]);
+
+      const grown = await updateNotebook(store, { id: nb.id, pages: [{ paper: "grid" }, { paper: "lined" }] });
+      expect(grown.pageCount).toBe(2);
+      await expect(updateNotebook(store, { id: nb.id, pages: [{ paper: "blank" }] })).rejects.toMatchObject({ code: "Invalid" });
+
+      const unfiled = await updateNotebook(store, { id: nb.id, folderId: null, courseId: null, title: "Week 5 notes" });
+      expect(unfiled.folderId).toBeUndefined();
+      expect(unfiled.courseId).toBeUndefined();
+      expect(unfiled.title).toBe("Week 5 notes");
+
+      // Moving a folder to another class carries its notebooks along.
+      await updateNotebook(store, { id: nb.id, folderId: folder.id });
+      const other = "course_sysc" as CourseId;
+      await saveFolder(store, { id: folder.id, name: "Midterm prep", courseId: other });
+      expect((await store.getMaterial(nb.id))?.courseId).toBe(other);
+
+      expect(await deleteFolder(store, folder.id)).toBe(true);
+      expect(await store.listFolders()).toEqual([]);
+      const kept = await store.getMaterial(nb.id);
+      expect(kept?.folderId).toBeUndefined();
+      expect(kept?.courseId).toBe(other);
+
+      await expect(createNotebook(store, { title: "x", folderId: "fld_missing" as FolderId, paper: "blank" })).rejects.toMatchObject({ code: "NotFound" });
+      await expect(deleteNotebook(store, BPLUS)).rejects.toMatchObject({ code: "NotFound" });
+      expect(await deleteNotebook(store, nb.id)).toBe(true);
+      expect(await store.getMaterial(nb.id)).toBeNull();
+    } finally {
+      await store.close();
+    }
   });
 });
 
@@ -603,6 +647,11 @@ describe("parseBrightspaceContentToc", () => {
     const mats = parseBrightspaceContentToc(toc, "crs_comp" as CourseId, "123456", observedAt);
     expect(mats.map((m) => m.id)).toEqual(["mat_bs_123456_11", "mat_bs_123456_21"]);
 
+    const live = parseBrightspaceContentToc(toc, "crs_comp" as CourseId, "123456", observedAt, "https://courses.example.edu");
+    expect(live.filter(m => m.mimeType === "application/vnd.hayzen.link").map(m => m.remoteUrl)).toEqual([
+      "https://courses.example.edu/d2l/le/content/123456/viewContent/13/View",
+      "https://courses.example.edu/d2l/le/content/123456/viewContent/14/View",
+    ]);
     const [outline, slides] = mats;
     expect(outline).toMatchObject({
       courseId: "crs_comp",
@@ -681,5 +730,317 @@ describe("GET /files/:sha256 byte-range streaming", () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe("prefetchBrightspacePdfs", () => {
+  const remote = (id: string, over: Partial<CourseMaterial> = {}): CourseMaterial => ({
+    id: id as MaterialId,
+    courseId: "crs_comp" as CourseId,
+    sourceKind: "brightspace_content",
+    modulePath: "Week 1",
+    title: id,
+    fileName: `${id}.pdf`,
+    mimeType: "application/pdf",
+    byteSize: 0,
+    pageCount: 0,
+    downloadState: "metadata",
+    remoteOrgUnitId: "123",
+    remoteTopicId: String(id.length),
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    ...over,
+  });
+
+  const fakeStore = (materials: CourseMaterial[], origin: SemesterOrigin = "real") => {
+    const byId = new Map(materials.map((m) => [m.id, m]));
+    return {
+      getOrigin: async () => origin,
+      listMaterials: async () => [...byId.values()],
+      getMaterial: async (id: MaterialId) => byId.get(id) ?? null,
+      upsertMaterial: async (m: CourseMaterial) => {
+        byId.set(m.id, m);
+        return m;
+      },
+    } as unknown as SemesterStore & { listMaterials: () => Promise<CourseMaterial[]> };
+  };
+
+  const bridgeReturning = (res: { status: number; redirectedToSso: boolean; bytes?: Buffer }) => {
+    const fetchBinary = vi.fn(async () => ({
+      status: res.status,
+      bytes: res.bytes ?? Buffer.alloc(0),
+      contentType: "application/pdf",
+      redirectedToSso: res.redirectedToSso,
+    }));
+    return { bridge: { fetchBinary } as unknown as BrightspaceBridge, fetchBinary };
+  };
+
+  it("prefetches HTML outlines and extracts readable grading rows", async () => {
+    const store = fakeStore([remote("outline", { fileName: "outline.htm", mimeType: "text/html" })]);
+    const bytes = Buffer.from("<head><title>Hidden</title></head><script>bad()</script><h2>Grades</h2><tr><td>Final</td><td>60&#37;</td></tr>");
+    const { bridge } = bridgeReturning({ status: 200, redirectedToSso: false, bytes });
+    expect(await prefetchBrightspacePdfs(makeTempDir(), store, bridge, "carleton")).toBe(1);
+    const { pages } = await extractDocumentPages(bytes, "text/html", "outline.htm");
+    expect(pages[0]?.heading).toBe("Grades");
+    expect(pages[0]?.textContent).toContain("Final | 60%");
+    expect(pages[0]?.textContent).not.toMatch(/Hidden|bad|<td>/);
+  });
+
+  it("downloads only listed-but-unfetched Brightspace PDFs", async () => {
+    const store = fakeStore([
+      remote("mat_a"),
+      remote("mat_bb"),
+      remote("mat_failed", { downloadState: "error" }),
+      remote("mat_slides", { fileName: "w1.pptx", mimeType: "application/vnd.ms-powerpoint" }),
+      remote("mat_local", { sourceKind: "local_import" }),
+    ]);
+    const { bridge, fetchBinary } = bridgeReturning({ status: 200, redirectedToSso: false, bytes: buildSyntheticPdf(["hello"]) });
+
+    expect(await prefetchBrightspacePdfs(makeTempDir(), store, bridge, "carleton")).toBe(2);
+    expect(fetchBinary).toHaveBeenCalledTimes(2);
+    const states = Object.fromEntries((await store.listMaterials()).map((m) => [m.id, m.downloadState]));
+    expect(states).toMatchObject({ mat_a: "indexed", mat_bb: "indexed", mat_failed: "error", mat_slides: "metadata" });
+  });
+
+  it("stops at the first expired session instead of hammering Brightspace", async () => {
+    const store = fakeStore(["mat_a", "mat_bb", "mat_ccc", "mat_dddd", "mat_eeeee", "mat_ffffff"].map((id) => remote(id)));
+    const { bridge, fetchBinary } = bridgeReturning({ status: 302, redirectedToSso: true });
+
+    expect(await prefetchBrightspacePdfs(makeTempDir(), store, bridge, "carleton")).toBe(0);
+    expect(fetchBinary.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it("never touches demo materials", async () => {
+    const { bridge, fetchBinary } = bridgeReturning({ status: 200, redirectedToSso: false });
+    expect(await prefetchBrightspacePdfs(makeTempDir(), fakeStore([remote("mat_a")], "demo"), bridge, "carleton")).toBe(0);
+    expect(fetchBinary).not.toHaveBeenCalled();
+  });
+
+  it("coalesces a manual download racing prefetchBrightspacePdfs for the same file", async () => {
+    const dir = makeTempDir();
+    const store = fakeStore([remote("mat_a")]);
+    let releaseFetch!: () => void;
+    let fetchStarted!: () => void;
+    const startedP = new Promise<void>((r) => { fetchStarted = r; });
+    const gate = new Promise<void>((r) => { releaseFetch = r; });
+    const pdfBytes = buildSyntheticPdf(["shared download"]);
+    const fetchBinary = vi.fn(async () => {
+      fetchStarted();
+      await gate;
+      return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+    });
+    const bridge = { fetchBinary } as unknown as BrightspaceBridge;
+
+    const prefetchP = prefetchBrightspacePdfs(dir, store, bridge, "carleton");
+    await startedP;
+    const manualP = downloadBrightspaceMaterial(dir, store, bridge, "carleton", "mat_a" as MaterialId);
+    releaseFetch();
+
+    const [prefetchedCount, manualRes] = await Promise.all([prefetchP, manualP]);
+    expect(fetchBinary).toHaveBeenCalledTimes(1);
+    expect(prefetchedCount).toBe(1);
+    expect(manualRes.downloadState).toBe("indexed");
+  });
+
+  it("does not write a real PDF into demo.db if demo mode loads mid-download", async () => {
+    const dir = makeTempDir();
+    let origin: SemesterOrigin = "real";
+    const byId = new Map<MaterialId, CourseMaterial>([["mat_a" as MaterialId, remote("mat_a")]]);
+    const upsertMaterial = vi.fn(async (m: CourseMaterial) => {
+      byId.set(m.id, m);
+      return m;
+    });
+    const store = {
+      getOrigin: async () => origin,
+      listMaterials: async () => [...byId.values()],
+      getMaterial: async (id: MaterialId) => byId.get(id) ?? null,
+      upsertMaterial,
+    } as unknown as SemesterStore;
+
+    let releaseFetch!: () => void;
+    let fetchStarted!: () => void;
+    const startedP = new Promise<void>((r) => { fetchStarted = r; });
+    const gate = new Promise<void>((r) => { releaseFetch = r; });
+    const pdfBytes = buildSyntheticPdf(["student private lecture"]);
+    const fetchBinary = vi.fn(async () => {
+      fetchStarted();
+      await gate;
+      return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+    });
+    const bridge = { fetchBinary } as unknown as BrightspaceBridge;
+
+    const prefetchP = prefetchBrightspacePdfs(dir, store, bridge, "carleton");
+    await startedP;
+    origin = "demo";
+    releaseFetch();
+
+    expect(await prefetchP).toBe(0);
+    expect(upsertMaterial).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, "blobs"))).toBe(false);
+  });
+
+  it("does not resurrect a material deleted or wiped mid-download", async () => {
+    const dir = makeTempDir();
+    const byId = new Map<MaterialId, CourseMaterial>([["mat_a" as MaterialId, remote("mat_a")]]);
+    const upsertMaterial = vi.fn(async (m: CourseMaterial) => {
+      byId.set(m.id, m);
+      return m;
+    });
+    const store = {
+      getOrigin: async () => "real" as SemesterOrigin,
+      listMaterials: async () => [...byId.values()],
+      getMaterial: async (id: MaterialId) => byId.get(id) ?? null,
+      upsertMaterial,
+    } as unknown as SemesterStore;
+
+    let releaseFetch!: () => void;
+    let fetchStarted!: () => void;
+    const startedP = new Promise<void>((r) => { fetchStarted = r; });
+    const gate = new Promise<void>((r) => { releaseFetch = r; });
+    const pdfBytes = buildSyntheticPdf(["wiped lecture"]);
+    const fetchBinary = vi.fn(async () => {
+      fetchStarted();
+      await gate;
+      return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+    });
+    const bridge = { fetchBinary } as unknown as BrightspaceBridge;
+
+    const prefetchP = prefetchBrightspacePdfs(dir, store, bridge, "carleton");
+    await startedP;
+    byId.clear();
+    releaseFetch();
+
+    expect(await prefetchP).toBe(0);
+    expect(upsertMaterial).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, "blobs"))).toBe(false);
+  });
+
+  it("stops on abort without marking the row error, while keeping a joined manual download alive", async () => {
+    const dir = makeTempDir();
+    const store = fakeStore([remote("mat_a"), remote("mat_bb"), remote("mat_ccc")]);
+    const pdfBytes = buildSyntheticPdf(["still needed"]);
+
+    // Case 1: aborted prefetch with no manual caller must leave the row in metadata state (not HTTP 0 error).
+    let abortOnFetch!: AbortController;
+    const bridge1 = {
+      fetchBinary: vi.fn(async (_uni: string, _path: string, signal?: AbortSignal) => {
+        abortOnFetch.abort();
+        if (signal?.aborted) {
+          // Matches Electron bridge.fetchBinary returning status 0 on AbortError.
+          return { status: 0, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: false };
+        }
+        return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+      }),
+    } as unknown as BrightspaceBridge;
+    abortOnFetch = new AbortController();
+    await prefetchBrightspacePdfs(dir, store, bridge1, "carleton", abortOnFetch.signal);
+    const afterAbort = Object.fromEntries((await store.listMaterials()).map((m) => [m.id, m.downloadState]));
+    expect(afterAbort.mat_a).toBe("metadata");
+    expect(afterAbort.mat_ccc).toBe("metadata");
+
+    // Case 2: manual caller joined before prefetch aborted -> manual download still succeeds.
+    const store2 = fakeStore([remote("mat_a")]);
+    let fetchStarted!: () => void;
+    let releaseFetch!: () => void;
+    const startedP = new Promise<void>((r) => { fetchStarted = r; });
+    const gate = new Promise<void>((r) => { releaseFetch = r; });
+    const bridge2 = {
+      fetchBinary: vi.fn(async (_uni: string, _path: string, signal?: AbortSignal) => {
+        fetchStarted();
+        await gate;
+        if (signal?.aborted) {
+          return { status: 0, bytes: Buffer.alloc(0), contentType: "application/octet-stream", redirectedToSso: false };
+        }
+        return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+      }),
+    } as unknown as BrightspaceBridge;
+
+    const ac = new AbortController();
+    const prefetchP = prefetchBrightspacePdfs(dir, store2, bridge2, "carleton", ac.signal);
+    await startedP;
+    const manualP = downloadBrightspaceMaterial(dir, store2, bridge2, "carleton", "mat_a" as MaterialId);
+    ac.abort();
+    releaseFetch();
+
+    await prefetchP;
+    const manualRes = await manualP;
+    expect(manualRes.downloadState).toBe("indexed");
+    expect(bridge2.fetchBinary).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits at most one semester revision notification for an entire prefetch run", async () => {
+    const dir = makeTempDir("hayzen-prefetch-notify-");
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const pdfs = ["mat_1", "mat_2", "mat_3", "mat_4", "mat_5"].map((id, i) =>
+        remote(id, { remoteTopicId: String(100 + i) }),
+      );
+      await store.applyBrightspaceSync({
+        universityId: "carleton",
+        courses: [],
+        assessments: [],
+        sources: [],
+        materials: pdfs,
+        proposedChanges: [],
+        syncedAt: "2026-12-01T00:00:00.000Z",
+      });
+      // Drain the sync notification before subscribing.
+      await new Promise((r) => setTimeout(r, 20));
+
+      const revisions: number[] = [];
+      const unsub = store.subscribe((evt) => revisions.push(evt.revision));
+      const { bridge } = bridgeReturning({
+        status: 200,
+        redirectedToSso: false,
+        bytes: buildSyntheticPdf(["lecture text"]),
+      });
+
+      expect(await prefetchBrightspacePdfs(dir, store, bridge, "carleton")).toBe(5);
+      // Let async notify() resolve.
+      await new Promise((r) => setTimeout(r, 20));
+      unsub();
+
+      expect(revisions).toHaveLength(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("yields to the event loop while decompressing PDF streams and writing blobs", async () => {
+    const dir = makeTempDir("hayzen-async-pdf-");
+    const pdfBytes = buildSyntheticPdf(Array.from({ length: 40 }, (_, i) => `Lecture page ${i + 1} content text`));
+    const store = fakeStore([remote("mat_big")]);
+    let done = false;
+    let eventLoopTurnsDuringWork = 0;
+
+    const pump = () => {
+      if (done) return;
+      eventLoopTurnsDuringWork += 1;
+      setImmediate(pump);
+    };
+
+    const bridge = {
+      fetchBinary: vi.fn(async () => {
+        // Start counting event-loop turns from the moment download bytes arrive until upsert finishes.
+        setImmediate(pump);
+        return { status: 200, bytes: pdfBytes, contentType: "application/pdf", redirectedToSso: false };
+      }),
+    } as unknown as BrightspaceBridge;
+
+    const mat = await downloadBrightspaceMaterial(dir, store, bridge, "carleton", "mat_big" as MaterialId);
+    done = true;
+
+    expect(mat.downloadState).toBe("indexed");
+    expect(mat.pageCount).toBe(40);
+    expect(eventLoopTurnsDuringWork).toBeGreaterThanOrEqual(2);
+  });
+
+  it("handles concurrent writeBlob calls for identical content-addressed blobs cleanly", async () => {
+    const dir = makeTempDir("hayzen-concurrent-blob-");
+    const payload = Buffer.from("identical-pdf-content-for-two-topics", "utf8");
+    const results = await Promise.all(Array.from({ length: 10 }, () => writeBlob(dir, payload)));
+    const first = results[0]!;
+    expect(results.every((r) => r.sha256 === first.sha256 && r.byteSize === payload.byteLength)).toBe(true);
+    expect(readFileSync(first.path).equals(payload)).toBe(true);
   });
 });

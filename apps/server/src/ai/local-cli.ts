@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { ChatMessage, SourceId } from "@hayzen/contracts";
+import type { ChatMessage, ReasoningEffort, SourceId } from "@hayzen/contracts";
 import {
   computeCgpaSummary,
   describeAvailabilityWindow,
@@ -71,11 +71,18 @@ function resolveCandidatePaths(id: LocalCliProviderId): ReadonlyArray<string> {
 
 const execFileAsync = promisify(execFile);
 
+function cliEnvironment(command: string): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.CLAUDECODE;
+  delete env.ELECTRON_RUN_AS_NODE;
+  if (command === process.execPath && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  return env;
+}
+
 interface ExecResult {
   readonly ok: boolean;
   readonly stdout: string;
   readonly stderr: string;
-  readonly error?: Error;
 }
 
 /**
@@ -92,20 +99,13 @@ async function execProbe(
       encoding: "utf8",
       timeout: options.timeout,
       windowsHide: true,
+      env: cliEnvironment(command),
       ...(options.shell ? { shell: true } : {}),
       ...(options.cwd ? { cwd: options.cwd } : {}),
     });
     return { ok: true, stdout, stderr };
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException & { stdout?: string; stderr?: string; code?: unknown };
-    // A non-zero exit still ran the binary; only spawn failures (ENOENT, EACCES, timeout kill) are errors.
-    const ran = typeof e.code === "number";
-    return {
-      ok: false,
-      stdout: e.stdout ?? "",
-      stderr: e.stderr ?? "",
-      ...(ran ? {} : { error: e }),
-    };
+  } catch {
+    return { ok: false, stdout: "", stderr: "" };
   }
 }
 
@@ -138,8 +138,7 @@ export async function probeLocalCli(
       message: `Could not find \`${name}\` on this computer. Install and sign in to ${name} first.`,
     };
   }
-  const versionFlag = id === "agy_cli" ? "--help" : "--version";
-  const res = await execProbe(bin.command, [...bin.prefixArgs, versionFlag], {
+  const res = await execProbe(bin.command, [...bin.prefixArgs, "--version"], {
     timeout: 5000,
     shell: bin.shell,
     cwd: tmpdir(),
@@ -148,18 +147,16 @@ export async function probeLocalCli(
     .split(/\r?\n/)
     .map((l) => l.trim())
     .find((l) => l.length > 0);
-  if (res.error) {
-    return { ok: false, message: `Found ${bin.command}, but could not run it: ${res.error.message}` };
+  if (!res.ok) {
+    return { ok: false, message: "Found the CLI, but its version check failed. Check it in a terminal and retry." };
   }
   const models =
     id === "claude_cli"
       ? ["default", "sonnet", "opus", "haiku"]
-      : id === "agy_cli"
-        ? ["default", "gemini-2.5-pro", "gemini-2.5-flash"]
-        : ["default", "gpt-5", "gpt-5-mini"];
+      : ["default"];
   return {
     ok: true,
-    message: `Detected local subscription CLI (${firstLine ?? bin.command}).`,
+    message: `Detected local CLI (${firstLine ?? bin.command}). Sign-in is checked when you send a message.`,
     models,
   };
 }
@@ -210,6 +207,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     if ((c.lmsUpdates?.unattemptedQuizzes ?? 0) > 0) updatesBits.push(`${c.lmsUpdates!.unattemptedQuizzes} unattempted quizzes`);
     const updatesStr = updatesBits.length ? ` | LMS: ${updatesBits.join(", ")}` : "";
     lines.push(`- ${c.code}: ${c.name} | Standing: ${cur} | Graded: ${grades.summary.gradedWeight.toFixed(0)}% | For 85%: ${req}${updatesStr}`);
+    if (c.syllabus) lines.push("  Consolidated syllabus: " + JSON.stringify(c.syllabus).slice(0, 6000));
     const droppedSet = new Set<string>(grades.droppedAssessmentIds);
     for (const a of asmt) {
       const dueStr = formatDueLabel(a.due, now, settings.timezone);
@@ -244,7 +242,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       for (const sid of ex.sourceIds) includeSource(sid);
       const cites = ex.sourceIds.length ? ` ${ex.sourceIds.map((s) => `[S:${s}]`).join(" ")}` : "";
       lines.push(
-        `- ${ex.date} ${ex.startTime}-${ex.endTime} | ${ex.courseCode}${ex.section ? `-${ex.section}` : ""} (${ex.examType}) | Bldg/Rm: ${ex.location ?? "TBA"}${ex.rows ? ` · Rows: ${ex.rows}` : ""} · ${ex.delivery}${cites}`,
+        `- ${ex.date} ${ex.deferral?.timeTba ? "time TBA" : ex.startTime+"-"+ex.endTime} | ${ex.courseCode}${ex.section ? `-${ex.section}` : ""} (${ex.examType}${ex.deferral ? ", local "+ex.deferral.status : ""}) | Bldg/Rm: ${ex.location ?? "TBA"}${ex.rows ? ` · Rows: ${ex.rows}` : ""} · ${ex.delivery}${cites}`,
       );
     }
   }
@@ -276,7 +274,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
 
   if (semester.degreeAudit) {
     const a = semester.degreeAudit;
-    lines.push("", "DEGREE AUDIT (myAudit / uAchieve):");
+    lines.push("", "DEGREE AUDIT (official university degree audit):");
     lines.push(
       `- ${a.program ?? "Program"} | Overall GPA: ${a.overallGpa ?? "N/A"} | Major GPA: ${a.majorGpa ?? "N/A"} | Credits: ${a.earnedCredits ?? "?"}/${a.requiredCredits ?? "?"}`,
     );
@@ -393,9 +391,37 @@ function extractDeltaFromJsonLine(id: LocalCliProviderId, parsed: Record<string,
  * Spawns the student's locally authenticated CLI (`claude`, `agy`, or `codex`) for a single turn,
  * streams response text deltas live, and kills the subprocess on completion or cancellation (0 MB idle RAM).
  */
+/** The flags that set reasoning effort on a CLI that takes one. Codex tops out at xhigh. */
+export function effortArgs(id: LocalCliProviderId, effort: ReasoningEffort | undefined): string[] {
+  if (!effort) return [];
+  if (id === "claude_cli") return ["--effort", effort];
+  if (id === "codex_cli") return ["-c", `model_reasoning_effort=${effort === "max" ? "xhigh" : effort}`];
+  return [];
+}
+
+export function parseCliToolCall(raw: string): {name:string;args:Record<string,unknown>} | null {
+  if (!raw.trim().startsWith("HAYZEN_TOOL ")) return null;
+  try {
+    const value = JSON.parse(raw.trim().slice(12));
+    return typeof value?.name === "string" && value.args && typeof value.args === "object" && !Array.isArray(value.args)
+      ? {name:value.name, args:value.args} : null;
+  } catch { return null; }
+}
+
+export function reportedUsage(event:Record<string,unknown>) {
+  if (event.type !== "result" && event.type !== "turn.completed") return;
+  const u = event.usage as Record<string,unknown> | undefined;
+  const valid = (n:unknown):n is number => typeof n === "number" && Number.isSafeInteger(n) && n>=0;
+  if (!valid(u?.input_tokens) || !valid(u?.output_tokens)) return;
+  const cache = [u.cache_read_input_tokens,u.cache_creation_input_tokens].filter(valid).reduce((a,b)=>a+b,0);
+  return {input:u.input_tokens+cache,output:u.output_tokens,imageTokens:valid(u.image_tokens)?u.image_tokens:undefined};
+}
+
 export async function* streamLocalCliChat(input: {
+  readonly onUsage?: (counts:NonNullable<ReturnType<typeof reportedUsage>>)=>void;
   readonly id: LocalCliProviderId;
   readonly model: string;
+  readonly effort?: ReasoningEffort | undefined;
   readonly systemPrompt: string;
   readonly contextText: string;
   readonly history: ReadonlyArray<ChatMessage>;
@@ -424,7 +450,7 @@ export async function* streamLocalCliChat(input: {
     "",
     `Student: ${input.prompt}`,
     "",
-    "Reply directly as Hayzen using ONLY the context above (cite sources as [S:<sourceId>]). Do not run shell commands or inspect local files.",
+    "Answer or request a Hayzen tool as instructed. Cite verified [S:<sourceId>] markers. Do not run shell commands or inspect local files.",
   ].join("\n");
 
   const rawModel = input.model?.trim();
@@ -445,6 +471,7 @@ export async function* streamLocalCliChat(input: {
       "--tools",
       "",
       ...(useModel ? ["--model", useModel] : []),
+      ...effortArgs(input.id, input.effort),
     ];
   } else if (input.id === "agy_cli") {
     if (bin.shell) {
@@ -475,6 +502,7 @@ export async function* streamLocalCliChat(input: {
       "--skip-git-repo-check",
       "--json",
       ...(useModel ? ["--model", useModel] : []),
+      ...effortArgs(input.id, input.effort),
       "-",
     ];
   }
@@ -482,14 +510,6 @@ export async function* streamLocalCliChat(input: {
   if (input.signal.aborted) {
     return;
   }
-
-  const childEnv = { ...process.env };
-  delete childEnv.CLAUDECODE;
-  delete childEnv.ELECTRON_RUN_AS_NODE;
-  // An unwrapped Windows .cmd shim runs its JS entrypoint through process.execPath. Inside the
-  // desktop app that binary is Hayzen.exe, which only behaves like `node` with this flag; without
-  // it the CLI would relaunch Hayzen (and hit the single-instance lock) instead of running.
-  if (bin.command === process.execPath && process.versions.electron) childEnv.ELECTRON_RUN_AS_NODE = "1";
 
   // With shell: true Node joins argv unquoted, so an empty value (claude's `--tools ""`) would vanish and a
   // command path with spaces would split. Every remaining arg is a fixed flag or SAFE_CLI_MODEL_RE-validated.
@@ -500,7 +520,7 @@ export async function* streamLocalCliChat(input: {
     shell: bin.shell,
     windowsHide: true,
     cwd: tmpdir(),
-    env: childEnv,
+    env: cliEnvironment(bin.command),
   });
 
   const queue: string[] = [];
@@ -559,6 +579,8 @@ export async function* streamLocalCliChat(input: {
     if (!trimmed) return;
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const counts=reportedUsage(parsed);
+      if (counts) input.onUsage?.(counts);
       if (parsed.type === "result" && typeof parsed.result === "string") {
         fallbackResultText = parsed.result;
       }

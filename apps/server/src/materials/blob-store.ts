@@ -1,10 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, existsSync, lstatSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, lstatSync, statSync } from "node:fs";
+import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { pipeline } from "node:stream";
-import { crc32, inflateRawSync, inflateSync } from "node:zlib";
-import { extractTextFromPdfStream, segmentTextDocument, type ExtractedPageDraft } from "@hayzen/core";
+import { promisify } from "node:util";
+import { crc32, inflate, inflateRaw, inflateRawSync } from "node:zlib";
+import { segmentHtmlDocument, extractTextFromPdfStream, segmentTextDocument, type ExtractedPageDraft } from "@hayzen/core";
+
+const inflateAsync = promisify(inflate);
+const inflateRawAsync = promisify(inflateRaw);
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const PDF_MAX_STREAM_BYTES = 4 * 1024 * 1024;
@@ -39,86 +44,42 @@ export function resolveBlobPath(dataDir: string, sha256: string): string | null 
   }
 }
 
-export function writeBlob(dataDir: string, bytes: Buffer): { sha256: string; byteSize: number; path: string } {
+/** Async so downloads and imports never stall Electron's main thread on disk I/O. */
+export async function writeBlob(
+  dataDir: string,
+  bytes: Buffer,
+): Promise<{ sha256: string; byteSize: number; path: string }> {
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const dir = join(dataDir, "blobs", sha256.slice(0, 2));
-  mkdirSync(dir, { recursive: true });
+  await mkdir(dir, { recursive: true });
   const filePath = join(dir, sha256);
-  if (!existsSync(filePath)) {
+  const exists = await access(filePath).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) {
     const tmp = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
     try {
-      writeFileSync(tmp, bytes, { mode: 0o600 });
-      renameSync(tmp, filePath);
+      await writeFile(tmp, bytes, { mode: 0o600 });
+      await rename(tmp, filePath);
     } catch (err) {
-      rmSync(tmp, { force: true });
-      throw err;
+      await rm(tmp, { force: true }).catch(() => undefined);
+      // Blobs are content-addressed and immutable: if a concurrent writer just landed the
+      // same sha256 file (which causes EPERM/EACCES on Windows rename), treat it as success.
+      const nowExists = await access(filePath).then(
+        () => true,
+        () => false,
+      );
+      if (!nowExists) throw err;
     }
   }
   return { sha256, byteSize: bytes.byteLength, path: filePath };
 }
 
-/**
- * Lightweight zero-native-dependency PDF text & page extractor.
- * Extracts text from uncompressed and FlateDecode PDF streams using Node's built-in `zlib`,
- * keeping Electron RAM low and avoiding native PDF binaries.
- */
-function extractPdfPages(bytes: Buffer): { pageCount: number; pages: ExtractedPageDraft[] } {
-  const latin1 = bytes.toString("latin1");
-  // Estimate page count from PDF page dictionary objects (/Type /Page but not /Type /Pages)
-  const pageMarkers = latin1.match(/\/Type\s*\/Page\b(?!s)/g);
-  const detectedPages = pageMarkers?.length ?? 0;
-
-  const streamTexts: string[] = [];
-  let cursor = 0;
-  const maxStreams = 240;
-  let scannedStreams = 0;
-  let inflateBudget = PDF_MAX_TOTAL_INFLATE_BYTES;
-
-  while (streamTexts.length < maxStreams && scannedStreams < PDF_MAX_SCANNED_STREAMS) {
-    const startIdx = latin1.indexOf("stream", cursor);
-    if (startIdx === -1) break;
-    scannedStreams += 1;
-    let bodyStart = startIdx + 6;
-    if (latin1[bodyStart] === "\r" && latin1[bodyStart + 1] === "\n") bodyStart += 2;
-    else if (latin1[bodyStart] === "\n" || latin1[bodyStart] === "\r") bodyStart += 1;
-
-    const endIdx = latin1.indexOf("endstream", bodyStart);
-    if (endIdx === -1) break;
-    cursor = endIdx + 9;
-
-    const headerLookback = latin1.slice(Math.max(0, startIdx - 400), startIdx);
-    const isFlate = /\/FlateDecode\b/.test(headerLookback);
-    const isImage = /\/Subtype\s*\/Image\b/.test(headerLookback);
-    if (isImage) continue;
-
-    const rawSlice = bytes.subarray(bodyStart, endIdx);
-    let decodedText = "";
-    if (isFlate) {
-      if (inflateBudget <= 0) break;
-      const cap = Math.min(PDF_MAX_STREAM_BYTES, inflateBudget);
-      let inflated: Buffer;
-      try {
-        inflated = inflateSync(rawSlice, { maxOutputLength: cap });
-      } catch {
-        try {
-          inflated = inflateRawSync(rawSlice, { maxOutputLength: cap });
-        } catch {
-          continue;
-        }
-      }
-      inflateBudget -= inflated.byteLength;
-      decodedText = inflated.toString("latin1");
-    } else {
-      if (rawSlice.byteLength > PDF_MAX_STREAM_BYTES) continue;
-      decodedText = rawSlice.toString("latin1");
-    }
-
-    if (decodedText.includes("Tj") || decodedText.includes("TJ")) {
-      const extracted = extractTextFromPdfStream(decodedText);
-      if (extracted.length >= 2) streamTexts.push(extracted);
-    }
-  }
-
+function groupPdfStreamTexts(
+  detectedPages: number,
+  streamTexts: ReadonlyArray<string>,
+): { pageCount: number; pages: ExtractedPageDraft[] } {
   const pageCount = Math.max(1, detectedPages, streamTexts.length);
   if (streamTexts.length === 0) {
     return {
@@ -147,6 +108,82 @@ function extractPdfPages(bytes: Buffer): { pageCount: number; pages: ExtractedPa
     });
   }
   return { pageCount: Math.max(pageCount, pages.length), pages };
+}
+
+/**
+ * Lightweight zero-native-dependency PDF text & page extractor using Node's built-in `zlib`.
+ * FlateDecode inflation runs on libuv's worker pool and the scan yields every few milliseconds,
+ * so a large PDF never freezes Electron's main thread (the server runs there).
+ */
+async function extractPdfPages(
+  bytes: Buffer,
+  signal?: AbortSignal,
+): Promise<{ pageCount: number; pages: ExtractedPageDraft[] }> {
+  const latin1 = bytes.toString("latin1");
+  const pageMarkers = latin1.match(/\/Type\s*\/Page\b(?!s)/g);
+  const detectedPages = pageMarkers?.length ?? 0;
+
+  const streamTexts: string[] = [];
+  let cursor = 0;
+  const maxStreams = 240;
+  let scannedStreams = 0;
+  let inflateBudget = PDF_MAX_TOTAL_INFLATE_BYTES;
+  let sliceStart = Date.now();
+
+  while (streamTexts.length < maxStreams && scannedStreams < PDF_MAX_SCANNED_STREAMS) {
+    if (signal?.aborted) break;
+    const startIdx = latin1.indexOf("stream", cursor);
+    if (startIdx === -1) break;
+    scannedStreams += 1;
+    let bodyStart = startIdx + 6;
+    if (latin1[bodyStart] === "\r" && latin1[bodyStart + 1] === "\n") bodyStart += 2;
+    else if (latin1[bodyStart] === "\n" || latin1[bodyStart] === "\r") bodyStart += 1;
+
+    const endIdx = latin1.indexOf("endstream", bodyStart);
+    if (endIdx === -1) break;
+    cursor = endIdx + 9;
+
+    const headerLookback = latin1.slice(Math.max(0, startIdx - 400), startIdx);
+    const isFlate = /\/FlateDecode\b/.test(headerLookback);
+    const isImage = /\/Subtype\s*\/Image\b/.test(headerLookback);
+    if (isImage) continue;
+
+    const rawSlice = bytes.subarray(bodyStart, endIdx);
+    let decodedText = "";
+    if (isFlate) {
+      if (inflateBudget <= 0) break;
+      const cap = Math.min(PDF_MAX_STREAM_BYTES, inflateBudget);
+      let inflated: Buffer;
+      try {
+        inflated = await inflateAsync(rawSlice, { maxOutputLength: cap });
+      } catch {
+        try {
+          inflated = await inflateRawAsync(rawSlice, { maxOutputLength: cap });
+        } catch {
+          continue;
+        }
+      }
+      if (signal?.aborted) break;
+      inflateBudget -= inflated.byteLength;
+      decodedText = inflated.toString("latin1");
+      sliceStart = Date.now();
+    } else {
+      if (rawSlice.byteLength > PDF_MAX_STREAM_BYTES) continue;
+      decodedText = rawSlice.toString("latin1");
+    }
+
+    if (decodedText.includes("Tj") || decodedText.includes("TJ")) {
+      const extracted = extractTextFromPdfStream(decodedText);
+      if (extracted.length >= 2) streamTexts.push(extracted);
+    }
+
+    if (Date.now() - sliceStart >= 8) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      sliceStart = Date.now();
+    }
+  }
+
+  return groupPdfStreamTexts(detectedPages, streamTexts);
 }
 
 // ── Zero-dependency ZIP reader (OOXML .pptx / .docx) ─────────────────────────
@@ -440,16 +477,22 @@ function isDocx(mime: string, name: string): boolean {
   return mime.includes("wordprocessingml") || name.endsWith(".docx");
 }
 
-export function extractDocumentPages(
+export async function extractDocumentPages(
   bytes: Buffer,
   mimeType: string,
   fileName: string,
-): { pageCount: number; pages: ExtractedPageDraft[] } {
+  signal?: AbortSignal,
+): Promise<{ pageCount: number; pages: ExtractedPageDraft[] }> {
   const lowerMime = mimeType.toLowerCase();
   const lowerName = fileName.toLowerCase();
 
+  if (lowerMime === "text/html" || lowerMime === "application/xhtml+xml" || /\.html?$/.test(lowerName)) {
+    const pages = segmentHtmlDocument(bytes.toString("utf8"));
+    return { pageCount: pages.length, pages };
+  }
+
   if (lowerMime.includes("pdf") || lowerName.endsWith(".pdf")) {
-    return extractPdfPages(bytes);
+    return extractPdfPages(bytes, signal);
   }
 
   // OOXML must be matched before the generic text branch: "openxmlformats" contains "xml".

@@ -225,6 +225,7 @@ export function planNotifications(input: PlanNotificationsInput): PlanNotificati
     const exams: DesktopNotice[] = [];
     if (prefs.exams) {
       for (const e of semester.exams ?? []) {
+        if (e.deferral?.timeTba) continue;
         const startMs = localDateTimeToUtcMs(e.date, Math.floor(clockToMinutes(e.startTime) / 60), clockToMinutes(e.startTime) % 60, 0, tz);
         if (startMs <= nowMs) continue;
         const code = codeOf(e.courseId, e.courseCode);

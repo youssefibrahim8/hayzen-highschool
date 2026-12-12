@@ -18,7 +18,10 @@ import {
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
+  auditEntryUrl,
   isBannerSessionExpired,
+  isPeopleSoftSessionExpired,
+  sisEntryUrl,
   KeyedLock,
   mapWithConcurrency,
   markConnectionSyncing,
@@ -221,17 +224,21 @@ export function createBrightspaceService(deps: {
             if (uni.sis) {
               const sis = uni.sis;
               const prevSis = prevByProvider.get("banner_sis");
-              const base = sis.basePath.replace(/\/$/, "");
-              const schedProc = sis.detailScheduleProc ?? "bwskfshd.P_CrseSchdDetl";
+              const isPeopleSoft = sis.driver === "peoplesoft_cs";
+              const sessionExpired = isPeopleSoft ? isPeopleSoftSessionExpired : isBannerSessionExpired;
+              const path = isPeopleSoft
+                ? `${sis.componentBase}${sis.studentCenter}`
+                : `${sis.basePath.replace(/\/$/, "")}/${(sis.detailScheduleProc ?? "bwskfshd.P_CrseSchdDetl").replace(/^\//, "")}`;
               try {
                 const res = await deps.bridge.fetchPortalPage(universityId, {
-                  entryUrl: sis.ssoEntryUrl,
+                  entryUrl: sisEntryUrl(uni)!,
                   expectedOrigin: sis.origin,
-                  path: `${base}/${schedProc.replace(/^\//, "")}`,
+                  path,
                   method: "GET",
-                  clearOriginCookiesBeforeEntry: true,
+                  // Banner only: a stale SESSID would bounce through p_idm_logout. PeopleSoft re-enters cleanly.
+                  clearOriginCookiesBeforeEntry: !isPeopleSoft,
                 });
-                if (!res.redirectedToSso && res.status === 200 && !isBannerSessionExpired(res.html)) {
+                if (!res.redirectedToSso && res.status === 200 && !sessionExpired(res.html)) {
                   sisConn = await deps.store.saveConnection(
                     transitionConnection(prevSis, "banner_sis", universityId, {
                       kind: "connected",
@@ -239,7 +246,7 @@ export function createBrightspaceService(deps: {
                       courseCount: prevSis?.courseCount ?? 0,
                     })!,
                   );
-                } else if (res.redirectedToSso || res.status === 401 || isBannerSessionExpired(res.html)) {
+                } else if (res.redirectedToSso || res.status === 401 || sessionExpired(res.html)) {
                   sisConn = await deps.store.saveConnection(
                     transitionConnection(prevSis, "banner_sis", universityId, {
                       kind: "needs_reauth",
@@ -270,14 +277,17 @@ export function createBrightspaceService(deps: {
             if (uni.audit) {
               const audit = uni.audit;
               const prevAudit = prevByProvider.get("uachieve_audit");
+              const auditUrl = auditEntryUrl(uni)!;
               try {
                 const res = await deps.bridge.fetchPortalPage(universityId, {
-                  entryUrl: `${audit.origin}${audit.listPath}`,
+                  entryUrl: auditUrl,
                   expectedOrigin: audit.origin,
-                  path: audit.listPath,
+                  path: auditUrl.slice(audit.origin.length),
                   method: "GET",
                 });
-                const samlBounce = /name\s*=\s*["'](?:SAMLRequest|SAMLResponse|wresult)["']/i.test(res.html.slice(0, 4000));
+                const samlBounce =
+                  /name\s*=\s*["'](?:SAMLRequest|SAMLResponse|wresult)["']/i.test(res.html.slice(0, 4000)) ||
+                  (audit.driver === "peoplesoft_cs" && isPeopleSoftSessionExpired(res.html));
                 if (!res.redirectedToSso && !samlBounce && res.status === 200) {
                   auditConn = await deps.store.saveConnection(
                     transitionConnection(prevAudit, "uachieve_audit", universityId, {
@@ -512,7 +522,7 @@ export function createBrightspaceService(deps: {
             const [announcementsRaw, assignmentsRaw, quizzesRaw, gradesRaw, gradeSetup, gradeCats, contentTocRaw, updatesRaw] =
               await mapWithConcurrency(coursePaths, 2, (path) => getD2l(path, true));
             if (contentTocRaw) {
-              const tocMaterials = parseBrightspaceContentToc(contentTocRaw, targetCourse.id, shellOrgId, observedAt);
+              const tocMaterials = parseBrightspaceContentToc(contentTocRaw, targetCourse.id, shellOrgId, observedAt, uni.brightspaceOrigin);
               allMaterials.push(...tocMaterials);
             }
             const gradebook = parseBrightspaceGradebook(gradeSetup, gradeCats);

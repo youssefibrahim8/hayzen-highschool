@@ -280,7 +280,7 @@ export default function CoursesPage() {
                           <Timer size={10} /> {countdownLabel(daysBetween(today, exam.date))}
                         </span>
                         <span className="nums truncate">
-                          {exam.examType} · {formatDay(exam.date)} {clockLabel(exam.startTime)}
+                          {exam.examType}{exam.deferral?.status === "submitted" ? " (tentative)" : ""} · {formatDay(exam.date)} {exam.deferral?.timeTba ? "Time TBA" : clockLabel(exam.startTime)}
                         </span>
                         {exam.location && (
                           <span className="ml-auto inline-flex flex-none items-center gap-1 text-fg-subtle">

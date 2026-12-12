@@ -1,18 +1,19 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Script } from "node:vm";
-import { afterEach, describe, expect, it } from "vitest";
-import type { MaterialId } from "@hayzen/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DeskView, MaterialId } from "@hayzen/contracts";
 import { importLocalMaterial } from "../materials/service.js";
-import { cleanupTempDirs, connectRpc, makeTempDir, startTestServer } from "../test-support.js";
-import { IPAD_MANIFEST_JSON, IPAD_PWA_HTML } from "./ipad-pwa.js";
+import { cleanupTempDirs, connectRpc, makeTempDir, startTestServer, stubAi } from "../test-support.js";
 import {
   CURSOR_STALE_MS,
+  INSTALL_TICKET_TTL_MS,
+  LAN_MARKER_FILE,
+  MAX_FAILED_REDEEMS,
   PAIRING_GRANT_TTL_MS,
   createPairingService,
   listLanAddresses,
-  type DeviceCursor,
+  listRankedLanAddresses,
 } from "./pairing.js";
 
 afterEach(() => cleanupTempDirs());
@@ -30,12 +31,12 @@ function makeClock(start = T0) {
 }
 
 describe("pairing grants", () => {
-  it("mints short-lived URL-safe codes that redeem exactly once", () => {
+  it("mints short-lived six-digit codes that redeem exactly once", () => {
     const clock = makeClock();
     const pairing = createPairingService({ dataDir: makeTempDir(), now: clock.now });
 
     const grant = pairing.createPairingGrant();
-    expect(grant.code).toMatch(/^[A-Za-z0-9_-]{24}$/);
+    expect(grant.code).toMatch(/^[0-9]{6}$/);
     expect(Date.parse(grant.expiresAt)).toBe(T0 + PAIRING_GRANT_TTL_MS);
     expect(pairing.createPairingGrant().code).not.toBe(grant.code);
 
@@ -52,6 +53,28 @@ describe("pairing grants", () => {
       expect.objectContaining({ code: "Unauthorized" }),
     );
     expect(pairing.listDevices()).toHaveLength(1);
+  });
+
+  it("accepts a code typed with a space or dash", () => {
+    const pairing = createPairingService();
+    const spaced = pairing.createPairingGrant().code;
+    expect(pairing.redeemPairingGrant(` ${spaced.slice(0, 3)} ${spaced.slice(3)} `, "iPad", "ipados").deviceName).toBe("iPad");
+    const dashed = pairing.createPairingGrant().code;
+    expect(pairing.redeemPairingGrant(`${dashed.slice(0, 3)}-${dashed.slice(3)}`, "iPad 2", "ipados").deviceName).toBe("iPad 2");
+  });
+
+  it("burns every outstanding code after too many wrong guesses", () => {
+    const pairing = createPairingService();
+    const grant = pairing.createPairingGrant();
+    const wrong = grant.code === "000000" ? "000001" : "000000";
+    for (let i = 1; i < MAX_FAILED_REDEEMS; i++) {
+      expect(() => pairing.redeemPairingGrant(wrong, "x", "ios")).toThrow(/Invalid or already used/);
+    }
+    expect(() => pairing.redeemPairingGrant(wrong, "x", "ios")).toThrow(/Too many wrong codes/);
+    expect(() => pairing.redeemPairingGrant(grant.code, "iPad", "ipados")).toThrow(/Invalid or already used/);
+
+    // A fresh QR code works again.
+    expect(pairing.redeemPairingGrant(pairing.createPairingGrant().code, "iPad", "ipados").deviceName).toBe("iPad");
   });
 
   it("expires grants after the 5-minute TTL and burns them on failed attempts", () => {
@@ -154,43 +177,69 @@ describe("listLanAddresses", () => {
     expect(addrs).toEqual(["10.0.0.7", "192.168.1.42"]);
     expect(Array.isArray(listLanAddresses())).toBe(true);
   });
+
+  it("ranks Wi-Fi and Ethernet ahead of Tailscale and virtual adapters (WSL, Hyper-V, Docker)", () => {
+    const iface = (address: string) =>
+      ({ address, family: "IPv4", internal: false, netmask: "255.255.255.0", mac: "00:00:00:00:00:00", cidr: null }) as never;
+    const ranked = listRankedLanAddresses({
+      "vEthernet (WSL (Hyper-V firewall))": [iface("172.24.80.1")],
+      docker0: [iface("172.17.0.1")],
+      Tailscale: [iface("100.88.12.34")],
+      Ethernet: [iface("10.0.0.5")],
+      "Wi-Fi": [iface("192.168.1.42")],
+    });
+    expect(ranked.map((r) => [r.kind, r.label, r.address])).toEqual([
+      ["wifi", "Wi-Fi", "192.168.1.42"],
+      ["ethernet", "Ethernet", "10.0.0.5"],
+      ["vpn", "Tailscale", "100.88.12.34"],
+      ["virtual", "docker0", "172.17.0.1"],
+      ["virtual", "vEthernet (WSL (Hyper-V firewall))", "172.24.80.1"],
+    ]);
+  });
 });
 
-describe("Follow-Me cursor presence", () => {
-  it("broadcasts cursor moves and prunes stale or revoked devices", () => {
+describe("desk link views", () => {
+  const pane = (pageNumber: number, offset = 0) => ({ materialId: "mat_demo_fsm", pageNumber, offset });
+
+  it("broadcasts view changes and prunes stale or revoked devices", () => {
     const clock = makeClock();
     const pairing = createPairingService({ now: clock.now });
     const ipad = pairing.redeemPairingGrant(pairing.createPairingGrant().code, "iPad", "ipados");
-    const seen: DeviceCursor[] = [];
-    const unsubscribe = pairing.subscribeCursors((c) => seen.push(c));
+    const seen: DeskView[] = [];
+    const unsubscribe = pairing.subscribeDeskViews((v) => seen.push(v));
 
-    pairing.updateCursor({ deviceId: ipad.deviceId, deviceName: ipad.deviceName, materialId: "mat_demo_fsm", pageNumber: 3 });
+    pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: ipad.deviceName, panes: [pane(3)] });
     clock.advance(1_000);
-    pairing.updateCursor({ deviceId: ipad.deviceId, deviceName: ipad.deviceName, materialId: "mat_demo_fsm", pageNumber: 4 });
-    expect(seen.map((c) => c.pageNumber)).toEqual([3, 4]);
-    expect(pairing.getCursors()).toEqual([
-      { deviceId: ipad.deviceId, deviceName: "iPad", materialId: "mat_demo_fsm", pageNumber: 4, updatedAt: new Date(T0 + 1_000).toISOString() },
+    pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: ipad.deviceName, panes: [pane(4, 0.5), { materialId: "nb_1", pageNumber: 2 }] });
+    expect(seen.map((v) => v.panes[0]!.pageNumber)).toEqual([3, 4]);
+    expect(pairing.getDeskViews()).toEqual([
+      {
+        deviceId: ipad.deviceId,
+        deviceName: "iPad",
+        panes: [pane(4, 0.5), { materialId: "nb_1", pageNumber: 2, offset: 0 }],
+        updatedAt: new Date(T0 + 1_000).toISOString(),
+      },
     ]);
 
-    expect(() => pairing.updateCursor({ deviceId: ipad.deviceId, deviceName: "iPad", materialId: "", pageNumber: 1 })).toThrow();
-    expect(() => pairing.updateCursor({ deviceId: ipad.deviceId, deviceName: "iPad", materialId: "m", pageNumber: 0 })).toThrow();
-    expect(() => pairing.updateCursor({ deviceId: ipad.deviceId, deviceName: "iPad", materialId: "m", pageNumber: 1.5 })).toThrow();
+    for (const panes of [[], [pane(1), pane(2), pane(3)], [{ materialId: "", pageNumber: 1 }], [pane(0)], [pane(1.5)], [pane(1, 2)], "nope"]) {
+      expect(() => pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: "iPad", panes })).toThrow();
+    }
 
     clock.advance(CURSOR_STALE_MS + 1);
-    expect(pairing.getCursors()).toEqual([]);
+    expect(pairing.getDeskViews()).toEqual([]);
 
-    pairing.updateCursor({ deviceId: ipad.deviceId, deviceName: "iPad", materialId: "mat_demo_fsm", pageNumber: 5 });
+    pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: "iPad", panes: [pane(5)] });
     pairing.revokeDevice(ipad.deviceId);
-    expect(pairing.getCursors()).toEqual([]);
+    expect(pairing.getDeskViews()).toEqual([]);
 
     unsubscribe();
-    pairing.updateCursor({ deviceId: "desktop", deviceName: "Desktop", materialId: "mat_demo_fsm", pageNumber: 1 });
+    pairing.updateDeskView({ deviceId: "desktop", deviceName: "Desktop", panes: [pane(1)] });
     expect(seen).toHaveLength(3);
   });
 });
 
 describe("HTTP pairing → paired device access", () => {
-  it("pairs over HTTP, then lets the device stream files, sync over /rpc, and share its cursor until revoked", async () => {
+  it("pairs over HTTP, then lets the device stream files, sync over /rpc, and share its desk view until revoked", async () => {
     const server = await startTestServer();
     const { rpc } = server;
     const desktop = { authorization: `Bearer ${rpc.token}` };
@@ -291,27 +340,37 @@ describe("HTTP pairing → paired device access", () => {
         expect(ops[0]!.deviceId).toBe(paired.deviceId);
       }
 
-      // ── Follow-Me cursors ──
-      const moved = await fetch(`${rpc.httpUrl}/cursors`, {
-        method: "POST",
-        headers: { ...device, ...json },
-        body: JSON.stringify({ materialId: "mat_demo_fsm", pageNumber: 2, deviceName: "Spoofed Name" }),
+      // ── Desk link: each side hears the other's view live, never its own ──
+      const desktopClient = await connectRpc(rpc.wsUrl, rpc.token, "app://hayzen");
+      expect((await desktopClient.call("desk.subscribe")).ok).toBe(true);
+      expect((await client.call("desk.subscribe")).ok).toBe(true);
+      const moved = await client.call("desk.update", { panes: [{ materialId: "mat_demo_fsm", pageNumber: 2, offset: 0.25 }], deviceName: "Spoofed" });
+      expect(moved.ok).toBe(true);
+      expect((await client.call("desk.update", { panes: [{ materialId: "mat_demo_fsm", pageNumber: -1 }] })).ok).toBe(false);
+      await vi.waitFor(() => expect(desktopClient.events).toHaveLength(1));
+      expect(desktopClient.events[0]!.event).toMatchObject({
+        deviceId: paired.deviceId,
+        deviceName: "Study iPad",
+        panes: [{ materialId: "mat_demo_fsm", pageNumber: 2, offset: 0.25 }],
       });
-      expect(moved.status).toBe(200);
-      const badCursor = await fetch(`${rpc.httpUrl}/cursors`, {
-        method: "POST",
-        headers: { ...device, ...json },
-        body: JSON.stringify({ materialId: "mat_demo_fsm", pageNumber: -1 }),
-      });
-      expect(badCursor.status).toBe(400);
-      await badCursor.arrayBuffer();
-      expect((await fetch(`${rpc.httpUrl}/cursors`)).status).toBe(401);
-      const cursors = (await (await fetch(`${rpc.httpUrl}/cursors`, { headers: desktop })).json()) as { cursors: DeviceCursor[] };
-      expect(cursors.cursors).toEqual([
-        expect.objectContaining({ deviceId: paired.deviceId, deviceName: "Study iPad", materialId: "mat_demo_fsm", pageNumber: 2 }),
-      ]);
-      const ownView = (await (await fetch(`${rpc.httpUrl}/cursors`, { headers: device })).json()) as { cursors: DeviceCursor[] };
-      expect(ownView.cursors).toHaveLength(1);
+      expect((await desktopClient.call("desk.update", { panes: [{ materialId: "mat_demo_fsm", pageNumber: 7 }] })).ok).toBe(true);
+      await vi.waitFor(() => expect(client.events).toHaveLength(1));
+      expect(client.events[0]!.event).toMatchObject({ deviceId: "desktop", panes: [{ pageNumber: 7 }] });
+
+      // ── Ask Hayzen from the device: only conversations it started ──
+      const thread = await server.store.createThread("Desktop-only planning");
+      const foreign = await client.call("chat.send", { threadId: thread.id, prompt: "Show me this thread" });
+      expect(foreign.ok).toBe(false);
+      if (!foreign.ok) expect(foreign.error.code).toBe("Unauthorized");
+      const stopForeign = await client.call("chat.cancel", { threadId: thread.id });
+      expect(stopForeign.ok).toBe(false);
+      const streamChat = vi.spyOn(stubAi, "streamChat");
+      const asked = await client.call("chat.send", { prompt: "What is a Mealy machine?", providerId: "ollama", model: "anything" });
+      expect(asked.ok).toBe(true);
+      // The desktop picks the provider; a device can't reach a disabled one.
+      expect(streamChat.mock.calls[0]![0]).not.toHaveProperty("providerId");
+      expect(streamChat.mock.calls[0]![0]).not.toHaveProperty("model");
+      streamChat.mockRestore();
 
       // ── Revocation disconnects and locks the device out everywhere ──
       const revoke = await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, { method: "DELETE", headers: desktop });
@@ -325,12 +384,8 @@ describe("HTTP pairing → paired device access", () => {
       expect(lockedFile.status).toBe(401);
       await lockedFile.arrayBuffer();
       await expect(connectRpc(rpc.wsUrl, paired.deviceToken)).rejects.toBe(401);
-      const lockedCursors = await fetch(`${rpc.httpUrl}/cursors`, { headers: device });
-      expect(lockedCursors.status).toBe(401);
-      await lockedCursors.arrayBuffer();
 
       // Desktop launch token keeps full access on the same socket path.
-      const desktopClient = await connectRpc(rpc.wsUrl, rpc.token, "app://hayzen");
       expect((await desktopClient.call("settings.get")).ok).toBe(true);
       desktopClient.close();
 
@@ -339,161 +394,198 @@ describe("HTTP pairing → paired device access", () => {
       await server.close();
     }
   });
-});
 
-describe("/ipad Apple Pencil companion PWA", () => {
-  const inlineScript = () => {
-    const m = /<script>([\s\S]*)<\/script>/.exec(IPAD_PWA_HTML);
-    expect(m).not.toBeNull();
-    return m![1]!;
-  };
-
-  it("is self-contained and its inline script compiles", () => {
-    expect(IPAD_PWA_HTML).not.toMatch(/<script[^>]+src=/i);
-    expect(IPAD_PWA_HTML).not.toMatch(/https?:\/\/(?!schemas)/i);
-    expect(IPAD_PWA_HTML).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1f]/);
-    const script = inlineScript();
-    expect(() => new Function(script)).not.toThrow();
-    expect(() => new Script(script, { filename: "ipad-pwa.js" })).not.toThrow();
-    expect(JSON.parse(IPAD_MANIFEST_JSON)).toMatchObject({ start_url: "/ipad", display: "standalone" });
-  });
-
-  it("ships eraser, undo, lasso → Ask Desktop AI, offline queue + sinceSeq catch-up, drawer organizer, margin filters, and Follow-Me", () => {
-    const html = IPAD_PWA_HTML;
-    const script = inlineScript();
-
-    // Eraser deletes intersecting strokes; Undo deletes this session's last stroke.
-    expect(html).toContain('id="toolEraser"');
-    expect(html).toContain('id="btnUndo"');
-    expect(script).toContain("function eraseAt(");
-    expect(script).toContain("function undoLast(");
-    expect(script).toContain('rpc("annotations.delete", { id })');
-
-    // Lasso saves a red "confused" highlight with a normalized bbox rect for Desktop AI.
-    expect(html).toContain('id="toolLasso"');
-    expect(html).toContain('id="btnAskAi"');
-    expect(html).toContain('id="lassoQuestion"');
-    expect(script).toContain("function lassoBounds(");
-    expect(script).toContain('kind: "highlight"');
-    expect(script).toContain('tag: "confused"');
-    expect(script).toContain('color: "red"');
-    expect(script).toContain("rects: [lassoBox]");
-    expect(script).toContain("Ask AI (iPad lasso): ");
-
-    // Offline queue in localStorage, replayed on reconnect; stream resumes from the last seen seq.
-    expect(script).toContain('"hayzen_ipad_offline_queue"');
-    expect(script).toContain("function flushQueue(");
-    expect(script).toContain('method: "annotations.upsert"');
-    expect(script).toContain("{ sinceSeq: lastSeq }");
-    expect(script).toContain("if (op.seq > lastSeq) lastSeq = op.seq;");
-
-    // Materials drawer search + course filter + By folder / By type 2-level collapsible tree.
-    expect(html).toContain('id="matSearch"');
-    expect(html).toContain('id="courseFilter"');
-    expect(html).toContain('id="btnOrgFolder"');
-    expect(html).toContain('id="btnOrgType"');
-    expect(html).toContain("By folder");
-    expect(html).toContain("By type");
-    expect(script).toContain("function naturalCompare(");
-    expect(script).toContain("function classifyMaterialCategory(");
-    expect(script).toContain("function organizeCourseMaterials(");
-    expect(script).toContain("function ensureActiveExpanded(");
-    for (const label of [
-      "Syllabus & Info",
-      "Lectures & Slides",
-      "Labs & Tutorials",
-      "Assignments & Projects",
-      "Exams & Review",
-      "Other Files",
-    ]) {
-      expect(script).toContain(`"${label}"`);
-    }
-    expect(script).toContain("tree-course-btn");
-    expect(script).toContain("tree-folder-btn");
-
-    // Margin pane tag filter pills + This page / All pages scope toggle with cross-page jump.
-    expect(html).toContain('id="btnScopePage"');
-    expect(html).toContain('id="btnScopeAll"');
-    expect(html).toContain("This page");
-    expect(html).toContain("All pages");
-    expect(html).toContain('id="annTagBar"');
-    for (const filter of ["all", "key", "confused", "exam", "formula", "ai"]) {
-      expect(html).toContain(`data-filter="${filter}"`);
-    }
-    expect(script).toContain("function matchesTagFilter(");
-    expect(script).toContain("openMaterial(activeMat, a.pageNumber)");
-
-    // Follow-Me cursor on material/page changes.
-    expect(script).toContain('fetch("/cursors"');
-    expect(script).toMatch(/async function openMaterial\([\s\S]*?broadcastCursor\(\);/);
-  });
-
-  it("organizes materials with the same natural sort and category classification as Desktop", () => {
-    const script = inlineScript();
-    const start = script.indexOf("const MATERIAL_CATEGORY_ORDER");
-    const end = script.indexOf("function courseLabel(");
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const organizerSlice = script.slice(start, end);
-    const factory = new Function(
-      `${organizerSlice}\nreturn { naturalCompare, classifyMaterialCategory, organizeCourseMaterials };`,
-    ) as () => {
-      naturalCompare: (a: string, b: string) => number;
-      classifyMaterialCategory: (m: { title: string; fileName: string; modulePath?: string; mimeType?: string }) => string;
-      organizeCourseMaterials: (
-        items: Array<{ id: string; title: string; fileName: string; modulePath?: string; mimeType?: string }>,
-        mode: "folder" | "category",
-        courseCode?: string,
-      ) => Array<{ id: string; label: string; category: string; items: Array<{ id: string; title: string }> }>;
-    };
-    const { naturalCompare, classifyMaterialCategory, organizeCourseMaterials } = factory();
-
-    expect(["Lecture 10", "Lecture 2", "Lecture 1"].sort(naturalCompare)).toEqual([
-      "Lecture 1",
-      "Lecture 2",
-      "Lecture 10",
-    ]);
-    expect(["Lab 6", "Lab 2", "Lab 10", "Lab 1"].sort(naturalCompare)).toEqual([
-      "Lab 1",
-      "Lab 2",
-      "Lab 6",
-      "Lab 10",
-    ]);
-
-    expect(classifyMaterialCategory({ title: "Course Outline", fileName: "outline.pdf" })).toBe("syllabus");
-    expect(classifyMaterialCategory({ title: "Week 4 Slides", fileName: "lec4.pptx" })).toBe("lectures");
-    expect(classifyMaterialCategory({ title: "Lab 3 Instructions", fileName: "lab3.pdf" })).toBe("labs");
-    expect(classifyMaterialCategory({ title: "Assignment 2", fileName: "a2.pdf" })).toBe("assignments");
-    expect(classifyMaterialCategory({ title: "Midterm Review", fileName: "midterm.pdf" })).toBe("exams");
-    expect(classifyMaterialCategory({ title: "Dataset", fileName: "data.csv" })).toBe("other");
-
-    const sample = [
-      { id: "1", title: "Lecture 10", fileName: "lec10.pdf", modulePath: "SYSC 2310 / Lectures" },
-      { id: "2", title: "Lecture 2", fileName: "lec2.pdf", modulePath: "SYSC 2310 / Lectures" },
-      { id: "3", title: "Course Syllabus", fileName: "syllabus.pdf", modulePath: "SYSC 2310 / Course Info" },
-      { id: "4", title: "Midterm Practice", fileName: "midterm.pdf", modulePath: "SYSC 2310 / Exams" },
-    ];
-    const byFolder = organizeCourseMaterials(sample, "folder", "SYSC 2310");
-    expect(byFolder.map((g) => g.label)).toEqual(["Course Info", "Lectures", "Exams"]);
-    expect(byFolder[1]!.items.map((m) => m.title)).toEqual(["Lecture 2", "Lecture 10"]);
-
-    const byType = organizeCourseMaterials(sample, "category", "SYSC 2310");
-    expect(byType.map((g) => g.label)).toEqual(["Syllabus & Info", "Lectures & Slides", "Exams & Review"]);
-  });
-
-  it("is served at /ipad with no-store caching", async () => {
+  it("toggles the dedicated companion-only LAN listener live without exposing desktop admin or MCP routes", async () => {
     const server = await startTestServer();
+    const { rpc } = server;
+    const desktop = { authorization: `Bearer ${rpc.token}` };
+    const json = { "content-type": "application/json" };
     try {
-      const res = await fetch(`${server.rpc.httpUrl}/ipad`);
-      expect(res.status).toBe(200);
-      expect(res.headers.get("content-type")).toContain("text/html");
-      expect(res.headers.get("cache-control")).toBe("no-store");
-      const body = await res.text();
-      expect(body).toBe(IPAD_PWA_HTML);
-      const manifest = await fetch(`${server.rpc.httpUrl}/ipad/manifest.json`);
-      expect(await manifest.json()).toMatchObject({ name: "Hayzen iPad Companion" });
+      // Loopback-only by default.
+      const before = (await (await fetch(`${rpc.httpUrl}/pair/status`, { headers: desktop })).json()) as {
+        lanEnabled: boolean;
+        lanPort: number | null;
+      };
+      expect(before).toMatchObject({ lanEnabled: false, lanPort: null });
+      expect(existsSync(join(server.dir, LAN_MARKER_FILE))).toBe(false);
+
+      // Keep a desktop WS open across the LAN toggle to verify loopback never drops.
+      const desktopWs = await connectRpc(rpc.wsUrl, rpc.token, "app://hayzen");
+
+      // Turn on LAN pairing via desktop-only endpoint.
+      const enabledRes = await fetch(`${rpc.httpUrl}/pair/lan`, {
+        method: "POST",
+        headers: { ...desktop, ...json },
+        body: JSON.stringify({ enabled: true }),
+      });
+      expect(enabledRes.status).toBe(200);
+      const enabled = (await enabledRes.json()) as { lanEnabled: boolean; lanPort: number | null; lanUrls: string[] };
+      expect(enabled.lanEnabled).toBe(true);
+      expect(enabled.lanPort).toBeGreaterThan(0);
+      expect(existsSync(join(server.dir, LAN_MARKER_FILE))).toBe(true);
+
+      const lanBase = `http://127.0.0.1:${enabled.lanPort}`;
+
+      // LAN listener serves the iPad app, blocks desktop admin routes & /mcp, and rejects the desktop launch token.
+      expect((await fetch(`${lanBase}/ipad/manifest.webmanifest`)).status).toBe(200);
+      expect((await fetch(`${lanBase}/mcp`)).status).toBe(403);
+      expect((await fetch(`${lanBase}/pair/grant`, { method: "POST", headers: desktop })).status).toBe(403);
+      expect((await fetch(`${lanBase}/pair/lan`, { method: "POST", headers: { ...desktop, ...json }, body: '{"enabled":false}' })).status).toBe(403);
+      expect((await fetch(`${lanBase}/devices`, { headers: desktop })).status).toBe(403);
+      await expect(connectRpc(`ws://127.0.0.1:${enabled.lanPort}/rpc`, rpc.token)).rejects.toBe(401);
+
+      // Mint grant on loopback, redeem + connect over the LAN listener.
+      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as {
+        code: string;
+        lanEnabled: boolean;
+        lanPort: number;
+      };
+      expect(grant.lanEnabled).toBe(true);
+      expect(grant.lanPort).toBe(enabled.lanPort);
+
+      const redeemed = (await (
+        await fetch(`${lanBase}/pair/redeem`, {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }),
+        })
+      ).json()) as { deviceToken: string };
+      const ipadWs = await connectRpc(`ws://127.0.0.1:${enabled.lanPort}/rpc`, redeemed.deviceToken);
+      expect((await ipadWs.call("server.hello")).ok).toBe(true);
+
+      // Turning LAN off disconnects paired devices with 1001 (preserving their token), removes marker, and leaves desktop WS open.
+      const disabledRes = await fetch(`${rpc.httpUrl}/pair/lan`, {
+        method: "POST",
+        headers: { ...desktop, ...json },
+        body: JSON.stringify({ enabled: false }),
+      });
+      expect(disabledRes.status).toBe(200);
+      expect(await ipadWs.closed).toBe(1001);
+      expect(existsSync(join(server.dir, LAN_MARKER_FILE))).toBe(false);
+      expect((await desktopWs.call("settings.get")).ok).toBe(true);
+      desktopWs.close();
     } finally {
       await server.close();
     }
+  });
+});
+
+describe("/ipad companion app hosting", () => {
+  function fakeWebBuild(): string {
+    const dir = makeTempDir("hayzen-web-dist-");
+    mkdirSync(join(dir, "assets"), { recursive: true });
+    writeFileSync(join(dir, "ipad.html"), "<!doctype html><title>iPad</title>");
+    writeFileSync(join(dir, "index.html"), "<!doctype html><title>Desktop</title>");
+    writeFileSync(join(dir, "assets", "ipad-abc123.js"), "console.log(1)");
+    writeFileSync(join(dir, "secret.txt"), "not for tablets");
+    return dir;
+  }
+
+  it("serves only the iPad page, its hashed assets and a manifest whose start URL can carry an install ticket", async () => {
+    const server = await startTestServer({ companionAppDir: fakeWebBuild() });
+    const base = server.rpc.httpUrl;
+    try {
+      const redirect = await fetch(`${base}/ipad?code=abc`, { redirect: "manual" });
+      expect(redirect.status).toBe(308);
+      expect(redirect.headers.get("location")).toBe("/ipad/?code=abc");
+
+      const page = await fetch(`${base}/ipad/`);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("cache-control")).toBe("no-store");
+      expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      expect(await page.text()).toContain("<title>iPad</title>");
+
+      const asset = await fetch(`${base}/ipad/assets/ipad-abc123.js`);
+      expect(asset.status).toBe(200);
+      expect(asset.headers.get("content-type")).toContain("text/javascript");
+      expect(asset.headers.get("cache-control")).toContain("immutable");
+
+      // The rest of the desktop build, and anything outside it, stays unreachable.
+      expect((await fetch(`${base}/ipad/index.html`)).status).toBe(200);
+      expect(await (await fetch(`${base}/ipad/index.html`)).text()).toContain("<title>iPad</title>");
+      expect((await fetch(`${base}/ipad/secret.txt`)).status).toBe(404);
+      expect((await fetch(`${base}/ipad/assets/..%2Fsecret.txt`)).status).toBe(404);
+      expect((await fetch(`${base}/ipad/assets/..%2F..%2Fpaired-devices.json`)).status).toBe(404);
+      expect((await fetch(`${base}/ipad/`, { method: "POST" })).status).toBe(405);
+
+      const manifest = (await (await fetch(`${base}/ipad/manifest.webmanifest?start=${encodeURIComponent("/ipad/?install=AbCdEf123_-x")}`)).json()) as {
+        start_url: string;
+        scope: string;
+        display: string;
+      };
+      expect(manifest).toMatchObject({ start_url: "/ipad/?install=AbCdEf123_-x", scope: "/ipad/", display: "standalone" });
+      const hostile = (await (await fetch(`${base}/ipad/manifest.webmanifest?start=${encodeURIComponent("https://evil.example/")}`)).json()) as { start_url: string };
+      expect(hostile.start_url).toBe("/ipad/");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("says the iPad app isn't built instead of serving nothing", async () => {
+    const server = await startTestServer();
+    try {
+      const res = await fetch(`${server.rpc.httpUrl}/ipad/`);
+      expect(res.status).toBe(503);
+      expect(await res.text()).toContain("pnpm --filter @hayzen/web build");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("hands a paired Safari tab's pairing to the Home Screen app once, retiring the Safari token", async () => {
+    const server = await startTestServer();
+    const { rpc } = server;
+    const json = { "content-type": "application/json" };
+    try {
+      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: { authorization: `Bearer ${rpc.token}` } })).json()) as { code: string };
+      const safari = (await (
+        await fetch(`${rpc.httpUrl}/pair/redeem`, { method: "POST", headers: json, body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }) })
+      ).json()) as { deviceId: string; deviceToken: string };
+
+      // Only a paired device can mint an install ticket; the desktop token and strangers can't.
+      expect((await fetch(`${rpc.httpUrl}/pair/install`, { method: "POST" })).status).toBe(401);
+      expect((await fetch(`${rpc.httpUrl}/pair/install`, { method: "POST", headers: { authorization: `Bearer ${rpc.token}` } })).status).toBe(401);
+      const ticketRes = await fetch(`${rpc.httpUrl}/pair/install`, { method: "POST", headers: { authorization: `Bearer ${safari.deviceToken}` } });
+      expect(ticketRes.status).toBe(200);
+      const { ticket } = (await ticketRes.json()) as { ticket: string };
+      expect(ticket).toMatch(/^[A-Za-z0-9_-]{24}$/);
+
+      const safariWs = await connectRpc(`${rpc.wsUrl}`, safari.deviceToken);
+      const installed = (await (
+        await fetch(`${rpc.httpUrl}/pair/redeem`, { method: "POST", headers: json, body: JSON.stringify({ installTicket: ticket }) })
+      ).json()) as { deviceId: string; deviceToken: string };
+      expect(installed.deviceId).toBe(safari.deviceId);
+      expect(installed.deviceToken).not.toBe(safari.deviceToken);
+      expect(await safariWs.closed).toBe(4401);
+
+      await expect(connectRpc(`${rpc.wsUrl}`, safari.deviceToken)).rejects.toBe(401);
+      const homeWs = await connectRpc(`${rpc.wsUrl}`, installed.deviceToken);
+      expect((await homeWs.call("server.hello")).ok).toBe(true);
+      homeWs.close();
+
+      const reuse = await fetch(`${rpc.httpUrl}/pair/redeem`, { method: "POST", headers: json, body: JSON.stringify({ installTicket: ticket }) });
+      expect(reuse.status).toBe(401);
+      expect(server.rpc.pairing.listDevices()).toHaveLength(1);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("install tickets", () => {
+  it("expire after an hour and die with a revoked device", () => {
+    const clock = makeClock();
+    const pairing = createPairingService({ now: clock.now });
+    const device = pairing.redeemPairingGrant(pairing.createPairingGrant().code, "iPad", "ipados");
+
+    const stale = pairing.createInstallTicket(device.deviceId);
+    expect(Date.parse(stale.expiresAt)).toBe(T0 + INSTALL_TICKET_TTL_MS);
+    clock.advance(INSTALL_TICKET_TTL_MS);
+    expect(() => pairing.redeemInstallTicket(stale.code)).toThrow(expect.objectContaining({ code: "Unauthorized" }));
+
+    const revoked = pairing.createInstallTicket(device.deviceId);
+    pairing.revokeDevice(device.deviceId);
+    expect(() => pairing.redeemInstallTicket(revoked.code)).toThrow(expect.objectContaining({ code: "Unauthorized" }));
+    expect(() => pairing.createInstallTicket(device.deviceId)).toThrow(expect.objectContaining({ code: "Unauthorized" }));
   });
 });

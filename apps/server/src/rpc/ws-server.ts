@@ -1,4 +1,5 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   createServer as createHttpServer,
@@ -16,10 +17,12 @@ import {
   RPC_METHODS,
   RpcClientFrameSchema,
   type AnnotationOp,
+  type DeskView,
   type ConnectionProvider,
   type RpcMethodName,
   type RpcErrorCode,
   type RpcServerFrame,
+  type UniversityId,
 } from "@hayzen/contracts";
 import type { AiService, BrightspaceBridge, SemesterStore, SecretStore } from "../interfaces.js";
 import { listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
@@ -29,14 +32,18 @@ import type { ClassroomService } from "../classroom/service.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
 import { getMcpToolDescriptors } from "../tools/registry.js";
 import { resolveBlobPath, serveBlobHttpRange } from "../materials/blob-store.js";
-import { downloadBrightspaceMaterial, importLocalMaterial } from "../materials/service.js";
+import { createNotebook, deleteFolder, deleteNotebook, saveFolder, updateNotebook } from "../materials/notebooks.js";
+import { downloadBrightspaceMaterial, importLocalMaterial, prefetchBrightspacePdfs } from "../materials/service.js";
 import {
+  DEFAULT_LAN_PORT,
+  LAN_MARKER_FILE,
   createPairingService,
-  listLanAddresses,
+  listRankedLanAddresses,
+  type LanAddressKind,
   type PairedDevice,
   type PairingService,
 } from "../sync/pairing.js";
-import { IPAD_MANIFEST_JSON, IPAD_PWA_HTML } from "../sync/ipad-pwa.js";
+import { handleCompanionApp } from "../sync/companion-app.js";
 import type { NotificationScheduler } from "../notifications/scheduler.js";
 
 function safeEquals(a: string, b: string): boolean {
@@ -50,7 +57,7 @@ function safeEquals(a: string, b: string): boolean {
 type Principal = { readonly kind: "desktop" } | { readonly kind: "device"; readonly device: PairedDevice };
 
 /**
- * Least privilege for paired companions: study surfaces only (materials, annotations, flashcards, live semester).
+ * Least privilege for paired companions: study surfaces only (materials, notebooks and folders, annotations, flashcards, live semester).
  * Settings, AI providers, MCP config, sync, wipe/export and Inbox approvals stay desktop-only.
  */
 const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodName>([
@@ -59,8 +66,15 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   "semester.subscribe",
   "materials.list",
   "materials.get",
+  "materials.download",
   "materials.readPages",
   "materials.search",
+  "notebooks.create",
+  "notebooks.update",
+  "notebooks.delete",
+  "folders.list",
+  "folders.save",
+  "folders.delete",
   "annotations.list",
   "annotations.upsert",
   "annotations.delete",
@@ -68,6 +82,12 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   "flashcards.list",
   "flashcards.create",
   "flashcards.review",
+  "desk.update",
+  "desk.subscribe",
+  // Ask about a lasso selection. The device spends the desktop's AI and continues only threads it started.
+  "chat.send",
+  "chat.cancel",
+  "study.record",
 ]);
 
 const MAX_JSON_BODY_BYTES = 16 * 1024;
@@ -124,11 +144,17 @@ export interface RpcServerDeps {
   readonly token?: string | undefined;
   readonly allowedOrigins?: ReadonlyArray<string> | undefined;
   /**
-   * Interface to bind. Defaults to loopback (`127.0.0.1`). The desktop opts into `0.0.0.0` only when the
-   * student enables iPad pairing; every route still requires the launch token or a paired device token.
+   * Interface to bind for the primary RPC server. Defaults to loopback (`127.0.0.1`).
+   * Desktop keeps the primary server on loopback and opts into a dedicated LAN listener via `lanEnabled`.
    */
   readonly host?: string | undefined;
+  /** Start the companion-only LAN listener (`0.0.0.0`) on startup. */
+  readonly lanEnabled?: boolean | undefined;
+  /** Preferred port for the LAN listener (defaults to 47821, falls back to ephemeral if busy). */
+  readonly lanPort?: number | undefined;
   readonly pairing?: PairingService | undefined;
+  /** Built `apps/web` output holding `ipad.html`; served at `/ipad/` for paired tablets. */
+  readonly companionAppDir?: string | undefined;
   /** Present only when the desktop attached a notifier. */
   readonly notifications?: NotificationScheduler | undefined;
 }
@@ -139,6 +165,8 @@ export interface StartedRpcServer {
   readonly httpUrl: string;
   readonly token: string;
   readonly pairing: PairingService;
+  readonly getLanPort: () => number | null;
+  readonly isLanEnabled: () => boolean;
   readonly close: () => Promise<void>;
 }
 
@@ -164,22 +192,53 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
   const pairing = deps.pairing ?? createPairingService({ dataDir: deps.dataDir });
   const listenHost = deps.host ?? "127.0.0.1";
-  /** Open sockets per paired device so revocation disconnects them immediately. */
+  /** Open sockets per paired device so revocation or disabling LAN disconnects them immediately. */
   const deviceSockets = new Map<string, Set<WebSocket>>();
+  /** Conversations each paired device started; it may continue or stop those and no others. */
+  const deviceThreads = new Map<string, Set<string>>();
   const socketPrincipals = new WeakMap<WebSocket, Principal>();
 
-  const authenticate = (presented: string): Principal | null => {
+  type ListenerSurface = "loopback" | "lan";
+
+  let boundPort = 0;
+  let lanServer: Server | null = null;
+  let lanBoundPort = 0;
+  let lanTransition: Promise<void> = Promise.resolve();
+
+  const lanActive = (): boolean => !LOOPBACK_HOSTS.has(listenHost) || lanServer !== null;
+  const activeLanPort = (): number =>
+    lanServer ? lanBoundPort : !LOOPBACK_HOSTS.has(listenHost) ? boundPort : 0;
+
+  const authenticateFor = (surface: ListenerSurface, presented: string): Principal | null => {
     if (!presented) return null;
-    if (safeEquals(presented, token)) return { kind: "desktop" };
+    // The desktop launch token is strictly loopback-only; LAN clients must authenticate with a paired device token.
+    if (surface === "loopback" && safeEquals(presented, token)) return { kind: "desktop" };
     const device = pairing.verifyDeviceToken(presented);
     return device ? { kind: "device", device } : null;
   };
 
-  const lanUrls = (): string[] => {
-    if (LOOPBACK_HOSTS.has(listenHost)) return [];
-    const hosts = listenHost === "0.0.0.0" || listenHost === "::" ? listLanAddresses() : [listenHost];
-    return hosts.map((h) => `http://${h.includes(":") ? `[${h}]` : h}:${boundPort}`);
+  interface LanTarget {
+    readonly address: string;
+    readonly label: string;
+    readonly kind: LanAddressKind;
+    readonly url: string;
+  }
+
+  const rankedLanTargets = (): LanTarget[] => {
+    if (!lanActive()) return [];
+    const port = activeLanPort();
+    if (!port) return [];
+    if (lanServer || listenHost === "0.0.0.0" || listenHost === "::") {
+      return listRankedLanAddresses().map((entry) => ({
+        ...entry,
+        url: `http://${entry.address}:${port}`,
+      }));
+    }
+    const hostFmt = listenHost.includes(":") ? `[${listenHost}]` : listenHost;
+    return [{ address: listenHost, label: "LAN", kind: "other", url: `http://${hostFmt}:${port}` }];
   };
+
+  const lanUrls = (): string[] => rankedLanTargets().map((t) => t.url);
 
   const sendJson = (
     req: IncomingMessage,
@@ -202,6 +261,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     if (!host) return false;
     if (origin !== `http://${host}` && origin !== `https://${host}`) return false;
     if (host === `127.0.0.1:${boundPort}` || host === `localhost:${boundPort}`) return true;
+    if (lanBoundPort && (host === `127.0.0.1:${lanBoundPort}` || host === `localhost:${lanBoundPort}`)) {
+      return true;
+    }
     return lanUrls().some((u) => u === `http://${host}`);
   };
 
@@ -213,11 +275,116 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return origin && isTrustedBrowserOrigin(origin, req) ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
   };
 
-  /** Pairing, device management, and Follow-Me cursor routes. Returns false when the path isn't ours. */
-  const handlePairingRoutes = (req: IncomingMessage, res: ServerResponse, url: URL): boolean => {
+  const listenOn = (srv: Server, port: number, host: string): Promise<number> =>
+    new Promise<number>((resolve, reject) => {
+      const onError = (err: Error) => {
+        srv.off("listening", onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        srv.off("error", onError);
+        const addr = srv.address();
+        resolve(typeof addr === "object" && addr ? addr.port : 0);
+      };
+      srv.once("error", onError);
+      srv.once("listening", onListening);
+      srv.listen(port, host);
+    });
+
+  const startLanListener = async (): Promise<void> => {
+    if (lanServer || !LOOPBACK_HOSTS.has(listenHost)) return;
+    const srv = createHttpServer((req, res) => handleHttpRequest(req, res, "lan"));
+    srv.on("upgrade", (req, socket, head) => handleUpgrade(req, socket, head, "lan"));
+    const preferred = deps.lanPort ?? DEFAULT_LAN_PORT;
+    try {
+      lanBoundPort = await listenOn(srv, preferred, "0.0.0.0");
+      lanServer = srv;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (deps.lanPort === undefined && (code === "EADDRINUSE" || code === "EACCES")) {
+        lanBoundPort = await listenOn(srv, 0, "0.0.0.0");
+        lanServer = srv;
+        return;
+      }
+      throw err;
+    }
+  };
+
+  const stopLanListener = async (closeDeviceSockets = true): Promise<void> => {
+    if (closeDeviceSockets) {
+      for (const sockets of deviceSockets.values()) {
+        for (const ws of sockets) ws.close(1001, "Wi-Fi pairing disabled");
+      }
+      deviceSockets.clear();
+    }
+    const srv = lanServer;
+    lanServer = null;
+    lanBoundPort = 0;
+    if (!srv) return;
+    srv.closeAllConnections?.();
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  };
+
+  const setLanEnabled = (enabled: boolean): Promise<void> => {
+    const next = lanTransition.then(async () => {
+      if (enabled) {
+        await startLanListener();
+        if (deps.dataDir) {
+          mkdirSync(deps.dataDir, { recursive: true });
+          writeFileSync(join(deps.dataDir, LAN_MARKER_FILE), "", { encoding: "utf8", mode: 0o600 });
+        }
+      } else {
+        if (!LOOPBACK_HOSTS.has(listenHost)) {
+          throw new HayzenRpcError("Conflict", "Server was started with an explicit non-loopback host.");
+        }
+        await stopLanListener(true);
+        if (deps.dataDir) {
+          rmSync(join(deps.dataDir, LAN_MARKER_FILE), { force: true });
+        }
+      }
+    });
+    lanTransition = next.catch(() => undefined);
+    return next;
+  };
+
+  const lanStatusPayload = () => {
+    const targets = rankedLanTargets();
+    return {
+      lanEnabled: lanActive(),
+      lanPort: activeLanPort() || null,
+      lanUrls: targets.map((t) => t.url),
+      lanTargets: targets,
+    };
+  };
+
+  /** Pairing and device management routes. Returns false when the path isn't ours. */
+  const handlePairingRoutes = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    surface: ListenerSurface,
+  ): boolean => {
     const path = url.pathname;
     const isDeviceItem = path.startsWith("/devices/");
-    if (!["/pair/grant", "/pair/redeem", "/devices", "/cursors"].includes(path) && !isDeviceItem) return false;
+    if (
+      !["/pair/grant", "/pair/redeem", "/pair/install", "/pair/status", "/pair/lan", "/devices"].includes(path) &&
+      !isDeviceItem
+    ) {
+      return false;
+    }
+
+    // Desktop-only administration routes are never exposed on the LAN listener.
+    if (
+      surface === "lan" &&
+      (path === "/pair/grant" ||
+        path === "/pair/status" ||
+        path === "/pair/lan" ||
+        path === "/devices" ||
+        isDeviceItem)
+    ) {
+      sendJson(req, res, 403, { error: "Desktop only" });
+      return true;
+    }
 
     // Browsers from unknown origins never reach these routes (CSRF / DNS-rebinding defense in depth).
     const origin = req.headers.origin;
@@ -237,23 +404,60 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     }
 
     const route = `${req.method ?? "GET"} ${isDeviceItem ? "/devices/:id" : path}`;
-    const principal = route === "POST /pair/redeem" ? null : authenticate(presentedTokenOf(req, url));
+    const principal = route === "POST /pair/redeem" ? null : authenticateFor(surface, presentedTokenOf(req, url));
     const requireDesktop = () => {
       if (principal?.kind !== "desktop") throw new HayzenRpcError("Unauthorized", "Unauthorized");
     };
 
     const run = async (): Promise<unknown> => {
       switch (route) {
+        case "GET /pair/status":
+          requireDesktop();
+          return lanStatusPayload();
+        case "POST /pair/lan": {
+          requireDesktop();
+          const body = await readSmallJsonBody(req);
+          if (typeof body.enabled !== "boolean") {
+            throw new HayzenRpcError("Invalid", "enabled must be a boolean.");
+          }
+          await setLanEnabled(body.enabled);
+          return lanStatusPayload();
+        }
         case "POST /pair/grant": {
           requireDesktop();
           const grant = pairing.createPairingGrant();
-          const urls = lanUrls();
+          const targets = rankedLanTargets();
+          const urls = targets.map((t) => t.url);
           const qr = new URLSearchParams({ v: "1", code: grant.code });
           for (const u of urls) qr.append("url", u);
-          return { code: grant.code, expiresAt: grant.expiresAt, lanUrls: urls, ipadUrls: urls.map((u) => `${u}/ipad?code=${encodeURIComponent(grant.code)}`), qrPayload: `hayzen://pair?${qr.toString()}` };
+          return {
+            code: grant.code,
+            expiresAt: grant.expiresAt,
+            lanEnabled: lanActive(),
+            lanPort: activeLanPort() || null,
+            lanUrls: urls,
+            ipadUrls: urls.map((u) => `${u}/ipad?code=${encodeURIComponent(grant.code)}`),
+            lanTargets: targets.map((t) => ({
+              ...t,
+              ipadUrl: `${t.url}/ipad?code=${encodeURIComponent(grant.code)}`,
+            })),
+            qrPayload: `hayzen://pair?${qr.toString()}`,
+          };
+        }
+        case "POST /pair/install": {
+          if (principal?.kind !== "device") throw new HayzenRpcError("Unauthorized", "Only a paired device can ask for an install link.");
+          const ticket = pairing.createInstallTicket(principal.device.deviceId);
+          return { ticket: ticket.code, expiresAt: ticket.expiresAt };
         }
         case "POST /pair/redeem": {
           const body = await readSmallJsonBody(req);
+          if (typeof body.installTicket === "string") {
+            const redeemed = pairing.redeemInstallTicket(body.installTicket);
+            // The Safari copy's token just stopped working; drop its sockets with it.
+            for (const ws of deviceSockets.get(redeemed.deviceId) ?? []) ws.close(4401, "Moved to the Home Screen app");
+            deviceSockets.delete(redeemed.deviceId);
+            return { ...redeemed, wsPath: "/rpc", filesPath: "/files" };
+          }
           const code = typeof body.code === "string" ? body.code : "";
           const deviceName = typeof body.deviceName === "string" ? body.deviceName : "";
           const platform = typeof body.platform === "string" ? body.platform : "other";
@@ -275,27 +479,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           if (!revoked) throw new HayzenRpcError("NotFound", `Device ${deviceId} not found.`);
           for (const ws of deviceSockets.get(deviceId) ?? []) ws.close(4401, "Device revoked");
           deviceSockets.delete(deviceId);
+          deviceThreads.delete(deviceId);
           return { revoked: true };
-        }
-        case "GET /cursors":
-          if (!principal) throw new HayzenRpcError("Unauthorized", "Unauthorized");
-          return { cursors: pairing.getCursors() };
-        case "POST /cursors": {
-          if (!principal) throw new HayzenRpcError("Unauthorized", "Unauthorized");
-          const body = await readSmallJsonBody(req);
-          const cursor = pairing.updateCursor({
-            // Identity comes from the verified token, never from the body.
-            deviceId: principal.kind === "device" ? principal.device.deviceId : "desktop",
-            deviceName:
-              principal.kind === "device"
-                ? principal.device.deviceName
-                : typeof body.deviceName === "string"
-                  ? body.deviceName
-                  : "Desktop",
-            materialId: typeof body.materialId === "string" ? body.materialId : "",
-            pageNumber: typeof body.pageNumber === "number" ? body.pageNumber : Number.NaN,
-          });
-          return { cursor };
         }
         default:
           throw new HayzenRpcError("NotFound", "Not found");
@@ -314,9 +499,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return true;
   };
 
-  let boundPort = 0;
-
-  const httpServer: Server = createHttpServer((req, res) => {
+  const handleHttpRequest = (req: IncomingMessage, res: ServerResponse, surface: ListenerSurface) => {
     let url: URL;
     try {
       url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -325,35 +508,19 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       res.end(JSON.stringify({ error: "Malformed request URL" }));
       return;
     }
-    if (handlePairingRoutes(req, res, url)) return;
-    if ((url.pathname === "/ipad" || url.pathname === "/ipad/") && req.method === "GET") {
-      res.writeHead(200, {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-        "x-frame-options": "DENY",
-        "referrer-policy": "no-referrer",
-        "content-security-policy":
-          "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self';",
-      });
-      res.end(IPAD_PWA_HTML);
-      return;
-    }
-    if (url.pathname === "/ipad/manifest.json" && req.method === "GET") {
-      res.writeHead(200, {
-        "content-type": "application/manifest+json; charset=utf-8",
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-      });
-      res.end(IPAD_MANIFEST_JSON);
-      return;
-    }
+    if (handlePairingRoutes(req, res, url, surface)) return;
+    if (handleCompanionApp(req, res, url, deps.companionAppDir)) return;
     if (url.pathname === "/health") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: true, protocolVersion: PROTOCOL_VERSION }));
       return;
     }
     if (url.pathname === "/mcp") {
+      if (surface === "lan") {
+        res.writeHead(403, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "MCP is loopback only" }));
+        return;
+      }
       const origin = req.headers.origin;
       if (origin && !isTrustedBrowserOrigin(origin, req)) {
         res.writeHead(403, { "content-type": "application/json" });
@@ -378,7 +545,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         res.end(JSON.stringify({ error: "Forbidden origin" }));
         return;
       }
-      if (!authenticate(presentedTokenOf(req, url))) {
+      if (!authenticateFor(surface, presentedTokenOf(req, url))) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
@@ -405,9 +572,44 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     }
     res.writeHead(404);
     res.end();
-  });
+  };
+
+  const httpServer: Server = createHttpServer((req, res) => handleHttpRequest(req, res, "loopback"));
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 28 * 1024 * 1024 });
+
+  // One cancellable background PDF prefetch per server instance; stopped on disconnect, demo load, wipe, close, or re-sync.
+  let activePrefetch: { controller: AbortController; done: Promise<void> } | null = null;
+  const cancelPrefetch = (): Promise<void> => {
+    const cur = activePrefetch;
+    if (!cur) return Promise.resolve();
+    cur.controller.abort();
+    return cur.done;
+  };
+  const schedulePrefetch = (requested: UniversityId | undefined): void => {
+    const { store, bridge, dataDir } = deps;
+    if (!dataDir) return;
+    const prev = cancelPrefetch();
+    const controller = new AbortController();
+    const run: { controller: AbortController; done: Promise<void> } = {
+      controller,
+      done: Promise.resolve(),
+    };
+    run.done = (async () => {
+      await prev;
+      if (controller.signal.aborted) return;
+      try {
+        const universityId = requested ?? (await store.getSettings()).universityId;
+        if (controller.signal.aborted) return;
+        await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
+      } catch {
+        // Prefetch is a bonus; any file can still be downloaded on open.
+      } finally {
+        if (activePrefetch === run) activePrefetch = null;
+      }
+    })();
+    activePrefetch = run;
+  };
 
   const isOriginAllowed = (req: IncomingMessage): boolean => {
     const origin = req.headers.origin;
@@ -415,32 +617,38 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return isTrustedBrowserOrigin(origin, req);
   };
 
-  httpServer.on("upgrade", (req, socket, head) => {
+  const handleUpgrade = (
+    req: IncomingMessage,
+    socket: Parameters<Server["emit"]>[2],
+    head: Buffer,
+    surface: ListenerSurface,
+  ) => {
+    const sock = socket as import("node:stream").Duplex;
     let url: URL;
     try {
       url = new URL(req.url ?? "/", "http://127.0.0.1");
     } catch {
-      socket.write("HTTP/1.1 400 Bad Request\r\n\r\n");
-      socket.destroy();
+      sock.write("HTTP/1.1 400 Bad Request\r\n\r\n");
+      sock.destroy();
       return;
     }
     if (url.pathname !== "/rpc") {
-      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
-      socket.destroy();
+      sock.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      sock.destroy();
       return;
     }
     if (!isOriginAllowed(req)) {
-      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-      socket.destroy();
+      sock.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      sock.destroy();
       return;
     }
-    const principal = authenticate(presentedTokenOf(req, url));
+    const principal = authenticateFor(surface, presentedTokenOf(req, url));
     if (!principal) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
-      socket.destroy();
+      sock.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      sock.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.handleUpgrade(req, sock, head, (ws) => {
       socketPrincipals.set(ws, principal);
       if (principal.kind === "device") {
         const set = deviceSockets.get(principal.device.deviceId) ?? new Set<WebSocket>();
@@ -455,7 +663,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       }
       wss.emit("connection", ws, req);
     });
-  });
+  };
+
+  httpServer.on("upgrade", (req, socket, head) => handleUpgrade(req, socket, head, "loopback"));
 
   const sendFrame = (ws: WebSocket, frame: RpcServerFrame) => {
     if (ws.readyState === ws.OPEN) {
@@ -540,6 +750,22 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           if (input.kind === "ai_note") input.kind = "note";
         }
       }
+      if (principal.kind === "device" && (methodName === "chat.send" || methodName === "chat.cancel" || methodName === "study.record")) {
+        const own = deviceThreads.get(principal.device.deviceId);
+        if (input.threadId !== undefined && !own?.has(String(input.threadId))) {
+          sendFrame(ws, {
+            type: "response",
+            id: frame.id,
+            ok: false,
+            error: { code: "Unauthorized", message: "A paired device can only continue conversations it started." },
+          });
+          return;
+        }
+        // Editing history and choosing a provider stay on the desktop.
+        delete input.replaceFromMessageId;
+        delete input.providerId;
+        delete input.model;
+      }
       // Reuse `brightspace.connect` for per-platform sign-in without changing RPC_METHODS contracts:
       // if the caller supplies `platform: "brightspace" | "banner_sis" | "uachieve_audit"`, validate and forward it.
       if (
@@ -586,6 +812,22 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
             sendFrame(ws, { type: "stream-end", id: frame.id });
           });
           sendFrame(ws, { type: "response", id: frame.id, ok: true, result: { subscribed: true } });
+          return;
+        }
+
+        if (methodName === "desk.subscribe") {
+          // Every other screen's view: a device never hears its own moves echoed back.
+          const self = principal.kind === "device" ? principal.device.deviceId : "desktop";
+          const send = (view: DeskView) => {
+            if (view.deviceId !== self) sendFrame(ws, { type: "event", id: frame.id, event: view });
+          };
+          const unsub = pairing.subscribeDeskViews(send);
+          activeStreams.set(frame.id, () => {
+            unsub();
+            sendFrame(ws, { type: "stream-end", id: frame.id });
+          });
+          sendFrame(ws, { type: "response", id: frame.id, ok: true, result: { subscribed: true } });
+          for (const view of pairing.getDeskViews()) send(view);
           return;
         }
 
@@ -661,6 +903,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
             const stream = deps.ai.streamChat(input as never, ac.signal);
             for await (const event of stream) {
               if (ac.signal.aborted) break;
+              if (principal.kind === "device" && !event.threadId.startsWith("thr_unsaved_")) {
+                const own = deviceThreads.get(principal.device.deviceId) ?? new Set<string>();
+                own.add(event.threadId);
+                deviceThreads.set(principal.device.deviceId, own);
+              }
               sendFrame(ws, { type: "event", id: frame.id, event });
             }
           } catch (err) {
@@ -684,6 +931,17 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         }
       }
 
+      if (methodName === "desk.update") {
+        // Identity comes from the verified token, never from the request.
+        const view = pairing.updateDeskView({
+          deviceId: principal.kind === "device" ? principal.device.deviceId : "desktop",
+          deviceName: principal.kind === "device" ? principal.device.deviceName : "Desktop",
+          panes: input.panes,
+        });
+        sendFrame(ws, { type: "response", id: frame.id, ok: true, result: view });
+        return;
+      }
+
       // ── Unary Methods (thin dispatch over service methods) ────────────────
       try {
         const result = await dispatchUnary(methodName, input, {
@@ -692,6 +950,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           getOrCreateMcpToken,
           pairing,
           deviceSockets,
+          cancelPrefetch,
+          schedulePrefetch,
         });
         sendFrame(ws, { type: "response", id: frame.id, ok: true, result });
       } catch (err) {
@@ -712,14 +972,10 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once("error", reject);
-    httpServer.listen(deps.port ?? 0, listenHost, () => {
-      const addr = httpServer.address();
-      boundPort = typeof addr === "object" && addr ? addr.port : 0;
-      resolve();
-    });
-  });
+  boundPort = await listenOn(httpServer, deps.port ?? 0, listenHost);
+  if (deps.lanEnabled && LOOPBACK_HOSTS.has(listenHost)) {
+    await startLanListener();
+  }
 
   const httpUrl = `http://127.0.0.1:${boundPort}`;
   const wsUrl = `ws://127.0.0.1:${boundPort}/rpc`;
@@ -730,8 +986,14 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     wsUrl,
     token,
     pairing,
+    getLanPort: () => activeLanPort() || null,
+    isLanEnabled: lanActive,
     async close() {
+      await cancelPrefetch();
+      await lanTransition;
+      await stopLanListener(false);
       for (const client of wss.clients) client.close();
+      httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     },
@@ -747,6 +1009,8 @@ async function dispatchUnary(
     readonly getOrCreateMcpToken: () => Promise<string>;
     readonly pairing: PairingService;
     readonly deviceSockets: Map<string, Set<WebSocket>>;
+    readonly cancelPrefetch: () => Promise<void>;
+    readonly schedulePrefetch: (requested: UniversityId | undefined) => void;
   },
 ): Promise<unknown> {
   const { store, secrets, brightspace, classroom, bridge, ai, version } = ctx.deps;
@@ -803,6 +1067,7 @@ async function dispatchUnary(
     case "university.syncAll": {
       // Classroom isn't behind the school's SSO, so it syncs even when the school LMS fails; the
       // school's error still surfaces afterwards so the student sees it.
+      await ctx.cancelPrefetch();
       const classroomLinked = classroom ? await classroom.isLinked().catch(() => false) : false;
       let schoolResult: Awaited<ReturnType<typeof syncUniversityAll>> | null = null;
       let schoolError: unknown = null;
@@ -833,6 +1098,7 @@ async function dispatchUnary(
           if (!schoolError && !schoolResult) schoolError = err;
         }
       }
+      if (schoolResult) ctx.schedulePrefetch(input.universityId as UniversityId | undefined);
       if (schoolError) throw schoolError;
       const sem = await store.getSemester();
       return {
@@ -852,9 +1118,14 @@ async function dispatchUnary(
         input.universityId as never,
         input.platform as ConnectionProvider | undefined,
       );
-    case "brightspace.syncNow":
-      return brightspace.syncNow(input.universityId as never);
+    case "brightspace.syncNow": {
+      await ctx.cancelPrefetch();
+      const result = await brightspace.syncNow(input.universityId as never);
+      ctx.schedulePrefetch(input.universityId as UniversityId | undefined);
+      return result;
+    }
     case "brightspace.disconnect":
+      await ctx.cancelPrefetch();
       return brightspace.disconnect();
 
     case "classroom.status":
@@ -871,6 +1142,7 @@ async function dispatchUnary(
     }
 
     case "demo.load":
+      await ctx.cancelPrefetch();
       return store.loadDemo();
     case "demo.clear":
       return store.clearDemo();
@@ -892,6 +1164,8 @@ async function dispatchUnary(
 
     case "chat.threads.list":
       return store.listThreads();
+    case "study.record":
+      return store.recordStudy(input as never);
     case "chat.thread.get": {
       const detail = await store.getThread(input.threadId as never);
       if (!detail) throw new HayzenRpcError("NotFound", `Thread ${String(input.threadId)} not found.`);
@@ -918,6 +1192,16 @@ async function dispatchUnary(
         settings: await store.getSettings(),
       };
     case "data.wipeAll": {
+      await ctx.cancelPrefetch();
+      // Sign out of every connected/configured university too: wiping data must not leave a saved session behind.
+      const [{ universityId }, semester] = await Promise.all([store.getSettings(), store.getSemester()]);
+      const universityIds = new Set<UniversityId>([
+        universityId,
+        ...semester.connections.map((c) => c.universityId),
+      ]);
+      for (const uid of universityIds) {
+        await bridge?.clearSession(uid).catch(() => undefined);
+      }
       await store.wipeAll();
       ctx.deps.notifications?.reset();
       // Revoke all paired devices and close their sockets.
@@ -1022,6 +1306,19 @@ async function dispatchUnary(
       }
       return { deleted };
     }
+
+    case "notebooks.create":
+      return createNotebook(store, input as never);
+    case "notebooks.update":
+      return updateNotebook(store, input as never);
+    case "notebooks.delete":
+      return { deleted: await deleteNotebook(store, input.id as never) };
+    case "folders.list":
+      return store.listFolders();
+    case "folders.save":
+      return saveFolder(store, input as never);
+    case "folders.delete":
+      return { deleted: await deleteFolder(store, input.id as never) };
 
     case "annotations.list":
       return store.listAnnotations(input as never);

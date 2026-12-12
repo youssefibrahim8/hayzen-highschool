@@ -47,6 +47,36 @@ export interface UAchieveAuditDriverConfig {
   readonly createPath: string;
 }
 
+/**
+ * Oracle PeopleSoft Campus Solutions student self-service (e.g. uOttawa uoCampus).
+ * Components are addressed as `${origin}${componentBase}${component}`.
+ */
+export interface PeopleSoftCsDriverConfig {
+  readonly driver: "peoplesoft_cs";
+  readonly origin: string;
+  /** Content-servlet prefix that serves bare component HTML, e.g. "/psc/csprpr9www/EMPLOYEE/SA/c/". */
+  readonly componentBase: string;
+  /** Student Center: where sign-in lands, and the source of the Holds box. */
+  readonly studentCenter: string;
+  /** My Class Schedule (list view), e.g. "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL". */
+  readonly classSchedule: string;
+  /** My Exam Schedule; leave unset when the school does not publish exams there. */
+  readonly examSchedule?: string;
+  /** My Course History: every graded course in one page, used for the transcript and CGPA. */
+  readonly courseHistory: string;
+}
+
+/** PeopleSoft Academic Advisement ("My Academic Requirements") as the degree audit. */
+export interface PeopleSoftAdvisementDriverConfig {
+  readonly driver: "peoplesoft_cs";
+  readonly origin: string;
+  readonly componentBase: string;
+  readonly academicRequirements: string;
+}
+
+export type SisDriverConfig = BannerSsbDriverConfig | PeopleSoftCsDriverConfig;
+export type AuditDriverConfig = UAchieveAuditDriverConfig | PeopleSoftAdvisementDriverConfig;
+
 export interface UniversityProfile {
   readonly id: UniversityId;
   readonly name: string;
@@ -60,11 +90,15 @@ export interface UniversityProfile {
   readonly letterGrades: ReadonlyArray<readonly [string, number]>;
   /** Grade letter → numeric GPA points on this university's scale (used by deterministic CGPA engine). */
   readonly gradePoints: Readonly<Record<string, number>>;
+  /** Final grades that earn no credit (default: F only). */
+  readonly failingGrades?: ReadonlyArray<string>;
+  /** Non-letter failing grades that still count in the GPA at 0 points (uOttawa: EIN, ABS). */
+  readonly zeroPointGrades?: ReadonlyArray<string>;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
   readonly ssoIdpHost?: string;
   readonly lms?: BrightspaceDriverConfig;
-  readonly sis?: BannerSsbDriverConfig;
-  readonly audit?: UAchieveAuditDriverConfig;
+  readonly sis?: SisDriverConfig;
+  readonly audit?: AuditDriverConfig;
   /** "university" (default) or "secondary" for high schools. Secondary schools get no CGPA, SIS or degree audit UI. */
   readonly level?: SchoolLevel;
   /** Grouping label for school pickers, e.g. "Ontario". */
@@ -97,18 +131,18 @@ const CARLETON_GRADE_POINTS: Readonly<Record<string, number>> = {
   F: 0,
 };
 
+/** uOttawa Academic Regulation A-3.1: there is no B-, C- or D-, and E is worth 1. */
 const UOTTAWA_GRADE_POINTS: Readonly<Record<string, number>> = {
   "A+": 10,
   A: 9,
   "A-": 8,
   "B+": 7,
   B: 6,
-  "B-": 5,
-  "C+": 4,
-  C: 3,
-  "D+": 2,
-  D: 1,
-  E: 0,
+  "C+": 5,
+  C: 4,
+  "D+": 3,
+  D: 2,
+  E: 1,
   F: 0,
 };
 
@@ -314,10 +348,12 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
     shortName: "uOttawa",
     domain: "uottawa.ca",
     brightspaceOrigin: "https://uottawa.brightspace.com",
-    portalName: "uoZone",
+    portalName: "uoCampus",
     portalUrl: "https://uozone2.uottawa.ca/",
     gpaMaximum: 10,
     courseExample: "ITI 1120",
+    // Brightspace and uoCampus both sign in through the university's Microsoft Entra tenant.
+    ssoIdpHost: "login.microsoftonline.com",
     letterGrades: [
       ["A+", 90],
       ["A", 85],
@@ -331,9 +367,29 @@ const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
       ["E", 40],
     ],
     gradePoints: UOTTAWA_GRADE_POINTS,
+    // EIN (failure/incomplete) and ABS (absent) count as 0 in the CGPA; E and F earn no credit.
+    // Checked against uoCampus's official cumulative GPA and passed units.
+    failingGrades: ["E", "F", "EIN", "ABS"],
+    zeroPointGrades: ["EIN", "ABS"],
     lms: {
       driver: "brightspace_d2l",
       origin: "https://uottawa.brightspace.com",
+      // Students get 403 on every classlist route, so the instructor lookup stays off.
+    },
+    sis: {
+      driver: "peoplesoft_cs",
+      origin: "https://www.uocampus.uottawa.ca",
+      componentBase: "/psc/csprpr9www/EMPLOYEE/SA/c/",
+      studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+      classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+      examSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_EXAM_L.GBL",
+      courseHistory: "SA_LEARNER_SERVICES.SSS_MY_CRSEHIST.GBL",
+    },
+    audit: {
+      driver: "peoplesoft_cs",
+      origin: "https://www.uocampus.uottawa.ca",
+      componentBase: "/psc/csprpr9www/EMPLOYEE/SA/c/",
+      academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
     },
   },
 });
@@ -359,6 +415,27 @@ function assertHttpsUrl(value: string, field: string): void {
   }
 }
 
+function assertComponentBase(value: string, field: string): void {
+  if (!/^\/[A-Za-z0-9_./-]*\/$/.test(value) || value.includes("..") || value.startsWith("//")) {
+    throw new Error(`${field} must be an absolute path ending in /`);
+  }
+}
+
+/** URLs are built as `${origin}${path}`, so the origin must be bare: no trailing slash or path. */
+function assertBareOrigin(value: string, field: string): void {
+  assertHttpsUrl(value, field);
+  if (new URL(value).origin !== value) {
+    throw new Error(`${field} must be a bare origin like https://sis.example.edu`);
+  }
+}
+
+/** PeopleSoft component names are appended to componentBase, so they must be a single plain segment. */
+function assertComponentName(value: unknown, field: string): void {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(value) || value.includes("..")) {
+    throw new Error(`${field} must be a PeopleSoft component name like MENU.COMPONENT.GBL`);
+  }
+}
+
 /** Register a custom or community-contributed university manifest at runtime. */
 export function registerUniversity(profile: UniversityProfile): void {
   if (!profile.id || RESERVED_PROTOTYPE_KEYS.has(profile.id) || !/^[a-z0-9-]+$/.test(profile.id)) {
@@ -369,14 +446,32 @@ export function registerUniversity(profile: UniversityProfile): void {
   if (profile.lms) assertHttpsUrl(profile.lms.origin, "lms.origin");
   if (profile.sis) {
     assertHttpsUrl(profile.sis.origin, "sis.origin");
-    assertHttpsUrl(profile.sis.ssoEntryUrl, "sis.ssoEntryUrl");
+    if (profile.sis.driver === "ellucian_banner_ssb") assertHttpsUrl(profile.sis.ssoEntryUrl, "sis.ssoEntryUrl");
+    else {
+      assertBareOrigin(profile.sis.origin, "sis.origin");
+      assertComponentBase(profile.sis.componentBase, "sis.componentBase");
+      assertComponentName(profile.sis.studentCenter, "sis.studentCenter");
+      assertComponentName(profile.sis.classSchedule, "sis.classSchedule");
+      if (profile.sis.examSchedule !== undefined) assertComponentName(profile.sis.examSchedule, "sis.examSchedule");
+      assertComponentName(profile.sis.courseHistory, "sis.courseHistory");
+    }
   }
   if (profile.audit) {
     assertHttpsUrl(profile.audit.origin, "audit.origin");
-    assertHttpsUrl(profile.audit.dashboardUrl, "audit.dashboardUrl");
+    if (profile.audit.driver === "uachieve_audit") assertHttpsUrl(profile.audit.dashboardUrl, "audit.dashboardUrl");
+    else {
+      assertBareOrigin(profile.audit.origin, "audit.origin");
+      assertComponentBase(profile.audit.componentBase, "audit.componentBase");
+      assertComponentName(profile.audit.academicRequirements, "audit.academicRequirements");
+    }
   }
   BUILTIN_UNIVERSITIES[profile.id] = profile;
 }
+
+export const deferralGuides: Readonly<Record<string,string>> = {
+  carleton: "https://carleton.ca/registrar/deferral/",
+  uottawa: "https://www.uottawa.ca/about-us/leadership-governance/policies-regulations/a-8-evaluation-student-learning",
+};
 
 export function getUniversity(id: UniversityId = "carleton"): UniversityProfile {
   return (Object.hasOwn(BUILTIN_UNIVERSITIES, id) ? BUILTIN_UNIVERSITIES[id] : undefined) ?? BUILTIN_UNIVERSITIES.carleton!;
@@ -405,7 +500,7 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
       capabilities: {
         lms: Boolean(u.lms),
         timetable: Boolean(u.sis),
-        exams: Boolean(u.sis?.examListProc),
+        exams: Boolean(u.sis && (u.sis.driver === "ellucian_banner_ssb" ? u.sis.examListProc : u.sis.examSchedule)),
         officialGrades: Boolean(u.sis),
         degreeAudit: Boolean(u.audit),
         singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis),
@@ -441,10 +536,48 @@ export function isBrightspaceHomeUrl(url: string, universityId: UniversityId): b
   }
 }
 
+/** Where the SIS sign-in starts: Banner's SSO hand-off URL, or the PeopleSoft Student Center. */
+export function sisEntryUrl(uni: UniversityProfile): string | null {
+  if (!uni.sis) return null;
+  return uni.sis.driver === "ellucian_banner_ssb"
+    ? uni.sis.ssoEntryUrl
+    : `${uni.sis.origin}${uni.sis.componentBase}${uni.sis.studentCenter}`;
+}
+
+/** Page that opens the student's degree audit (uAchieve audit list, or PeopleSoft My Academic Requirements). */
+export function auditEntryUrl(uni: UniversityProfile): string | null {
+  if (!uni.audit) return null;
+  return uni.audit.driver === "uachieve_audit"
+    ? `${uni.audit.origin}${uni.audit.listPath}`
+    : `${uni.audit.origin}${uni.audit.componentBase}${uni.audit.academicRequirements}`;
+}
+
+/** True when the SIS sign-in window has reached an authenticated page of this university's SIS. */
+export function isSisHomeUrl(url: string, universityId: UniversityId): boolean {
+  const uni = getUniversity(universityId);
+  if (uni.sis?.driver === "peoplesoft_cs") return isPeopleSoftHomeUrl(url, uni.sis.origin, uni.sis.componentBase);
+  return isBannerHomeUrl(url, universityId);
+}
+
+/** A PeopleSoft component page (not the sign-on or sign-out page, nor the SAML landing script). */
+export function isPeopleSoftHomeUrl(url: string, origin: string, componentBase: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.origin === new URL(origin).origin &&
+      parsed.pathname.startsWith(componentBase) &&
+      !/(?:^|[?&])cmd=(?:login|logout)\b/i.test(parsed.search)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isBannerHomeUrl(url: string, universityId: UniversityId): boolean {
   try {
     const uni = getUniversity(universityId);
-    if (!uni.sis) return false;
+    if (uni.sis?.driver !== "ellucian_banner_ssb") return false;
     const parsed = new URL(url);
     const base = uni.sis.basePath.replace(/\/+$/, "");
     const inBasePath = parsed.pathname === base || parsed.pathname.startsWith(`${base}/`);

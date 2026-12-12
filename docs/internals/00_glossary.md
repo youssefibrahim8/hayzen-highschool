@@ -5,7 +5,7 @@ Shared domain terms used consistently across `packages/contracts`, `packages/cor
 - **Semester (`SemesterView`)** — The single organized read model for the active database (`demo` or `real`), containing courses, assessments, class meetings, official exams, transcript history, holds, student profile, degree audit, tasks, Inbox changes, evidence sources, and platform connections.
 - **Origin (`demo` | `real`)** — Which isolated SQLite file is currently mounted (`demo.db` vs `hayzen.db`). Demo data never mixes with real student records.
 - **University Manifest (`UniversityProfile`)** — Declarative configuration for a university in `packages/core/src/universities.ts` naming its grading scale, GPA point map, shared SSO IdP host, and platform drivers (`lms`, `sis`, `audit`).
-- **Connector Driver** — Reusable integration for a shared higher-ed platform (`brightspace_d2l`, `ellucian_banner_ssb`, `uachieve_audit`, and future `canvas_lms` / `moodle_lms`). Multiple universities share the same driver.
+- **Connector Driver** — Reusable integration for a shared higher-ed platform (`brightspace_d2l`, `ellucian_banner_ssb`, `uachieve_audit`, `peoplesoft_cs`, and future `canvas_lms` / `moodle_lms`). Multiple universities share the same driver.
 - **Course** — An enrolled class for the active term, enriched across LMS (Brightspace org ID, live assessments) and SIS (CRN, section, instructor, weekly meetings).
 - **Assessment** — A graded or upcoming deliverable (assignment, quiz, lab, project, exam) with optional weight, score, `DueAt`, grading category, and linked `SourceId`s.
 - **DueAt** — Structured deadline object carrying an IANA timezone (`America/Toronto`), calendar `date`, optional exact `instant`, and `dateOnly` flag—never a bare ambiguous `Date`.

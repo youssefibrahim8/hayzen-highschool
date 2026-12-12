@@ -1,9 +1,10 @@
 {
   "name": "@hayzen/core",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0-alpha.5",
   "private": true,
   "type": "module",
   "exports": {
+    "./practice": "./src/practice.ts",
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
@@ -15,6 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@hayzen/contracts": "workspace:*"
+    "@hayzen/contracts": "workspace:*",
+    "@lezer/common": "^1.5.7",
+    "@lezer/python": "^1.1.22"
   }
 }

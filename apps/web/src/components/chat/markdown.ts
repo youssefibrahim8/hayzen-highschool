@@ -2,6 +2,7 @@
 // Kept dependency-free on purpose (no react-markdown) so the renderer bundle stays small.
 
 export type Inline =
+  | { readonly type: "math"; readonly text: string; readonly display: boolean }
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "code"; readonly text: string }
   | { readonly type: "strong" | "em" | "del"; readonly children: ReadonlyArray<Inline> }
@@ -225,6 +226,7 @@ export function parseBlocks(source: string): Block[] {
 const INLINE = new RegExp(
   [
     String.raw`(?<code>\x60[^\x60\n]+\x60)`,
+    String.raw`(?<math>\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|\$\$[\s\S]+?\$\$|(?<![\\$])\$(?![\s$])[^$\n]+?(?<!\s)\$(?![\d$]))`,
     String.raw`(?<cite>\[S:[A-Za-z0-9_.:-]+\])`,
     String.raw`(?<material>\[M:[A-Za-z0-9_.-]+:p\d+\])`,
     String.raw`(?<link>\[[^\]\n]+\]\(\s*https?:\/\/[^\s)]+\s*\))`,
@@ -246,6 +248,11 @@ export function parseInline(text: string): Inline[] {
     const g = m.groups ?? {};
     const tok = m[0];
     if (g.code) out.push({ type: "code", text: tok.slice(1, -1) });
+    else if (g.math) {
+      const display = tok.startsWith("$$") || tok.startsWith("\\[");
+      const width = !display && tok.startsWith("$") ? 1 : 2;
+      out.push({ type:"math", text:tok.slice(width,-width).trim(), display });
+    }
     else if (g.cite) out.push({ type: "cite", id: tok.slice(3, -1) });
     else if (g.material) {
       const mm = /^\[M:([A-Za-z0-9_.-]+):p(\d+)\]$/.exec(tok);

@@ -24,35 +24,45 @@ function assistantSearch(s: Record<string, unknown>): AssistantSearch {
 
 const rootRoute = createRootRoute({ component: AppShell });
 
-// The AI workspace is home.
-const assistantRoute = createRoute({
+// Plan is home: the day at a glance. Older builds kept chats at `/`, so `#/?thread=…` still opens Ask.
+const todayRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
+  validateSearch: assistantSearch,
+  beforeLoad: ({ search }) => {
+    if (search.thread || search.q) throw redirect({ to: "/ask", search });
+  },
+  component: lazyRouteComponent(() => import("./routes/today")),
+});
+
+const assistantRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ask",
   validateSearch: assistantSearch,
   component: lazyRouteComponent(() => import("./routes/assistant")),
 });
 
-// Old deep links (`#/ask?thread=…`) keep working.
-const askRedirectRoute = createRoute({
+// Study: the desk. Its library lives in the sidebar.
+const studyRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/ask",
-  validateSearch: assistantSearch,
-  beforeLoad: ({ search }) => {
-    throw redirect({ to: "/", search });
-  },
+  path: "/study",
+  component: lazyRouteComponent(() => import("./routes/study")),
 });
 
-const todayRoute = createRoute({
+// Notifications and old links name `/today`.
+const todayRedirectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/today",
-  component: lazyRouteComponent(() => import("./routes/today")),
+  beforeLoad: () => {
+    throw redirect({ to: "/", search: {} });
+  },
 });
 
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/calendar",
-  validateSearch: (s: Record<string, unknown>): { view?: "week" | "agenda" } =>
-    s.view === "week" || s.view === "agenda" ? { view: s.view } : {},
+  validateSearch: (s: Record<string, unknown>): { view?: "week" | "month" | "agenda" } =>
+    s.view === "week" || s.view === "month" || s.view === "agenda" ? { view: s.view } : {},
   component: lazyRouteComponent(() => import("./routes/calendar")),
 });
 
@@ -96,9 +106,10 @@ const welcomeRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  assistantRoute,
-  askRedirectRoute,
   todayRoute,
+  assistantRoute,
+  studyRoute,
+  todayRedirectRoute,
   calendarRoute,
   coursesRoute,
   courseDetailRoute,

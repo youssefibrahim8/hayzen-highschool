@@ -1,5 +1,6 @@
 import type {
   AiProviderId,
+  ReasoningEffort,
   Announcement,
   AnnotationColor,
   AnnotationId,
@@ -34,6 +35,7 @@ import type {
   ExamEvent,
   Flashcard,
   FlashcardId,
+  FolderId,
   FsrsRating,
   InkStroke,
   MaterialAnnotation,
@@ -41,8 +43,10 @@ import type {
   MaterialPage,
   MessageId,
   MaterialSearchHit,
+  NoteFolder,
   NormalizedRect,
   ProviderConfig,
+  RpcOutput,
   Receipt,
   SaveProviderInput,
   SemesterOrigin,
@@ -130,7 +134,7 @@ export interface BrightspaceBridge {
 
 export interface ProposeChangeInput {
   readonly courseId?: CourseId | undefined;
-  readonly entityType: "assessment" | "course" | "task";
+  readonly entityType: Change["entityType"];
   readonly entityId: string;
   readonly entityTitle: string;
   readonly field: ChangeField;
@@ -282,6 +286,7 @@ export interface SemesterStore {
   readonly renameThread: (threadId: ThreadId, title: string) => Promise<ChatThread>;
   readonly setThreadPinned: (threadId: ThreadId, pinned: boolean) => Promise<ChatThread>;
   readonly deleteThread: (threadId: ThreadId) => Promise<boolean>;
+  readonly recordStudy: (input: import("@hayzen/contracts").StudyRecord) => Promise<ChatMessage>;
   readonly appendMessage: (message: ChatMessage) => Promise<ChatMessage>;
   /** Removes `fromMessageId` and every later message in the thread; returns how many went. */
   readonly truncateThread: (threadId: ThreadId, fromMessageId: MessageId) => Promise<number>;
@@ -293,8 +298,14 @@ export interface SemesterStore {
   readonly upsertMaterial: (
     material: CourseMaterial,
     pages?: ReadonlyArray<{ pageNumber: number; heading?: string | undefined; textContent: string }>,
+    options?: { readonly notify?: boolean | undefined },
   ) => Promise<CourseMaterial>;
+  /** Emits a single semester revision event for any earlier silent `upsertMaterial(..., { notify: false })` writes. */
+  readonly flushNotifications?: () => void;
   readonly deleteMaterial: (id: MaterialId) => Promise<boolean>;
+  readonly listFolders: () => Promise<ReadonlyArray<NoteFolder>>;
+  readonly upsertFolder: (folder: NoteFolder) => Promise<NoteFolder>;
+  readonly deleteFolder: (id: FolderId) => Promise<boolean>;
   readonly readMaterialPages: (
     materialId: MaterialId,
     startPage?: number,
@@ -365,7 +376,7 @@ export interface AiService {
   readonly saveProvider: (input: SaveProviderInput) => Promise<ProviderConfig>;
   readonly testProvider: (
     id: AiProviderId,
-  ) => Promise<{ ok: boolean; message: string; models?: string[] }>;
+  ) => Promise<RpcOutput<"ai.provider.test">>;
   readonly removeProvider: (id: AiProviderId) => Promise<ProviderConfig>;
   readonly chatGptStatus: () => Promise<ChatGptAuthStatus>;
   readonly chatGptSignIn: () => Promise<ChatGptAuthStatus>;
@@ -376,6 +387,7 @@ export interface AiService {
       prompt: string;
       providerId?: AiProviderId | undefined;
       model?: string | undefined;
+      effort?: ReasoningEffort | undefined;
       contextItems?: ReadonlyArray<ChatContextItem> | undefined;
       /** Regenerate / edit: replace this user message and everything after it. */
       replaceFromMessageId?: MessageId | undefined;

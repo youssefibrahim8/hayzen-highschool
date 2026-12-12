@@ -156,7 +156,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     } finally {
       await store.close();
     }
-  });
+  }, 30_000);
 
   it("stops swallowing Brightspace errors while still recording truthful states for every platform", async () => {
     const dir = makeTempDir();
@@ -977,7 +977,7 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
         return ok([]);
       },
       fetchPortalPage: async (_uni, opts) => {
-        if (opts.expectedOrigin.includes("uachieve.com")) {
+        if (opts.expectedOrigin === "https://carleton.uachieve.com") {
           auditEntryUrls.push(opts.entryUrl);
           return {
             status: 200,
@@ -996,6 +996,222 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       expect(auditEntryUrls).toEqual(["https://carleton.uachieve.com/selfservice/audit/list.html"]);
       const auditConn = res.connections.find((c) => c.provider === "uachieve_audit");
       expect(auditConn?.state).toBe("needs_reauth");
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+});
+
+// ── uOttawa uoCampus (PeopleSoft Campus Solutions) ──────────────────────────────
+// Synthetic pages shaped like the real uoCampus HTML; no real student data.
+
+const PS_ORIGIN = "https://www.uocampus.uottawa.ca";
+const PS_BASE = "/psc/csprpr9www/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.";
+const psSpan = (id: string, text: string) => `<DIV id='win0div${id}'><span class='PSEDITBOX_DISPONLY' id='${id}' >${text}</span></DIV>`;
+const psForm = (component: string, inner: string) => `<html><body>
+<form id='${component}' name='win0' method='post' action="${PS_ORIGIN}${PS_BASE}${component}.GBL" class='PSForm'>
+<input type='hidden' name='ICStateNum' id='ICStateNum' value='2' />
+<input type='hidden' name='ICAction' id='ICAction' value='None' />
+<input type='hidden' name='ICSID' id='ICSID' value='sid' />
+${inner}</form></body></html>`;
+
+function currentPsTermLabel(now = new Date()): string {
+  const m = now.getMonth();
+  return `${now.getFullYear()} ${m <= 3 ? "Winter" : m <= 7 ? "Spring/Summer" : "Fall"} Term`;
+}
+
+function psTermGrid(component: string, labelField: string, labels: string[]): string {
+  return psForm(
+    component,
+    labels
+      .map((l, i) => `<input class='PSRADIOBUTTON' type='radio' name='SSR_DUMMY_RECV1$sels$0' id='SSR_DUMMY_RECV1$sels$${i}$$0' value='${i}' />${psSpan(`${labelField}$${i}`, l)}`)
+      .join("\n") +
+      `<input type='button' name='DERIVED_SSS_SCT_SSR_PB_GO' id='DERIVED_SSS_SCT_SSR_PB_GO' value='Continue' class='PSPUSHBUTTON' />`,
+  );
+}
+
+function makeUoCampusPortal(opts: { readonly lose?: "schedule"; readonly fail?: "history" | "expand" }) {
+  const calls: Array<{ method: string; path: string; entryUrl: string; body?: string | undefined }> = [];
+  const term = currentPsTermLabel();
+  const pages = {
+    scheduleGrid: psTermGrid("SSR_SSENRL_LIST", "TERM_CAR", ["2019 Fall Term", term]),
+    schedule: psForm(
+      "SSR_SSENRL_LIST",
+      `${psSpan("DERIVED_REGFRM1_SSR_STDNTKEY_DESCR$11$", `${term} | Undergraduate | University of Ottawa`)}
+<table><tr><td class='PAGROUPDIVIDER' align='left'>SYNTH 1001 - A SYNTHETIC COURSE</td></tr></table>
+${psSpan("STATUS$0", "Enrolled")}
+${psSpan("DERIVED_CLS_DTL_CLASS_NBR$0", "4242")}${psSpan("MTG_SECTION$0", "A00")}${psSpan("MTG_COMP$0", "Lecture")}
+${psSpan("MTG_SCHED$0", "MoWe 10:00AM - 11:20AM")}${psSpan("MTG_LOC$0", "1 Example St (EXM) 101")}
+${psSpan("DERIVED_CLS_DTL_SSR_INSTR_LONG$0", "Pat Example")}${psSpan("MTG_DATES$0", "09/09/2026 - 12/09/2026")}`,
+    ),
+    examGrid: psTermGrid("SSR_SSENRL_EXAM_L", "TERM_VAL", [term]),
+    exams: psForm(
+      "SSR_SSENRL_EXAM_L",
+      `${psSpan("CLASS_NAME$0", "SYNTH 1001-A00<br />\r (4242)")}${psSpan("DERIVED_REGFRM1_DESCR45$0", "A SYNTHETIC COURSE (Lecture)")}
+${psSpan("EXAM_TYPE1$0", "Final")}${psSpan("UO_SSEXMSCH1_VW_EXAM_DT$0", "12/14/2026")}
+${psSpan("DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$0", "9:00AM - 12:00PM")}${psSpan("DERIVED_REGFRM1_SSR_MTG_LOC_LONG$0", "1 Example St (GYM) A")}`,
+    ),
+    history: psForm(
+      "SSS_MY_CRSEHIST",
+      `${psSpan("CRSE_NAME$0", "SYNTH 1000")}${psSpan("CRSE_LINK$0", "EARLIER COURSE")}${psSpan("CRSE_TERM$0", "2025 Fall Term")}
+<DIV id='win0divDERIVED_SSS_HST_SSR_GRADE_LONG$0'><span class="ps-label">A</span></DIV>${psSpan("CRSE_UNITS$0", "3.00")}
+<DIV id='win0divCRSE_STATUS$0'><img src="/x.gif" alt="Taken"></DIV>`,
+    ),
+    center: psForm(
+      "SSS_STUDENT_CENTER",
+      `<a id='DERIVED_SSS_SCL_LS_PORT_HOLDS_LINK'>Holds</a>${psSpan("DERIVED_SSS_SCL_DESCR1$94$", "No Holds.")}<a id='DERIVED_SSS_SCL_LS_PORT_TODO_LINK'>To Do List</a>`,
+    ),
+    requirements: psForm(
+      "SAA_SS_DPR_ADB",
+      `<input type='button' name='DERIVED_SAA_DPR_SSS_EXPAND_ALL' id='DERIVED_SAA_DPR_SSS_EXPAND_ALL' value='Expand All' class='PSPUSHBUTTON' />`,
+    ),
+    requirementsExpanded: psForm(
+      "SAA_SS_DPR_ADB",
+      `<a class='PSHYPERLINK PTCOLLAPSE_ARROW' title='Collapse section Total Units Summary - 120 units' name='DERIVED_SAA_DPR_GROUPBOX1$0' id='DERIVED_SAA_DPR_GROUPBOX1$0'>x</a>
+<p><span class=PSLONGEDITBOX><strong>Not Satisfied: &nbsp;</strong>Complete the required units.</span></p>
+<span class=PSLONGEDITBOX><ul><LI>Units:  120.00 required, 3.00 taken, 117.00 needed</ul></span>`,
+    ),
+  };
+  const fetchPortalPage = async (_uni: string, o: PortalFetchOptions): Promise<PortalFetchResult> => {
+    calls.push({ method: o.method ?? "GET", path: o.path, entryUrl: o.entryUrl, body: o.body });
+    const ok = (html: string): PortalFetchResult => ({ status: 200, html, finalUrl: `${PS_ORIGIN}${o.path}`, redirectedToSso: false });
+    if (o.expectedOrigin !== PS_ORIGIN) return { status: 404, html: "", finalUrl: "", redirectedToSso: false };
+    const component = o.path.slice(o.path.lastIndexOf(".", o.path.length - 5) + 1).replace(/\.GBL.*$/, "");
+    const post = o.method === "POST";
+    switch (component) {
+      case "SSR_SSENRL_LIST":
+        if (opts.lose === "schedule") return { status: 401, html: "", finalUrl: "https://login.microsoftonline.com/x/saml2", redirectedToSso: true };
+        return ok(post ? pages.schedule : pages.scheduleGrid);
+      case "SSR_SSENRL_EXAM_L":
+        return ok(post ? pages.exams : pages.examGrid);
+      case "SSS_MY_CRSEHIST":
+        if (opts.fail === "history") return { status: 500, html: "", finalUrl: `${PS_ORIGIN}${o.path}`, redirectedToSso: false };
+        return ok(pages.history);
+      case "SSS_STUDENT_CENTER":
+        return ok(pages.center);
+      case "SAA_SS_DPR_ADB":
+        if (post && opts.fail === "expand") return { status: 500, html: "", finalUrl: `${PS_ORIGIN}${o.path}`, redirectedToSso: false };
+        return ok(post ? pages.requirementsExpanded : pages.requirements);
+      default:
+        return { status: 404, html: "", finalUrl: "", redirectedToSso: false };
+    }
+  };
+  return { calls, fetchPortalPage };
+}
+
+describe("uOttawa uoCampus (PeopleSoft) sync", () => {
+  it("syncs timetable, exams, transcript, holds and academic requirements with sequential postbacks", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const portal = makeUoCampusPortal({});
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: makeWorkingBrightspaceJsonHandler(),
+      fetchPortalPage: portal.fetchPortalPage,
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "uottawa" });
+      const byProvider = new Map(res.connections.map((c) => [c.provider, c]));
+      expect(byProvider.get("banner_sis")?.state).toBe("connected");
+      expect(byProvider.get("uachieve_audit")?.state).toBe("connected");
+
+      const sem = await store.getSemester();
+      expect(sem.meetings.map((m) => `${m.courseCode} ${m.day} ${m.startTime} ${m.crn}`)).toEqual([
+        "SYNTH 1001 Mon 10:00 4242",
+        "SYNTH 1001 Wed 10:00 4242",
+      ]);
+      // The schedule course is the Brightspace course, linked by code.
+      expect(sem.meetings[0]!.courseId).toBe(sem.courses.find((c) => c.code === "SYNTH 1001")?.id);
+      expect(sem.exams.map((e) => `${e.courseCode} ${e.examType} ${e.date} ${e.location}`)).toEqual([
+        "SYNTH 1001 Final 2026-12-14 1 Example St (GYM) A",
+      ]);
+      expect(sem.transcript.map((t) => `${t.courseCode} ${t.finalGrade} ${t.gpaHours}`)).toEqual(["SYNTH 1000 A 3"]);
+      expect(sem.profile).toMatchObject({ cumulativeGpa: 9, gpaScale: 10, totalEarnedCredits: 3 });
+      expect(sem.holds).toEqual([]);
+      expect(sem.degreeAudit?.requirements.map((r) => `${r.title} ${r.status}`)).toEqual([
+        "Total Units Summary - 120 units incomplete",
+      ]);
+      expect(sem.sources.some((s) => s.kind === "banner_schedule" && s.url?.startsWith(PS_ORIGIN))).toBe(true);
+
+      // Every request stays on uoCampus, enters through the Student Center or the audit page, and the
+      // term postback carries the page's own state plus the chosen (current) term row.
+      expect(portal.calls.map((c) => `${c.method} ${c.path.replace(PS_BASE, "")}`)).toEqual([
+        "GET SSR_SSENRL_LIST.GBL",
+        "POST SSR_SSENRL_LIST.GBL",
+        "GET SSR_SSENRL_EXAM_L.GBL",
+        "POST SSR_SSENRL_EXAM_L.GBL",
+        "GET SSS_MY_CRSEHIST.GBL",
+        "GET SSS_STUDENT_CENTER.GBL",
+        "GET SAA_SS_DPR_ADB.GBL",
+        "POST SAA_SS_DPR_ADB.GBL",
+      ]);
+      expect(portal.calls[0]!.entryUrl).toBe(`${PS_ORIGIN}${PS_BASE}SSS_STUDENT_CENTER.GBL`);
+      const schedulePost = new URLSearchParams(portal.calls[1]!.body);
+      expect(schedulePost.get("ICAction")).toBe("DERIVED_SSS_SCT_SSR_PB_GO");
+      expect(schedulePost.get("ICSID")).toBe("sid");
+      expect(schedulePost.get("SSR_DUMMY_RECV1$sels$0")).toBe("1");
+      expect(new URLSearchParams(portal.calls[7]!.body).get("ICAction")).toBe("DERIVED_SAA_DPR_SSS_EXPAND_ALL");
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+
+  it("reports a uoCampus page failure as an error instead of a partial sync", async () => {
+    for (const fail of ["history", "expand"] as const) {
+      const dir = makeTempDir();
+      const store = createSqliteSemesterStore({ dataDir: dir });
+      const portal = makeUoCampusPortal({ fail });
+      const bridge: BrightspaceBridge = {
+        openSignInWindow: async () => undefined,
+        checkSession: async () => true,
+        clearSession: async () => undefined,
+        fetchJson: makeWorkingBrightspaceJsonHandler(),
+        fetchPortalPage: portal.fetchPortalPage,
+      };
+      try {
+        const brightspace = createBrightspaceService({ store, bridge });
+        const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "uottawa" });
+        const byProvider = new Map(res.connections.map((c) => [c.provider, c]));
+        const sem = await store.getSemester();
+        if (fail === "history") {
+          expect(byProvider.get("banner_sis")?.state).toBe("error");
+          expect(byProvider.get("banner_sis")?.error).toMatch(/Course History.*500/);
+          expect(byProvider.get("uachieve_audit")?.state).toBe("connected");
+        } else {
+          // A collapsed report hides satisfied groups, so it is never saved as the audit.
+          expect(byProvider.get("uachieve_audit")?.state).toBe("error");
+          expect(sem.degreeAudit).toBeUndefined();
+          expect(byProvider.get("banner_sis")?.state).toBe("connected");
+        }
+      } finally {
+        await store.close();
+      }
+    }
+  }, 30_000);
+
+  it("marks uoCampus as needing sign-in when SSO bounces, without touching other rows' truth", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const portal = makeUoCampusPortal({ lose: "schedule" });
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      clearSession: async () => undefined,
+      fetchJson: makeWorkingBrightspaceJsonHandler(),
+      fetchPortalPage: portal.fetchPortalPage,
+    };
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "uottawa" });
+      const byProvider = new Map(res.connections.map((c) => [c.provider, c]));
+      expect(byProvider.get("brightspace")?.state).toBe("connected");
+      expect(byProvider.get("banner_sis")?.state).toBe("needs_reauth");
+      expect(byProvider.get("banner_sis")?.error).toMatch(/uoCampus/);
+      expect(byProvider.get("uachieve_audit")?.state).toBe("connected");
+      expect(res.connections.every((c) => c.state !== "syncing")).toBe(true);
     } finally {
       await store.close();
     }

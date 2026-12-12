@@ -1,141 +1,31 @@
-import type { Assessment, Course, IsoDate, Task } from "@hayzen/contracts";
+import type { Assessment, Course, IsoDate } from "@hayzen/contracts";
 import {
+  addCalendarDays,
+  buildDayTimeline,
   checkExamConflicts,
   dueCalendarDate,
   dueSortKeyMs,
   getLocalParts,
   rankStudyRoi,
-  selectRecentAnnouncements,
   selectToday,
-  type AssessmentUrgencyStatus,
+  type DayEntry,
   type ExamConflictFinding,
   type RankedAssessment,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, CalendarClock, ChevronRight, CircleCheck, Clock, ExternalLink, Inbox, Layers, ListChecks, MapPin, Megaphone, MessageSquareText, Plus, Sparkles, Target, Timer, Trash2, User } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { CourseTag, EmptyNote, InlineError, PageHeader, Section, SourceChip, UrgencyTag } from "~/components/bits";
-import { Button, buttonVariants } from "~/components/ui/button";
-import { DiffBlock } from "~/components/ChangeCard";
-import { availabilityLabel, countdownLabel, cx, durationLabel, formatDay, MEETING_KIND_SHORT, pct, relativeTime, clockLabel, dueLabel } from "~/lib/format";
-import { findNextClass, minutesLabel, upcomingExams, type UpcomingExam } from "~/lib/schedule";
+import { AlertTriangle, CircleCheck, ExternalLink, Inbox, Sparkles } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { CourseTag, EmptyNote, MOD_KEY, PageHeader, Section, SourceChip, UrgencyTag } from "~/components/bits";
+import { Button } from "~/components/ui/button";
+import { CompactChange } from "~/components/ChangeCard";
+import { Kbd, KbdGroup } from "~/components/ui/kbd";
+import { availabilityLabel, COURSE_COLOR, cx, durationLabel, formatDay, pct, clockLabel, dueLabel } from "~/lib/format";
+import { findNextClass, minutesLabel, upcomingExams } from "~/lib/schedule";
+import { todayLead, type TodayLead } from "~/lib/todayLead";
 import { openExternal } from "~/lib/external";
 import { toast } from "~/lib/toast";
 import { errorMessage } from "~/rpc/client";
-import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
-
-function NextClassCard() {
-  const semester = useSemester();
-  const now = useNow();
-  const { settings } = useHayzen();
-  const tz = settings?.timezone ?? "America/Toronto";
-  const today = useMemo(() => selectToday(semester, now, tz), [semester, now, tz]);
-  const next = useMemo(() => findNextClass(semester, now, tz), [semester, now, tz]);
-
-  if (semester.meetings.length === 0) {
-    return <EmptyNote>Your class schedule appears here once your SIS timetable or Brightspace sync adds meetings.</EmptyNote>;
-  }
-
-  let eyebrow = "No more classes today";
-  let when = "";
-  if (next?.status === "in_progress") {
-    eyebrow = "In class now";
-    when = `until ${clockLabel(next.meeting.endTime)}`;
-  } else if (next?.status === "upcoming") {
-    eyebrow = "Next class";
-    when = minutesLabel(next.minutesUntil ?? 0);
-  } else if (next) {
-    eyebrow = "Next class";
-    when = formatDay(next.date, { weekday: "long" });
-  }
-
-  return (
-    <div className="card overflow-hidden">
-      <div className="px-4 pb-3.5 pt-3.5">
-        <div className="flex items-center gap-2">
-          <span className={cx("eyebrow", next?.status === "in_progress" && "!text-brand-ink")}>{eyebrow}</span>
-          {when && <span className={cx("chip ml-auto", next?.status === "in_progress" ? "bg-brand-soft text-brand-ink" : "bg-surface-2 text-fg-muted")}>{when}</span>}
-        </div>
-        {next ? (
-          <div className="mt-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <CourseTag course={next.course} code={next.meeting.courseCode} />
-              <span className="chip bg-surface-2 font-mono text-fg-muted">{MEETING_KIND_SHORT[next.meeting.kind]}</span>
-              {next.meeting.section && <span className="text-[0.7rem] text-fg-subtle">Sec {next.meeting.section}</span>}
-            </div>
-            <p className="mt-1.5 text-[0.95rem] font-semibold leading-snug">{next.course?.name ?? "Class"}</p>
-            <div className="nums mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.75rem] text-fg-muted">
-              <span className="inline-flex items-center gap-1">
-                <Clock size={12} /> {clockLabel(next.meeting.startTime)} – {clockLabel(next.meeting.endTime)}
-              </span>
-              {next.meeting.location && (
-                <span className="inline-flex items-center gap-1 font-medium text-fg">
-                  <MapPin size={12} /> {next.meeting.location}
-                </span>
-              )}
-              {next.meeting.instructor && (
-                <span className="inline-flex items-center gap-1">
-                  <User size={12} /> {next.meeting.instructor}
-                </span>
-              )}
-            </div>
-          </div>
-        ) : (
-          <p className="mt-2 text-[0.8125rem] text-fg-muted">Nothing scheduled in the next week.</p>
-        )}
-      </div>
-      {today.todayMeetings.length > 0 && (
-        <ul className="divided border-t border-line">
-          {today.todayMeetings.map(({ meeting, course, status }) => (
-            <li key={meeting.id} className={cx("flex items-center gap-2.5 px-4 py-1.5 text-[0.75rem]", status === "done" && "opacity-45")}>
-              <span className={cx("size-1.5 flex-none rounded-full", status === "in_progress" ? "bg-brand" : status === "done" ? "bg-fg-subtle" : "border border-fg-subtle")} />
-              <span className="nums w-[3.9rem] flex-none text-fg-muted">{clockLabel(meeting.startTime)}</span>
-              <CourseTag course={course} code={meeting.courseCode} />
-              <span className="font-mono text-[0.65rem] text-fg-subtle">{MEETING_KIND_SHORT[meeting.kind]}</span>
-              <span className="ml-auto truncate text-fg-subtle">{meeting.location}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-export function ExamCard({ item, className }: { readonly item: UpcomingExam; readonly className?: string }) {
-  const { exam, days, course } = item;
-  const soon = days <= 7;
-  return (
-    <div className={cx("card flex flex-col gap-2 px-3.5 py-3", className)}>
-      <div className="flex items-center gap-1.5">
-        <CourseTag course={course} code={exam.courseCode} />
-        <span className="text-[0.68rem] text-fg-subtle">{exam.examType}</span>
-        <span className={cx("chip ml-auto", soon ? "bg-warn-soft text-warn" : "bg-surface-2 text-fg-muted")}>{countdownLabel(days)}</span>
-      </div>
-      <div>
-        <p className="nums text-[0.8125rem] font-semibold">
-          {formatDay(exam.date, { weekday: "short", month: "short", day: "numeric" })} · {clockLabel(exam.startTime)}
-        </p>
-        <p className="nums text-[0.7rem] text-fg-subtle">
-          until {clockLabel(exam.endTime)}
-          {durationLabel(exam.durationMinutes) ? ` · ${durationLabel(exam.durationMinutes)}` : ""}
-        </p>
-      </div>
-      <div className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-line pt-2 text-[0.72rem]">
-        {exam.delivery === "online" ? (
-          <span className="chip bg-info-soft text-info">Online</span>
-        ) : exam.delivery === "tba" ? (
-          <span className="chip bg-surface-2 text-fg-muted">Location TBA</span>
-        ) : (
-          <span className="inline-flex min-w-0 items-center gap-1 font-medium">
-            <MapPin size={12} className="flex-none text-fg-subtle" />
-            <span className="truncate">{exam.location ?? "Room TBA"}</span>
-          </span>
-        )}
-        {exam.rows && <span className="nums text-fg-muted">Rows {exam.rows}</span>}
-      </div>
-    </div>
-  );
-}
+import { useHayzen, useNow, useSemester, useUi } from "~/state/store";
 
 // ── Exam conflicts (shared with the Calendar crunch strip) ──────────────────
 export interface ExamConflictView {
@@ -200,7 +90,7 @@ export function useUpcomingExamConflicts(): ReadonlyArray<ExamConflictView> {
         date,
         courseCodes: sorted.map((e) => e.courseCode),
         label: CONFLICT_LABEL.same_day,
-        detail: `${formatDay(date, { weekday: "short", month: "short", day: "numeric" })}: ${sorted.map((e) => `${e.courseCode} ${clockLabel(e.startTime)}`).join(", ")}.`,
+        detail: `${formatDay(date, { weekday: "short", month: "short", day: "numeric" })}: ${sorted.map((e) => `${e.courseCode} ${e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}`).join(", ")}.`,
       });
     }
     return views.sort((a, b) => a.date.localeCompare(b.date) || (a.severity === b.severity ? 0 : a.severity === "high" ? -1 : 1));
@@ -246,114 +136,6 @@ function ExamConflictAlert() {
 
 // ── Study focus: grade leverage + due flashcards ─────────────────────────────
 /** Due FSRS cards, or null when the deck can't be reached (older server, reconnecting). */
-function useDueFlashcardCount(): number | null {
-  const { transport, status, mode, semester } = useHayzen();
-  const [due, setDue] = useState<number | null>(null);
-  const connected = mode === "offline" || status.kind === "open";
-  const revision = semester?.revision;
-  useEffect(() => {
-    if (!connected) return;
-    let alive = true;
-    const load = () =>
-      transport.call("flashcards.list", { dueOnly: true }).then(
-        (cards) => alive && setDue(cards.length),
-        () => alive && setDue(null),
-      );
-    void load();
-    // Reviews happen in the Side View; recount when the student comes back to the window.
-    const onFocus = () => void load();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      alive = false;
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [transport, connected, revision]);
-  return connected ? due : null;
-}
-
-function StudyFocus() {
-  const semester = useSemester();
-  const now = useNow();
-  const { settings } = useHayzen();
-  const { openFlashcardsTab } = useStudy();
-  const tz = settings?.timezone ?? "America/Toronto";
-  const top = useMemo(() => rankStudyRoi(semester, now, tz).slice(0, 3), [semester, now, tz]);
-  const due = useDueFlashcardCount();
-  const courses = useMemo(() => new Map<string, Course>(semester.courses.map((c) => [c.id, c])), [semester.courses]);
-
-  if (top.length === 0 && !due) return null;
-  return (
-    <Section title="Study focus" icon={<Target size={13} />} aside={top.length > 0 ? <span>ranked by grade leverage</span> : undefined}>
-      <div className="card divided overflow-hidden">
-        {due !== null && due > 0 && (
-          <div className="flex items-center gap-3 px-3.5 py-2">
-            <span className="grid size-7 flex-none place-items-center rounded-md bg-brand-soft text-brand-ink">
-              <Layers size={14} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[0.8125rem] font-medium">
-                <span className="nums">{due}</span> flashcard{due === 1 ? "" : "s"} due
-              </p>
-              <p className="text-[0.7rem] text-fg-subtle">Spaced repetition · a few minutes keeps them from piling up</p>
-            </div>
-            <Button size="xs" onClick={() => openFlashcardsTab()}>
-              Review now
-            </Button>
-          </div>
-        )}
-        {top.map((item, i) => (
-          <Link
-            key={item.assessmentId}
-            to="/courses/$courseId"
-            params={{ courseId: item.courseId }}
-            className="group flex items-center gap-3 px-3.5 py-2 transition-colors hover:bg-hover"
-          >
-            <span className="nums w-7 flex-none text-center font-mono text-[0.72rem] font-semibold text-fg-subtle">{i + 1}</span>
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <CourseTag course={courses.get(item.courseId)} code={item.courseCode} className="flex-none" />
-                <span className="truncate text-[0.8125rem] font-medium group-hover:text-brand-ink">{item.title}</span>
-              </div>
-              <p className="nums mt-0.5 truncate text-[0.7rem] text-fg-subtle">{item.rationale}</p>
-            </div>
-            <span className="hidden flex-none sm:inline-flex">
-              <UrgencyTag urgency={item.urgency as AssessmentUrgencyStatus} daysUntil={item.daysUntil} />
-            </span>
-            <ChevronRight size={14} className="flex-none text-fg-subtle opacity-0 transition-opacity group-hover:opacity-100" />
-          </Link>
-        ))}
-      </div>
-    </Section>
-  );
-}
-
-function ExamStrip() {
-  const semester = useSemester();
-  const now = useNow();
-  const { settings } = useHayzen();
-  const today = getLocalParts(now, settings?.timezone ?? "America/Toronto").date;
-  const exams = useMemo(() => upcomingExams(semester, today), [semester, today]);
-  if (exams.length === 0) return null;
-  return (
-    <Section
-      title="Upcoming exams"
-      icon={<Timer size={13} />}
-      aside={
-        <Link to="/calendar" className="font-medium text-brand-ink hover:underline">
-          Exam schedule
-        </Link>
-      }
-    >
-      <ExamConflictAlert />
-      <div className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1">
-        {exams.slice(0, 6).map((e) => (
-          <ExamCard key={e.exam.id} item={e} className="w-[15.5rem] flex-none snap-start" />
-        ))}
-      </div>
-    </Section>
-  );
-}
-
 /**
  * Brightspace reports whether tracked work was handed in, so those rows get a shortcut to the submit
  * page instead of a checkbox. Everything else keeps the one-click "I handed this in" with Undo.
@@ -491,370 +273,417 @@ export function CoursePills({
 }
 
 /** Toggle row living inside a `divided` list card. */
-function GroupToggle({ open, onToggle, label, count }: { readonly open: boolean; readonly onToggle: () => void; readonly label: string; readonly count: number }) {
+const MARGIN_LABEL = "mb-2 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-fg-subtle";
+
+/** Changes Hayzen found that wait for the student's answer. The rest live in the Inbox. */
+function NeedsYourOk() {
+  const semester = useSemester();
+  const pending = semester.changes.filter((c) => c.status === "pending");
+  if (pending.length === 0) return null;
   return (
-    <li>
+    <section className="mb-7">
+      <h2 className={MARGIN_LABEL}>Needs your OK</h2>
+      <div className="divide-y divide-line">
+        {pending.slice(0, 2).map((c) => (
+          <CompactChange key={c.id} change={c} />
+        ))}
+      </div>
+      {pending.length > 2 && (
+        <Link to="/inbox" search={{}} className="mt-2 inline-block text-[0.75rem] font-medium text-brand-ink hover:underline">
+          {pending.length - 2} more in Inbox
+        </Link>
+      )}
+    </section>
+  );
+}
+
+interface AheadItem {
+  readonly key: string;
+  readonly date: string;
+  readonly course: Course | undefined;
+  readonly code: string | undefined;
+  readonly title: string;
+  readonly detail: string;
+  readonly courseId: string | undefined;
+}
+
+/** Exams and deadlines after tomorrow, soonest first: the semester's next landmarks. */
+function ComingUpMargin({ after }: { readonly after: string }) {
+  const semester = useSemester();
+  const now = useNow();
+  const { settings } = useHayzen();
+  const tz = settings?.timezone ?? "America/Toronto";
+  const today = getLocalParts(now, tz).date;
+  const items = useMemo(() => {
+    const out: AheadItem[] = [];
+    for (const { exam, course } of upcomingExams(semester, today)) {
+      if (exam.date <= after) continue;
+      out.push({
+        key: exam.id,
+        date: exam.date,
+        course,
+        code: exam.courseCode,
+        title: exam.examType,
+        detail: [exam.deferral?.status === "submitted" ? "Tentative" : "", exam.deferral?.timeTba ? "Time TBA" : clockLabel(exam.startTime), exam.location].filter(Boolean).join(" · "),
+        courseId: course?.id,
+      });
+    }
+    const snap = selectToday(semester, now, tz);
+    for (const a of [...snap.urgentAssessments, ...snap.upcomingAssessments]) {
+      if (!a.assessment.due) continue;
+      const date = dueCalendarDate(a.assessment.due);
+      if (date <= after) continue;
+      out.push({
+        key: a.assessment.id,
+        date,
+        course: a.course,
+        code: undefined,
+        title: a.assessment.title,
+        detail: [a.assessment.due.dateOnly ? null : dueLabel(a.assessment.due, now, a.assessment.due.tz).split(" · ").pop(), a.assessment.weight !== null ? pct(a.assessment.weight) : null]
+          .filter(Boolean)
+          .join(" · "),
+        courseId: a.assessment.courseId,
+      });
+    }
+    return out.sort((x, y) => x.date.localeCompare(y.date)).slice(0, 6);
+  }, [semester, now, tz, today, after]);
+  if (items.length === 0) return null;
+  return (
+    <section className="mb-7">
+      <h2 className={cx(MARGIN_LABEL, "flex items-center")}>
+        Coming up
+        <Link to="/calendar" search={{ view: "month" }} className="ml-auto text-[0.6875rem] font-medium normal-case tracking-normal text-brand-ink hover:underline">
+          Calendar
+        </Link>
+      </h2>
+      <ExamConflictAlert />
+      <ul className="space-y-2.5">
+        {items.map((it) => (
+          <li key={it.key} className="flex items-start gap-3">
+            <span className="nums w-12 flex-none pt-px text-[0.75rem] text-fg-muted">{formatDay(it.date, { month: "short", day: "numeric" })}</span>
+            <div className="min-w-0 text-[0.8125rem]">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <CourseTag course={it.course} code={it.code} className="flex-none" />
+                {it.courseId ? (
+                  <Link to="/courses/$courseId" params={{ courseId: it.courseId }} className="truncate font-medium hover:text-brand-ink">
+                    {it.title}
+                  </Link>
+                ) : (
+                  <span className="truncate font-medium">{it.title}</span>
+                )}
+              </div>
+              {it.detail && <p className="nums mt-0.5 truncate text-[0.75rem] text-fg-muted">{it.detail}</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The student's own to-dos, one line each. Adding goes through the global Add menu. */
+function YourTasks() {
+  const semester = useSemester();
+  const { mutate } = useHayzen();
+  const now = useNow();
+  const open = semester.tasks
+    .filter((t) => !t.done)
+    .sort((a, b) => (a.due ? dueSortKeyMs(a.due) : Infinity) - (b.due ? dueSortKeyMs(b.due) : Infinity) || Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  if (open.length === 0) return null;
+  return (
+    <section className="mb-7">
+      <h2 className={MARGIN_LABEL}>Your tasks</h2>
+      <ul className="space-y-1">
+        {open.slice(0, 6).map((t) => (
+          <li key={t.id} className="flex items-start gap-2 py-0.5 text-[0.8125rem]">
+            <input
+              type="checkbox"
+              aria-label={`Mark “${t.title}” done`}
+              className="mt-[3px] flex-none"
+              onChange={() =>
+                void mutate("task.toggle", { id: t.id, done: true }).catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }))
+              }
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{t.title}</span>
+              {t.due && <span className="nums text-[0.75rem] text-fg-muted">{dueLabel(t.due, now, t.due.tz)}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {open.length > 6 && <p className="mt-1 text-[0.75rem] text-fg-subtle">and {open.length - 6} more</p>}
+    </section>
+  );
+}
+
+type PlanView = "timeline" | "week" | "month";
+
+/** Today is the timeline; Week and Month open the calendar on that view. */
+function ViewSwitch() {
+  const views: ReadonlyArray<{ readonly id: PlanView; readonly label: string }> = [
+    { id: "timeline", label: "Timeline" },
+    { id: "week", label: "Week" },
+    { id: "month", label: "Month" },
+  ];
+  return (
+    <div role="group" aria-label="View" className="flex flex-none items-center rounded-lg border border-line p-0.5 text-[0.75rem] font-medium">
+      {views.map((v) =>
+        v.id === "timeline" ? (
+          <span key={v.id} aria-current="page" className="rounded-md bg-surface-3 px-2.5 py-1 text-fg">
+            {v.label}
+          </span>
+        ) : (
+          <Link key={v.id} to="/calendar" search={{ view: v.id }} className="rounded-md px-2.5 py-1 text-fg-muted hover:text-fg">
+            {v.label}
+          </Link>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** Search and ask from the bottom of the page: opens the palette, where Enter asks Hayzen. */
+function AskLine() {
+  const { setPaletteOpen } = useUi();
+  return (
+    <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t from-bg via-bg to-transparent px-1 pb-4 pt-6">
       <button
         type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex w-full cursor-pointer items-center gap-1.5 bg-surface-2/60 px-3.5 py-1.5 text-left text-[0.72rem] font-medium text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+        onClick={() => setPaletteOpen(true)}
+        className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-[0.875rem] text-fg-subtle shadow-xs/5 transition-colors hover:border-line-strong hover:text-fg-muted"
       >
-        <ChevronRight size={12} className={cx("flex-none transition-transform", open && "rotate-90")} />
-        {label}
-        <span className="nums text-fg-subtle">({count})</span>
+        <Sparkles size={15} className="flex-none text-fg-muted" />
+        <span className="flex-1">Ask or search anything about your semester</span>
+        <KbdGroup>
+          <Kbd>{MOD_KEY}</Kbd>
+          <Kbd>K</Kbd>
+        </KbdGroup>
       </button>
+    </div>
+  );
+}
+
+/** "10:05 AM" from minutes of the local day. */
+function clockOf(minutes: number): string {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return clockLabel(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+}
+
+function Lead({ lead, date }: { readonly lead: TodayLead; readonly date: string }) {
+  return (
+    <header className="mb-7">
+      <p className="nums text-[0.8125rem] text-fg-muted">{date}</p>
+      <h1 className="mt-1 max-w-[34ch] text-[1.75rem] font-semibold leading-[1.15] tracking-[-0.02em] text-balance folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.1rem] folder:leading-[1.1]">
+        {lead.headline}
+        {lead.place && <span className="text-fg-muted"> in {lead.place}</span>}.
+      </h1>
+      <div className="mt-2 flex flex-wrap items-start gap-x-6 gap-y-3">
+        {lead.follow && <p className="min-w-0 max-w-[62ch] flex-1 text-[0.9375rem] leading-relaxed text-fg-muted">{lead.follow}</p>}
+        <div className="ml-auto">
+          <ViewSwitch />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function RailDot({ entry }: { readonly entry: DayEntry }) {
+  if (entry.kind === "free") return <span className="block size-2.5 rounded-full border border-dashed border-fg-subtle bg-surface" />;
+  const color = entry.course ? COURSE_COLOR[entry.course.color] : null;
+  if (entry.kind === "due") return <span className={cx("block size-2.5 rotate-45 rounded-[2px]", color?.bar ?? "bg-fg-subtle")} />;
+  if (entry.status === "done") return <span className="block size-2 rounded-full bg-line-strong" />;
+  return (
+    <span
+      className={cx(
+        "block size-2.5 rounded-full border-2 bg-surface",
+        color?.text ?? "text-fg-subtle",
+        "border-current",
+        entry.status === "in_progress" && (color?.bar ?? "bg-fg-subtle"),
+      )}
+    />
+  );
+}
+
+function TimelineRow({ time, timeClass, dot, children, last }: { readonly time: ReactNode; readonly timeClass?: string | undefined; readonly dot: ReactNode; readonly children: ReactNode; readonly last?: boolean | undefined }) {
+  return (
+    <li className="group grid grid-cols-[4.75rem_1.25rem_minmax(0,1fr)] gap-x-2.5">
+      <span className={cx("nums pt-[3px] text-right font-mono text-[0.72rem] text-fg-muted", timeClass)}>{time}</span>
+      <span className="relative flex justify-center pt-[6px]">
+        {!last && <span aria-hidden className="absolute inset-y-0 top-3 w-px bg-line" />}
+        <span className="relative block">{dot}</span>
+      </span>
+      <div className={cx("min-w-0", last ? "pb-1" : "pb-4")}>{children}</div>
     </li>
   );
 }
 
-/** Overdue work first under its own label, then the next three days; one plain list when only one kind exists. */
-function DueSoon({ items }: { readonly items: ReadonlyArray<RankedAssessment> }) {
-  const overdue = items.filter((i) => i.status === "overdue");
-  const soon = items.filter((i) => i.status !== "overdue");
-  const split = overdue.length > 0 && soon.length > 0;
+function ClassBody({ entry, nowMin }: { readonly entry: DayEntry & { kind: "class" }; readonly nowMin: number | null }) {
+  const { meeting, course, status } = entry;
+  const soon = nowMin !== null && status === "upcoming" && entry.startMin - nowMin <= 60 ? minutesLabel(entry.startMin - nowMin) : null;
   return (
-    <ul className="card divided overflow-hidden">
-      {split && <li className="eyebrow bg-bad-soft/50 px-3.5 py-1.5 text-[0.6rem] !text-bad">Overdue</li>}
-      {overdue.map((item) => (
-        <DeadlineRow key={item.assessment.id} item={item} />
-      ))}
-      {split && <li className="eyebrow bg-surface-2/60 px-3.5 py-1.5 text-[0.6rem]">Next 3 days</li>}
-      {soon.map((item) => (
-        <DeadlineRow key={item.assessment.id} item={item} />
-      ))}
-    </ul>
-  );
-}
-
-function ComingUp({ items }: { readonly items: ReadonlyArray<RankedAssessment> }) {
-  const [course, setCourse] = useState<string | null>(null);
-  const [laterPref, setLaterPref] = useState<boolean | null>(null);
-
-  const courseOptions = useMemo(() => {
-    const m = new Map<string, { id: string; course: Course | undefined; count: number }>();
-    for (const i of items) {
-      const id = i.assessment.courseId;
-      const prev = m.get(id);
-      m.set(id, { id, course: i.course, count: (prev?.count ?? 0) + 1 });
-    }
-    return [...m.values()];
-  }, [items]);
-
-  const showPills = courseOptions.length >= 2 && items.length > 4;
-  const activeCourse = showPills && course !== null && courseOptions.some((c) => c.id === course) ? course : null;
-  const shown = activeCourse ? items.filter((i) => i.assessment.courseId === activeCourse) : items;
-  const split = shown.length > 5;
-  const thisWeek = split ? shown.filter((i) => i.status === "overdue" || i.status === "due_today" || (i.daysUntil !== null && i.daysUntil <= 7)) : shown;
-  const later = split ? shown.filter((i) => !thisWeek.includes(i)) : [];
-  // Never hide everything: Later only starts collapsed when This week has something to show.
-  const laterOpen = laterPref ?? !(thisWeek.length > 0 && later.length > 4);
-
-  return (
-    <>
-      {showPills && <CoursePills courses={courseOptions} value={activeCourse} onChange={setCourse} total={items.length} className="mb-2" />}
-      <ul className="card divided overflow-hidden">
-        {split && thisWeek.length > 0 && <li className="eyebrow bg-surface-2/60 px-3.5 py-1.5 text-[0.6rem]">This week</li>}
-        {thisWeek.map((item) => (
-          <DeadlineRow key={item.assessment.id} item={item} />
-        ))}
-        {later.length > 0 && (
-          <>
-            <GroupToggle open={laterOpen} onToggle={() => setLaterPref(!laterOpen)} label="Later" count={later.length} />
-            {laterOpen && later.map((item) => <DeadlineRow key={item.assessment.id} item={item} />)}
-          </>
-        )}
-      </ul>
-    </>
-  );
-}
-
-function Tasks() {
-  const semester = useSemester();
-  const { mutate, settings } = useHayzen();
-  const { setAddDialog } = useUi();
-  const now = useNow();
-  const today = getLocalParts(now, settings?.timezone ?? "America/Toronto").date;
-  const [title, setTitle] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const courses = new Map(semester.courses.map((c) => [c.id, c]));
-  const [showDone, setShowDone] = useState(false);
-  // Dated tasks first by due time, then undated in the order they were added.
-  const open = semester.tasks
-    .filter((t) => !t.done)
-    .sort((a, b) => (a.due ? dueSortKeyMs(a.due) : Infinity) - (b.due ? dueSortKeyMs(b.due) : Infinity) || Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  const completed = semester.tasks
-    .filter((t) => t.done)
-    .sort((a, b) => (b.completedAt ? Date.parse(b.completedAt) : 0) - (a.completedAt ? Date.parse(a.completedAt) : 0));
-
-  const act = async (fn: () => Promise<unknown>) => {
-    setError(null);
-    try {
-      await fn();
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-
-  const add = (e: FormEvent) => {
-    e.preventDefault();
-    const t = title.trim();
-    if (!t) return;
-    setTitle("");
-    void act(() => mutate("task.create", { title: t }));
-  };
-
-  const remove = (task: Task) =>
-    void act(async () => {
-      await mutate("task.delete", { id: task.id });
-      toast({
-        message: `Deleted “${task.title}”`,
-        action: {
-          label: "Undo",
-          run: () =>
-            mutate("task.create", {
-              title: task.title,
-              ...(task.courseId ? { courseId: task.courseId } : {}),
-              ...(task.assessmentId ? { assessmentId: task.assessmentId } : {}),
-              ...(task.due ? { due: task.due } : {}),
-            }),
-        },
-      });
-    });
-
-  const row = (task: Task, extra?: ReactNode) => {
-    const { id, done, title: label } = task;
-    return (
-      <li key={id} className="group flex items-center gap-2.5 px-3.5 py-1.5">
-        <input
-          type="checkbox"
-          className="check"
-          checked={done}
-          aria-label={done ? `Mark "${label}" not done` : `Mark "${label}" done`}
-          onChange={() => void act(() => mutate("task.toggle", { id, done: !done }))}
-        />
-        <button
-          type="button"
-          onClick={() => setAddDialog({ kind: "task", taskId: id })}
-          title="Edit task"
-          className={cx("min-w-0 flex-1 cursor-pointer truncate text-left text-[0.8125rem] hover:text-brand-ink", done && "text-fg-subtle line-through")}
-        >
-          {label}
-        </button>
-        {extra}
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon size-6 opacity-0 transition-opacity hover:!text-bad focus:opacity-100 group-hover:opacity-100"
-          aria-label={`Delete "${label}"`}
-          onClick={() => remove(task)}
-        >
-          <Trash2 size={13} />
-        </button>
-      </li>
-    );
-  };
-
-  return (
-    <Section title="Tasks" icon={<ListChecks size={13} />} aside={open.length > 0 ? <span className="nums">{open.length} open</span> : undefined}>
-      <div className="card overflow-hidden">
-        {open.length > 0 && (
-          <ul className="divided border-b border-line">
-            {open.map((t) => {
-              // A date-only task is overdue from the next day; a timed one from its time.
-              const overdue = t.due ? (t.due.dateOnly || !t.due.instant ? dueCalendarDate(t.due) < today : dueSortKeyMs(t.due) < now.getTime()) : false;
-              return row(
-                t,
-                <span className="flex flex-none items-center gap-2 text-[0.7rem] text-fg-subtle">
-                  {t.courseId && <CourseTag course={courses.get(t.courseId)} />}
-                  {t.due && <span className={cx("nums", overdue && "font-medium text-bad")}>{overdue ? "Overdue · " : ""}{dueLabel(t.due, now, t.due.tz)}</span>}
-                </span>,
-              );
-            })}
-          </ul>
-        )}
-        <form onSubmit={add} className="flex items-center gap-2 px-3.5">
-          <Plus size={14} className="flex-none text-fg-subtle" />
-          <input
-            className="h-9 min-w-0 flex-1 bg-transparent text-[0.8125rem] outline-none placeholder:text-fg-subtle focus-visible:outline-none"
-            placeholder="Add a task and press Enter"
-            value={title}
-            maxLength={240}
-            onChange={(e) => setTitle(e.target.value)}
-            aria-label="New task"
-          />
-        </form>
-        {completed.length > 0 && (
-          <ul className="divided border-t border-line">
-            <GroupToggle open={showDone} onToggle={() => setShowDone(!showDone)} label="Completed" count={completed.length} />
-            {showDone && completed.map((t) => row(t))}
-          </ul>
-        )}
+    <div className={cx(status === "done" && "opacity-50")}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <CourseTag course={course} code={meeting.courseCode} />
+        <span className="text-[0.875rem] font-medium">{meeting.kind === "OfficeHours" ? "Office hours" : meeting.kind}</span>
+        {status === "in_progress" && <span className="chip bg-brand-soft text-brand-ink">Now</span>}
+        {soon && <span className="chip bg-warn-soft text-warn">{soon}</span>}
       </div>
-      <InlineError message={error} />
-    </Section>
+      {status !== "done" && (
+        <div className="nums mt-0.5 flex flex-wrap gap-x-3 text-[0.75rem] text-fg-muted">
+          <span>
+            {clockLabel(meeting.startTime)} – {clockLabel(meeting.endTime)}
+          </span>
+          {meeting.location && <span className="font-medium text-fg">{meeting.location}</span>}
+        </div>
+      )}
+    </div>
   );
 }
 
-/**
- * Courses where Brightspace has feedback the student hasn't opened yet (counted at the last sync).
- * Each row goes to the course page, where the feedback sits under its assessment.
- */
-function NewFeedback() {
-  const semester = useSemester();
-  const courses = semester.courses
-    .filter((c) => (c.lmsUpdates?.unreadFeedback ?? 0) > 0)
-    .sort((a, b) => (b.lmsUpdates?.unreadFeedback ?? 0) - (a.lmsUpdates?.unreadFeedback ?? 0));
-  if (courses.length === 0) return null;
+function DueBody({ entry, overdue, today }: { readonly entry: DayEntry & { kind: "due" }; readonly overdue: boolean; readonly today: boolean }) {
+  const a = entry.assessment;
   return (
-    <Section title="New feedback" icon={<MessageSquareText size={13} />}>
-      <ul className="card divided overflow-hidden">
-        {courses.map((c) => {
-          const n = c.lmsUpdates?.unreadFeedback ?? 0;
-          return (
-            <li key={c.id}>
-              <Link to="/courses/$courseId" params={{ courseId: c.id }} className="group flex items-center gap-2.5 px-3.5 py-2 text-[0.78rem] transition-colors hover:bg-hover">
-                <CourseTag course={c} className="flex-none" />
-                <span className="min-w-0 flex-1 truncate text-fg-muted group-hover:text-fg">{c.name}</span>
-                <span className="nums flex-none font-medium text-brand-ink">{n} unread</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </Section>
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <CourseTag course={entry.course} />
+          <Link to="/courses/$courseId" params={{ courseId: a.courseId }} className="text-[0.875rem] font-medium hover:text-brand-ink">
+            {a.title}
+          </Link>
+          {today ? (
+            <span className="chip bg-bad-soft text-bad">{overdue ? "Overdue" : entry.atMin !== null && entry.atMin >= 17 * 60 ? "Due tonight" : "Due today"}</span>
+          ) : (
+            <span className="chip bg-warn-soft text-warn">Due</span>
+          )}
+        </div>
+        <p className="nums mt-0.5 text-[0.75rem] text-fg-muted">
+          {[a.weight !== null ? pct(a.weight) : null, a.state === "missing" ? "Missing" : "Not submitted"].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+      {a.submittable !== false && <SubmitButton assessment={a} />}
+    </div>
   );
 }
 
-/** Recent Brightspace course announcements from the last 7 days; hidden when quiet. */
-function RecentAnnouncements() {
-  const semester = useSemester();
-  const now = useNow();
-  const { openEvidence } = useUi();
-  const [expanded, setExpanded] = useState(false);
-  const recent = useMemo(() => selectRecentAnnouncements(semester.announcements ?? [], now, 7), [semester.announcements, now]);
-  const courses = useMemo(() => new Map(semester.courses.map((c) => [c.id, c])), [semester.courses]);
-  if (recent.length === 0) return null;
-  const shown = expanded ? recent : recent.slice(0, 3);
-
+function FreeBody({ entry, nowMin, best }: { readonly entry: DayEntry & { kind: "free" }; readonly nowMin: number | null; readonly best: string | null }) {
+  const start = nowMin !== null ? Math.max(entry.startMin, nowMin) : entry.startMin;
   return (
-    <Section title="Recent announcements" icon={<Megaphone size={13} />} aside={<span className="nums">last 7 days</span>}>
-      <ul className="card divided overflow-hidden">
-        {shown.map((ann) => {
-          const course = courses.get(ann.courseId);
-          const content = (
-            <>
-              <div className="flex items-center gap-2">
-                <CourseTag course={course} className="flex-none" />
-                <span className="nums ml-auto flex-none text-[0.68rem] text-fg-subtle">{relativeTime(ann.postedAt, now)}</span>
-              </div>
-              <p className="mt-1 truncate text-[0.8rem] font-medium text-fg group-hover:text-brand-ink">{ann.title}</p>
-              {ann.body && (
-                <p className="mt-0.5 line-clamp-2 text-[0.72rem] leading-snug text-fg-muted">{ann.body}</p>
-              )}
-            </>
-          );
-          return (
-            <li key={ann.id}>
-              {ann.sourceId ? (
-                <button
-                  type="button"
-                  onClick={() => openEvidence(ann.sourceId!)}
-                  className="group block w-full cursor-pointer px-3.5 py-2.5 text-left transition-colors hover:bg-hover"
-                >
-                  {content}
-                </button>
-              ) : (
-                <Link
-                  to="/courses/$courseId"
-                  params={{ courseId: ann.courseId }}
-                  className="group block px-3.5 py-2.5 transition-colors hover:bg-hover"
-                >
-                  {content}
-                </Link>
-              )}
-            </li>
-          );
-        })}
-        {recent.length > 3 && (
-          <li>
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="w-full cursor-pointer px-3.5 py-1.5 text-left text-[0.72rem] text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-            >
-              {expanded ? "Show fewer" : `+${recent.length - 3} more this week`}
-            </button>
-          </li>
-        )}
-      </ul>
-    </Section>
+    <div className="rounded-lg border border-dashed border-line-strong px-3 py-2">
+      <p className="text-[0.8125rem]">
+        <span className="font-medium">Free until {clockOf(entry.endMin)}</span>
+        <span className="nums text-fg-muted"> · {durationLabel(entry.endMin - start)}</span>
+      </p>
+      {best && <p className="mt-0.5 text-[0.75rem] text-fg-muted">Best used on {best}</p>}
+    </div>
   );
 }
 
-function PendingChanges() {
-  const semester = useSemester();
-  const pending = semester.changes.filter((c) => c.status === "pending");
-  const courses = new Map(semester.courses.map((c) => [c.id, c]));
-  if (pending.length === 0) return null;
-  return (
-    <Section
-      title="Waiting for your approval"
-      icon={<Inbox size={13} />}
-      aside={
-        <Link to="/inbox" search={{}} className="font-medium text-brand-ink hover:underline">
-          Inbox ({pending.length})
-        </Link>
-      }
-    >
-      <ul className="space-y-2">
-        {pending.slice(0, 3).map((c) => (
-          <li key={c.id}>
-            <Link to="/inbox" search={{ change: c.id }} className="card block space-y-2 px-3 py-2.5 transition-colors hover:border-line-strong">
-              <div className="flex items-center gap-2">
-                <CourseTag course={c.courseId ? courses.get(c.courseId) : undefined} />
-                <span className="truncate text-[0.78rem] font-medium">{c.entityTitle}</span>
-              </div>
-              <DiffBlock change={c} compact />
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {pending.length > 3 && <p className="mt-2 text-[0.75rem] text-fg-subtle">and {pending.length - 3} more in Inbox</p>}
-    </Section>
+function DayTimeline({
+  label,
+  note,
+  entries,
+  nowMin,
+  best,
+}: {
+  readonly label: string;
+  readonly note: string;
+  readonly entries: ReadonlyArray<DayEntry>;
+  /** Minutes of the day right now, when this is today. */
+  readonly nowMin: number | null;
+  readonly best: string | null;
+}) {
+  const rows: ReactNode[] = [];
+  let nowShown = nowMin === null;
+  const nowRow = (key: string) => (
+    <TimelineRow key={key} time={clockOf(nowMin ?? 0)} timeClass="font-semibold !text-brand-ink" dot={<span className="block size-2 rounded-full bg-brand" />}>
+      <span aria-label="Now" className="mt-[7px] block h-px bg-brand" />
+    </TimelineRow>
   );
+  entries.forEach((e, i) => {
+    const at = e.kind === "due" ? (e.atMin ?? 24 * 60) : e.startMin;
+    if (!nowShown && nowMin !== null && at > nowMin && !(e.kind === "class" && e.status === "in_progress")) {
+      rows.push(nowRow("now"));
+      nowShown = true;
+    }
+    const last = i === entries.length - 1 && nowShown;
+    if (e.kind === "class") {
+      rows.push(
+        <TimelineRow key={e.meeting.id} time={clockLabel(e.meeting.startTime)} dot={<RailDot entry={e} />} last={last}>
+          <ClassBody entry={e} nowMin={nowMin} />
+        </TimelineRow>,
+      );
+    } else if (e.kind === "due") {
+      const overdue = nowMin !== null && e.atMin !== null && e.atMin < nowMin;
+      rows.push(
+        <TimelineRow key={e.assessment.id} time={e.atMin === null ? "Any time" : clockOf(e.atMin)} timeClass={nowMin !== null ? "!text-bad" : undefined} dot={<RailDot entry={e} />} last={last}>
+          <DueBody entry={e} overdue={overdue} today={nowMin !== null} />
+        </TimelineRow>,
+      );
+    } else {
+      rows.push(
+        <TimelineRow key={`free-${e.startMin}`} time={clockOf(nowMin !== null ? Math.max(e.startMin, nowMin) : e.startMin)} dot={<RailDot entry={e} />} last={last}>
+          <FreeBody entry={e} nowMin={nowMin} best={best} />
+        </TimelineRow>,
+      );
+    }
+  });
+  if (!nowShown && entries.length > 0) rows.push(nowRow("now-end"));
+  return (
+    <section className="mb-7">
+      <h2 className="mb-3 flex items-baseline gap-2">
+        <span className="text-[0.9375rem] font-semibold folder:font-display folder:text-[1.15rem] folder:font-bold">{label}</span>
+        <span className="text-[0.75rem] text-fg-subtle">{note}</span>
+      </h2>
+      {entries.length === 0 ? <p className="text-[0.8125rem] text-fg-muted">No classes or deadlines.</p> : <ol>{rows}</ol>}
+    </section>
+  );
+}
+
+function dayNote(entries: ReadonlyArray<DayEntry>, nowMin: number | null): string {
+  const classes = entries.filter((e) => e.kind === "class" && (nowMin === null || e.status !== "done")).length;
+  const due = entries.filter((e) => e.kind === "due").length;
+  const parts = [
+    classes > 0 ? `${classes} class${classes === 1 ? "" : "es"}${nowMin === null ? "" : " left"}` : null,
+    due > 0 ? `${due} deadline${due === 1 ? "" : "s"}` : null,
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
 
 export default function TodayPage() {
   const semester = useSemester();
   const now = useNow();
   const { settings, mode } = useHayzen();
-  const { setConnectOpen, setAddDialog } = useUi();
+  const { setConnectOpen } = useUi();
   const tz = settings?.timezone ?? "America/Toronto";
   const snap = useMemo(() => selectToday(semester, now, tz), [semester, now, tz]);
   const local = getLocalParts(now, tz);
-  // The whole runway: ComingUp splits it into This week / Later so a long semester stays calm.
-  const upcoming = snap.upcomingAssessments.filter((a) => a.urgency === "upcoming");
+  const tomorrow = addCalendarDays(local.date, 1);
+  const todayEntries = useMemo(() => buildDayTimeline(semester, local.date, now, tz), [semester, local.date, now, tz]);
+  const tomorrowEntries = useMemo(() => buildDayTimeline(semester, tomorrow, now, tz), [semester, tomorrow, now, tz]);
+  const next = useMemo(() => findNextClass(semester, now, tz), [semester, now, tz]);
+  const best = useMemo(() => rankStudyRoi(semester, now, tz)[0], [semester, now, tz]);
+  const lead = todayLead({
+    next,
+    today: todayEntries,
+    nowMin: local.minutesOfDay,
+    clock: clockOf,
+    dayName: (d) => formatDay(d, { weekday: "long" }),
+  });
+  const bestLabel = best ? `${best.courseCode} ${best.title}` : null;
+  // Today and tomorrow are on the timeline; the lists below hold the rest.
+  const onTimeline = (a: RankedAssessment) => {
+    const date = a.assessment.due ? dueCalendarDate(a.assessment.due) : null;
+    return date === local.date || date === tomorrow;
+  };
+  const overdue = snap.urgentAssessments.filter((a) => a.status === "overdue" && !onTimeline(a));
   const undated = snap.upcomingAssessments.filter((a) => a.urgency === "no_date");
   const isEmpty = semester.courses.length === 0 && semester.meetings.length === 0 && (semester.exams ?? []).length === 0;
 
-  return (
-    <div className="enter">
-      <PageHeader
-        title="Today"
-        note={<span className="nums">{formatDay(local.date, { weekday: "long", month: "long", day: "numeric" })}</span>}
-        actions={
-          <>
-            <Button size="sm" variant="outline" onClick={() => setAddDialog("task")}>
-              <Plus /> Task
-            </Button>
-            <Link to="/" search={{ q: "What should I focus on today?", send: true }} className={buttonVariants({ size: "sm" })}>
-              <Sparkles /> Plan my day
-            </Link>
-          </>
-        }
-      />
-
-      {isEmpty ? (
+  if (isEmpty) {
+    return (
+      <div className="enter">
+        <PageHeader title="Today" note={<span className="nums">{formatDay(local.date, { weekday: "long", month: "long", day: "numeric" })}</span>} />
         <EmptyNote
           action={
             mode === "live" ? (
@@ -866,53 +695,42 @@ export default function TodayPage() {
         >
           Your classes, exams, deadlines and tasks appear here once your school is connected.
         </EmptyNote>
-      ) : (
-        <div className="grid gap-x-8 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="min-w-0">
-            <StudyFocus />
-            <ExamStrip />
-            <Section title="Due soon" icon={<Clock size={13} />} aside={<span className="nums">next 3 days</span>}>
-              {snap.urgentAssessments.length > 0 ? (
-                <DueSoon items={snap.urgentAssessments} />
-              ) : (
-                <EmptyNote>Nothing due in the next three days.</EmptyNote>
-              )}
-            </Section>
-            <Tasks />
-            {upcoming.length > 0 && (
-              <Section
-                title="Coming up"
-                icon={<CalendarClock size={13} />}
-                aside={
-                  <Link to="/calendar" className="font-medium text-brand-ink hover:underline">
-                    Schedule
-                  </Link>
-                }
-              >
-                <ComingUp items={upcoming} />
-              </Section>
-            )}
-            {undated.length > 0 && (
-              <p className="text-[0.75rem] text-fg-subtle">
-                <span className="nums">{undated.length}</span> assessment{undated.length === 1 ? " has" : "s have"} no due date yet — see each course.
-              </p>
-            )}
-            {snap.missedAssessments.length > 0 && (
-              <p className="mt-1 text-[0.75rem] text-fg-subtle">
-                <span className="nums">{snap.missedAssessments.length}</span> past missed assessment{snap.missedAssessments.length === 1 ? "" : "s"} — see each course.
-              </p>
-            )}
-          </div>
-          <div className="min-w-0">
-            <div className="mb-7">
-              <NextClassCard />
-            </div>
-            <NewFeedback />
-            <RecentAnnouncements />
-            <PendingChanges />
-          </div>
-        </div>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="enter grid gap-x-12 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0">
+        <Lead lead={lead} date={`${formatDay(local.date, { weekday: "long", month: "long", day: "numeric" })} · ${clockOf(local.minutesOfDay)}`} />
+        <DayTimeline label="Today" note={dayNote(todayEntries, local.minutesOfDay)} entries={todayEntries} nowMin={local.minutesOfDay} best={bestLabel} />
+        <DayTimeline label={formatDay(tomorrow, { weekday: "long" })} note={dayNote(tomorrowEntries, null)} entries={tomorrowEntries} nowMin={null} best={bestLabel} />
+        {overdue.length > 0 && (
+          <Section title="Overdue" icon={<AlertTriangle size={13} />}>
+            <ul className="card divided overflow-hidden">
+              {overdue.map((item) => (
+                <DeadlineRow key={item.assessment.id} item={item} />
+              ))}
+            </ul>
+          </Section>
+        )}
+        {undated.length > 0 && (
+          <p className="text-[0.75rem] text-fg-subtle">
+            <span className="nums">{undated.length}</span> assessment{undated.length === 1 ? " has" : "s have"} no due date yet. See each course.
+          </p>
+        )}
+        {snap.missedAssessments.length > 0 && (
+          <p className="mt-1 text-[0.75rem] text-fg-subtle">
+            <span className="nums">{snap.missedAssessments.length}</span> past missed assessment{snap.missedAssessments.length === 1 ? "" : "s"}. See each course.
+          </p>
+        )}
+        <AskLine />
+      </div>
+      <aside className="min-w-0 xl:border-l xl:border-line xl:pl-8">
+        <NeedsYourOk />
+        <ComingUpMargin after={tomorrow} />
+        <YourTasks />
+      </aside>
     </div>
   );
 }

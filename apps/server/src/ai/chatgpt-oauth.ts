@@ -177,6 +177,7 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
     if (discovery) return discovery;
     const res = await fetchImpl(deps.discoveryUrl ?? DISCOVERY_URL, {
       headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) throw new HayzenRpcError("Unavailable", "ChatGPT sign-in is temporarily unavailable.");
     const raw = (await res.json()) as Partial<Discovery>;

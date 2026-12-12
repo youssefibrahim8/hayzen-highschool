@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupTempDirs, makeTempDir } from "../test-support.js";
@@ -88,6 +88,26 @@ parentPort.on("message", (msg) => {
       await expect(store.deleteAssessment(manual.id)).resolves.toBe(true);
     } finally {
       await store.close();
+    }
+  });
+});
+
+describe("SQLite direct store lifecycle", () => {
+  it("opens the database on first use, and a store closed before any use never opens one", async () => {
+    const unusedDir = join(makeTempDir(), "unused");
+    const unused = createSqliteSemesterStore({ dataDir: unusedDir });
+    await unused.close();
+    expect(existsSync(join(unusedDir, "config.db"))).toBe(false);
+    await expect(unused.getOrigin()).rejects.toThrow(/closed/i);
+
+    const usedDir = join(makeTempDir(), "used");
+    const used = createSqliteSemesterStore({ dataDir: usedDir });
+    try {
+      expect(existsSync(join(usedDir, "config.db"))).toBe(false);
+      await expect(used.getOrigin()).resolves.toMatch(/^(real|demo)$/);
+      expect(existsSync(join(usedDir, "config.db"))).toBe(true);
+    } finally {
+      await used.close();
     }
   });
 });

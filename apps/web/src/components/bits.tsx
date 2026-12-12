@@ -81,7 +81,7 @@ export function PageHeader(props: { readonly title: string; readonly note?: Reac
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="text-[1.35rem] font-semibold tracking-tight text-fg">{props.title}</h1>
+        <h1 className="text-[1.35rem] font-semibold tracking-tight text-fg folder:font-display folder:font-bold folder:tracking-normal folder:text-[1.75rem] folder:leading-tight">{props.title}</h1>
         {props.note && <div className="mt-1 text-[0.8125rem] text-fg-muted">{props.note}</div>}
         {props.children}
       </div>

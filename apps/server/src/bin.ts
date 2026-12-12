@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer } from "./server.js";
 
 const dataDir = process.env.HAYZEN_DATA_DIR ?? join(homedir(), ".hayzen-dev");
@@ -10,6 +11,7 @@ const server = await createServer({
   dataDir,
   port,
   ...(token ? { token } : {}),
+  companionAppDir: resolve(fileURLToPath(new URL(".", import.meta.url)), "../../web/dist"),
 });
 
 console.log(`Hayzen server listening on ${server.wsUrl}`);

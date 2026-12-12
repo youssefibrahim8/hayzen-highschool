@@ -303,7 +303,37 @@ export function parseAcademicTerm(text: string): ParsedAcademicTerm | null {
     }
   }
 
-  // 6. Compact codes like "F26", "W26", "S26", "FA26", "WI26", "SP26", "SU26" (only 2020-2039)
+  // 6a. Full-year course written with season letters ("F2026/W2027", "F2026-W2027", "F2026-27").
+  const seasonRange = text.match(/(?:^|[^A-Za-z0-9])FA?(20[23]\d)\s{0,2}[-/]\s{0,2}(?:WI?)?(20[23]\d|[23]\d)(?=$|[^A-Za-z0-9])/);
+  if (seasonRange) {
+    const startYear = Number(seasonRange[1]);
+    const endYear = seasonRange[2]!.length === 2 ? 2000 + Number(seasonRange[2]) : Number(seasonRange[2]);
+    if (endYear === startYear + 1) {
+      return { season: "full_year", year: startYear, endYear, label: `${startYear}-${endYear}` };
+    }
+  }
+
+  // 6b. Season letter + full year ending the name, as uOttawa writes it ("MAT1341 - ... - W2027").
+  const seasonYear = text.match(/(?:^|[^A-Za-z0-9])(FA|WI|SP|SU|F|W|S)(20[23]\d)\s*$/);
+  if (seasonYear) {
+    const season = SHORTHAND_SEASON_MAP[seasonYear[1]!.toUpperCase()];
+    const year = Number(seasonYear[2]);
+    if (season) {
+      return { season, year, label: `${capitalizeSeason(season)} ${year}` };
+    }
+  }
+
+  // 7. PeopleSoft term code ending a course name: year + 1 (Winter), 5 (Spring/Summer), 9 (Fall),
+  //    e.g. uOttawa "BIO1130 A00 Organismal Biology II [ LEC ] 20269". Only as the last token, so a
+  //    five-digit section or class number elsewhere in a name is never read as a term.
+  const psCode = text.match(/(?:^|[\s\]])(20[23]\d)([159])\s*$/);
+  if (psCode) {
+    const year = Number(psCode[1]);
+    const season: AcademicSeason = psCode[2] === "1" ? "winter" : psCode[2] === "5" ? "summer" : "fall";
+    return { season, year, label: `${capitalizeSeason(season)} ${year}` };
+  }
+
+  // 8. Compact codes like "F26", "W26", "S26", "FA26", "WI26", "SP26", "SU26" (only 2020-2039)
   const shortYear = text.match(/(?:^|[^A-Za-z0-9])(FA|WI|SP|SU|F|W|S)(2\d|3\d)(?=$|[^A-Za-z0-9])/);
   if (shortYear) {
     const season = SHORTHAND_SEASON_MAP[shortYear[1]!.toUpperCase()];

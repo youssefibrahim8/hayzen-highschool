@@ -13,14 +13,14 @@ export function DemoBanner() {
   if (semester?.origin !== "demo") return null;
 
   return (
-    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/70 bg-primary/8 px-4 py-1.5 text-xs">
-      <span className="flex items-center gap-1.5 font-semibold text-primary">
+    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/70 bg-primary/8 px-4 py-1.5 text-xs folder:border-b-[1.5px] folder:border-border folder:bg-transparent folder:px-5 folder:text-[0.8125rem]">
+      <span className="flex items-center gap-1.5 font-semibold text-primary folder:font-bold folder:text-foreground">
         <FlaskConical className="size-3.5" /> Demo semester
       </span>
       <span className="text-muted-foreground">Sample data, stored separately from your own.</span>
       {error && <span className="text-destructive-foreground">{error}</span>}
       <span className="ml-auto flex items-center gap-1.5">
-        <Button size="xs" onClick={() => setConnectOpen(true)}>
+        <Button size="xs" className="folder:font-bold" onClick={() => setConnectOpen(true)}>
           Connect your school
         </Button>
         <Button

@@ -38,7 +38,7 @@ export function Feedback() {
       <div className="mx-auto grid max-w-6xl gap-12 px-4 py-24 sm:py-32 lg:grid-cols-[1fr_1.2fr]">
         <div>
           <p className="eyebrow">Feedback</p>
-          <h2 className="mt-3 font-display text-4xl font-bold tracking-[-0.03em] text-balance sm:text-5xl">
+          <h2 className="mt-3 font-display text-4xl font-bold text-balance sm:text-5xl">
             Tell us what's broken, missing, or great.
           </h2>
           <p className="mt-4 max-w-[44ch] text-[16px] leading-relaxed text-muted-foreground">

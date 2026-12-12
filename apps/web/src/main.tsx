@@ -1,3 +1,7 @@
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "@fontsource/zilla-slab/600.css";
+import "@fontsource/zilla-slab/700.css";
 import "@fontsource-variable/inter";
 import "./styles/theme.css";
 import { RouterProvider } from "@tanstack/react-router";

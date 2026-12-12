@@ -92,7 +92,7 @@ export async function handleMcpHttpRequest(
       id,
       result: {
         protocolVersion: "2024-11-05",
-        serverInfo: { name: "hayzen", version: "2.0.0-alpha.1" },
+        serverInfo: { name: "hayzen", version: "2.0.0-alpha.3" },
         capabilities: { tools: {} },
       },
     });

@@ -191,9 +191,10 @@ function examEvents(e: ExamEvent, uid: string, courses: ReadonlyMap<string, Cour
     ...event([
       `UID:${uid}@hayzen`,
       ...meta,
-      `SUMMARY:${icsEscape(`${code} ${e.examType} exam`)}`,
-      `DTSTART;TZID=${tz}:${localStamp(e.date, e.startTime)}`,
-      `DTEND;TZID=${tz}:${localStamp(e.date, e.endTime)}`,
+      `SUMMARY:${icsEscape(`${code} ${e.examType} exam${e.deferral?.timeTba ? " (time TBA)" : ""}`)}`,
+      e.deferral?.status === "submitted" ? "STATUS:TENTATIVE" : null,
+      e.deferral?.timeTba ? `DTSTART;VALUE=DATE:${e.date.replace(/-/g, "")}` : `DTSTART;TZID=${tz}:${localStamp(e.date, e.startTime)}`,
+      e.deferral?.timeTba ? null : `DTEND;TZID=${tz}:${localStamp(e.date, e.endTime)}`,
       where ? `LOCATION:${icsEscape(where)}` : null,
       description ? `DESCRIPTION:${icsEscape(description)}` : null,
       "CATEGORIES:Exam",

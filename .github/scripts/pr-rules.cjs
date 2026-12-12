@@ -10,7 +10,13 @@ const CHECKBOXES = [
 ];
 
 function stripComments(text) {
-  return text.replace(/<!--[\s\S]*?-->/g, "");
+  // Remove repeatedly: a single pass can leave a new comment behind from crafted nesting.
+  let out = text;
+  for (;;) {
+    const next = out.replace(/<!--[\s\S]*?-->/g, "");
+    if (next === out) return out;
+    out = next;
+  }
 }
 
 // Returns the text under each `## Heading`, keyed by heading.

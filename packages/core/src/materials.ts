@@ -9,6 +9,24 @@ export interface ExtractedPageDraft {
   readonly textContent: string;
 }
 
+import { htmlToPlainText } from "./clean.js";
+
+export function segmentHtmlDocument(html: string): ExtractedPageDraft[] {
+  const text = htmlToPlainText(html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(head|script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => "\n" + "#".repeat(Math.min(4, Number(n))) + " ")
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<\/t[hd]\s*>\s*<t[hd]\b[^>]*>/gi, " | "))
+    .replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, digits: string) => {
+      const code = Number(digits.replace(/^x/i, "0x"));
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+    })
+    .replace(/^ +/gm, "");
+  return segmentTextDocument(text);
+}
+
 const MAX_TEXT_PAGE_CHARS = 3500;
 
 function firstHeadingOf(text: string): string | undefined {
@@ -300,7 +318,7 @@ export function cleanModuleFolderLabel(modulePath: string | undefined, courseCod
   const raw = (modulePath ?? "").trim();
   if (!raw) return "General";
   const parts = raw
-    .split(/\s*\/\s*/)
+    .split("/")
     .map((p) => p.trim())
     .filter(Boolean);
   if (parts.length === 0) return "General";

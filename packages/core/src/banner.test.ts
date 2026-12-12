@@ -258,6 +258,25 @@ describe("Banner SSB & Carleton parsers", () => {
     ).toBeNull();
   });
 
+  it("ignores class names mentioned in style blocks and finds later logout redirects", () => {
+    const auditHtml = `
+      <html><head><style>.auditProgramName{color:red}.reqTitle{font-weight:bold}</style></head><body>
+        <div class="auditProgramName">B.Eng. Software Engineering</div>
+        <div class="requirement statusOK"><div class="reqTitle">First Year Core</div></div>
+        <div class="requirement statusNO"><div class="reqTitle">Complementary Studies</div></div>
+      </body></html>
+    `;
+    const parsed = parseUAchieveAuditHtml(auditHtml);
+    expect(parsed.program).toBe("B.Eng. Software Engineering");
+    expect(parsed.requirements.map((r) => r.title)).toEqual(["First Year Core", "Complementary Studies"]);
+
+    expect(
+      isBannerSessionExpired(
+        `<script>location.href = "/home";</script><script>location.replace('/prod/twbkwbis.p_idm_logout');</script>`,
+      ),
+    ).toBe(true);
+  });
+
   it("distinguishes Banner logout meta-refresh bounces from ordinary navbar Exit links", () => {
     const authedWithExitLink = `
       <html><head><title>Student Detail Schedule</title></head><body>

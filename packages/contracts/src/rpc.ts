@@ -1,7 +1,10 @@
+import { StudyRecordSchema } from "./study.js";
 import { z } from "zod";
 import {
   AiProviderIdSchema,
+  ReasoningEffortSchema,
   ChatEventSchema,
+  ChatMessageSchema,
   ChatGptAuthStatusSchema,
   ChatThreadDetailSchema,
   ChatThreadSchema,
@@ -45,8 +48,14 @@ import {
   AnnotationTagSchema,
   ChatContextItemSchema,
   CourseMaterialSchema,
+  DeskPaneSchema,
+  DeskViewSchema,
   FlashcardIdSchema,
   FlashcardSchema,
+  FolderIdSchema,
+  NoteFolderSchema,
+  NotebookPageSchema,
+  NotebookPaperSchema,
   FsrsRatingSchema,
   InkStrokeSchema,
   MaterialAnnotationSchema,
@@ -398,6 +407,7 @@ export const RPC_METHODS = {
       ok: z.boolean(),
       message: z.string(),
       models: z.array(z.string()).optional(),
+      modelNames: z.record(z.string(), z.string()).optional(),
     }),
   }),
   "ai.provider.remove": defineMethod({
@@ -432,6 +442,12 @@ export const RPC_METHODS = {
     input: EmptyInput,
     output: z.array(ChatThreadSchema),
   }),
+  "study.record": defineMethod({
+    name: "study.record",
+    kind: "unary",
+    input: StudyRecordSchema,
+    output: ChatMessageSchema,
+  }),
   "chat.thread.get": defineMethod({
     name: "chat.thread.get",
     kind: "unary",
@@ -446,6 +462,7 @@ export const RPC_METHODS = {
       prompt: z.string().min(1).max(16000),
       providerId: AiProviderIdSchema.optional(),
       model: z.string().min(1).max(160).optional(),
+      effort: ReasoningEffortSchema.optional(),
       contextItems: z.array(ChatContextItemSchema).max(12).optional(),
       /**
        * Regenerate / edit: this user message and everything after it are removed from the
@@ -621,6 +638,76 @@ export const RPC_METHODS = {
     kind: "unary",
     input: z.object({ id: MaterialIdSchema }),
     output: z.object({ deleted: z.boolean() }),
+  }),
+
+  // Handwritten notebooks and the folders that hold them
+  "notebooks.create": defineMethod({
+    name: "notebooks.create",
+    kind: "unary",
+    input: z.object({
+      title: z.string().trim().min(1).max(300),
+      courseId: CourseIdSchema.optional(),
+      folderId: FolderIdSchema.optional(),
+      paper: NotebookPaperSchema.default("lined"),
+    }),
+    output: CourseMaterialSchema,
+  }),
+  "notebooks.update": defineMethod({
+    name: "notebooks.update",
+    kind: "unary",
+    input: z.object({
+      id: MaterialIdSchema,
+      title: z.string().trim().min(1).max(300).optional(),
+      /** null takes the notebook out of its class or folder. */
+      courseId: CourseIdSchema.nullable().optional(),
+      folderId: FolderIdSchema.nullable().optional(),
+      /** Pages can be added or restyled, never removed, so ink stays on its page. */
+      pages: z.array(NotebookPageSchema).min(1).max(500).optional(),
+    }),
+    output: CourseMaterialSchema,
+  }),
+  "notebooks.delete": defineMethod({
+    name: "notebooks.delete",
+    kind: "unary",
+    input: z.object({ id: MaterialIdSchema }),
+    output: z.object({ deleted: z.boolean() }),
+  }),
+  "folders.list": defineMethod({
+    name: "folders.list",
+    kind: "unary",
+    input: EmptyInput,
+    output: z.array(NoteFolderSchema),
+  }),
+  "folders.save": defineMethod({
+    name: "folders.save",
+    kind: "unary",
+    input: z.object({
+      /** Omit to create a folder. */
+      id: FolderIdSchema.optional(),
+      name: z.string().trim().min(1).max(120),
+      courseId: CourseIdSchema.optional(),
+    }),
+    output: NoteFolderSchema,
+  }),
+  "folders.delete": defineMethod({
+    name: "folders.delete",
+    kind: "unary",
+    input: z.object({ id: FolderIdSchema }),
+    output: z.object({ deleted: z.boolean() }),
+  }),
+  // Desk link: each screen says what it has open; the others follow along live.
+  "desk.update": defineMethod({
+    name: "desk.update",
+    kind: "unary",
+    input: z.object({ panes: z.array(DeskPaneSchema).min(1).max(2) }),
+    output: DeskViewSchema,
+  }),
+  "desk.subscribe": defineMethod({
+    name: "desk.subscribe",
+    kind: "stream",
+    input: EmptyInput,
+    /** Every other screen's current view on subscribe, then each change. */
+    output: DeskViewSchema,
   }),
   "annotations.list": defineMethod({
     name: "annotations.list",
@@ -817,6 +904,8 @@ export interface DesktopUpdateActionResult {
 }
 
 export interface HayzenDesktopBridge {
+  readonly browser?: (command: import("./browser.js").BrowserCommand) => Promise<import("./browser.js").BrowserState | undefined>;
+  readonly onBrowser?: (listener: (state: import("./browser.js").BrowserState) => void) => () => void;
   readonly bootstrap: () => Promise<HayzenDesktopBootstrap>;
   readonly openBrightspace: (universityId?: string) => Promise<void>;
   readonly openExternal: (url: string) => Promise<void>;

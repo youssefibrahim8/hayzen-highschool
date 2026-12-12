@@ -1,0 +1,51 @@
+/* iPad companion: a full-screen writing surface, no browser behaviours leaking through. */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--background);
+}
+
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.hz-safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.hz-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The desk behind the pages: quiet, so the paper is what you look at. */
+.hz-desk {
+  background: color-mix(in srgb, var(--muted) 70%, var(--background));
+}
+
+/* Paper: white in light mode, a dimmed warm sheet in dark mode so it doesn't glare. */
+:root {
+  --hz-paper: #fff;
+}
+.dark {
+  --hz-paper: #e9e6dd;
+}
+.hz-paper,
+.hz-desk .hz-pdf-page {
+  background: var(--hz-paper);
+}
+.dark .hz-desk .hz-pdf-page canvas[data-pdf-canvas],
+.dark .hz-paper > img {
+  mix-blend-mode: multiply;
+}

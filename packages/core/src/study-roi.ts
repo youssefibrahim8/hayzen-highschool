@@ -243,7 +243,7 @@ export interface ExamConflictFinding {
 
 /** Detects direct time overlaps, back-to-back exams (< 60 min gap), and 3-exams-in-24h university overload conflicts. */
 export function checkExamConflicts(exams: ReadonlyArray<ExamEvent>): ExamConflictFinding[] {
-  const sorted = [...exams].sort(
+  const sorted = exams.filter(e => !e.deferral?.timeTba).sort(
     (a, b) => a.date.localeCompare(b.date) || clockToMinutes(a.startTime) - clockToMinutes(b.startTime),
   );
   const findings: ExamConflictFinding[] = [];

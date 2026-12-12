@@ -1,15 +1,16 @@
-import type { CourseMaterial, MaterialId, SourceId } from "@hayzen/contracts";
+import type { CourseMaterial, DeskPane, DeskView, MaterialId, SourceId } from "@hayzen/contracts";
 import { isFlashcardDue, naturalCompare, organizeCourseMaterials } from "@hayzen/core";
-import { ChevronRight, FileSearch, Layers, Library, Maximize2, Minimize2, PanelRightClose, Plus, Upload } from "lucide-react";
+import { BrowserTab } from "./BrowserTab";
+import { AppWindow, ChevronRight, FileSearch, Globe, Layers, Maximize2, Minimize2, PanelRightClose, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { EvidencePanel } from "~/components/EvidenceMargin";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { SurfaceLauncher } from "./SurfaceLauncher";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
-import { Switch } from "~/components/ui/switch";
 import { COURSE_COLOR, cx } from "~/lib/format";
-import { clampSideViewWidth, SIDE_VIEW_DEFAULT_WIDTH, useHayzen, useStudy, type SideTab } from "~/state/store";
+import { clampSideViewWidth, SIDE_VIEW_DEFAULT_WIDTH, useHayzen, useStudy, type SideTab, type WindowRect } from "~/state/store";
+import { beginWindowDrag, deskRects } from "./windowDrag";
 import { FlashcardsTab } from "./FlashcardsTab";
 import { MaterialViewer } from "./MaterialViewer";
 import {
@@ -48,25 +49,70 @@ function useMaterialGroups(): ReadonlyArray<CourseGroup> {
   }, [materials, semester?.courses]);
 }
 
-/** Files listed per course in the `+` menu before it points to the full library. */
-const MENU_PER_COURSE = 6;
-
-function TabGlyph({ tab }: { readonly tab: SideTab }) {
+export function TabGlyph({ tab }: { readonly tab: SideTab }) {
   const { materials } = useStudy();
+  if (tab.kind === "browser") return <Globe className="size-3 shrink-0" />;
   if (tab.kind === "flashcards") return <Layers className="size-3 shrink-0" />;
   if (tab.kind === "evidence") return <FileSearch className="size-3 shrink-0" />;
   const mat = materials.find((m) => m.id === tab.materialId);
   return <MaterialIcon material={mat ?? { mimeType: "text/plain" }} className="size-3" />;
 }
 
-/** Tab strip styling adapted from t3code RightPanelTabs (MIT). */
+/** Windows tear off only where there's room for them: wide screens, not the phone-width overlay. */
+const canFloat = () => window.matchMedia("(min-width: 1024px)").matches;
+
+/** A new window's size and spot: about the Side View's width, most of the app's height. */
+export function newWindowRect(sideWidth: number, at?: { readonly x: number; readonly y: number }, cascade = 0): WindowRect {
+  const { desk } = deskRects();
+  const w = Math.round(Math.min(Math.max(sideWidth, 420), 760, desk.w - 32));
+  const h = Math.round(Math.min(desk.h - 48, 820));
+  if (at) return { w, h, x: at.x - Math.min(w / 2, 140), y: at.y - 14 };
+  return { w, h, x: Math.round(desk.x + (desk.w - w) / 2 + cascade * 28), y: Math.round(desk.y + 24 + cascade * 28) };
+}
+
+/**
+ * Tab strip styling adapted from t3code RightPanelTabs (MIT). Dragging a tab far enough out of the
+ * strip tears it off into a window; a floating tab's click works like a taskbar button (restore,
+ * bring forward, or minimize when it's already in front).
+ */
 function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: boolean }) {
-  const { activateTab, closeTab } = useStudy();
+  const { sideView, activateTab, closeTab, floatTab, dockTab, setWindowRect, setWindowMinimized, raiseWindow } = useStudy();
+  const win = sideView.windows[tab.id];
+  const front = win && !win.minimized && Object.values(sideView.windows).every((w) => w === win || w.minimized || w.z < win.z);
+  const tearOff = (e: PointerEvent<HTMLDivElement>) => {
+    if (win || e.button !== 0 || !canFloat() || (e.target as Element).closest("[data-tab-close]")) return;
+    const strip = e.currentTarget.closest('[role="tablist"]')?.getBoundingClientRect();
+    const side = document.querySelector("[data-side-view]")?.getBoundingClientRect();
+    if (!strip || !side) return;
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const far = ev.clientY > strip.bottom + 40 || ev.clientY < strip.top - 24 || ev.clientX < side.left - 24;
+      if (!far) return;
+      stop();
+      const at = { x: ev.clientX, y: ev.clientY };
+      const rect = newWindowRect(sideView.width, at);
+      floatTab(tab.id, rect);
+      beginWindowDrag({ id: tab.id, mode: "move", from: at, start: rect, sideWidth: sideView.width, actions: { dockTab, setWindowRect } });
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  };
+  const onClick = () => {
+    if (!win) activateTab(tab.id);
+    else if (front) setWindowMinimized(tab.id, true);
+    else raiseWindow(tab.id);
+  };
   return (
     <div
       role="tab"
       aria-selected={active}
       data-active-tab={active}
+      onPointerDown={tearOff}
       onAuxClick={(e) => {
         if (e.button === 1) {
           e.preventDefault();
@@ -77,97 +123,36 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
         if (e.button === 1) e.preventDefault();
       }}
       className={cx(
-        "group/tab relative isolate flex h-6 max-w-40 shrink-0 cursor-pointer items-center gap-1 rounded-md pl-1 pr-2 text-xs",
+        "group/tab relative isolate flex h-6 max-w-40 shrink-0 cursor-pointer select-none items-center gap-1 rounded-md pl-1 pr-2 text-xs",
         active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        win && "ring-1 ring-inset ring-border",
+        front && "text-foreground",
       )}
     >
-      <PanelTabCloseButton label={`Close ${tab.title}`} onClick={() => closeTab(tab.id)}>
-        <TabGlyph tab={tab} />
-      </PanelTabCloseButton>
+      <span data-tab-close className="contents">
+        <PanelTabCloseButton label={`Close ${tab.title}`} onClick={() => closeTab(tab.id)}>
+          <TabGlyph tab={tab} />
+        </PanelTabCloseButton>
+      </span>
       <button
         type="button"
-        onClick={() => activateTab(tab.id)}
-        title={tab.title}
-        className="flex min-w-0 cursor-pointer items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
+        onClick={onClick}
+        title={win ? (win.minimized ? `${tab.title}: minimized, click to show` : front ? `${tab.title}: click to minimize` : `${tab.title}: click to bring forward`) : `${tab.title}: drag out to open in its own window`}
+        className="flex min-w-0 cursor-pointer items-center gap-1 before:absolute before:inset-0 before:-z-10 before:rounded-md"
       >
-        <span className="truncate">{tab.title}</span>
+        <span className={cx("truncate", win?.minimized && "italic")}>{tab.title}</span>
+        {win && <AppWindow aria-label="In its own window" className="size-3 shrink-0 opacity-70" />}
       </button>
     </div>
   );
 }
 
-function AddTabMenu({ onBrowseLibrary }: { readonly onBrowseLibrary: () => void }) {
-  const { openMaterialTab, openFlashcardsTab, importFiles } = useStudy();
-  const groups = useMaterialGroups();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
-  const truncated = groups.some((g) => g.items.length > MENU_PER_COURSE);
-  return (
-    <>
-      <Menu>
-        <MenuTrigger render={<Button aria-label="Open in Side View" title="Open material or flashcards" className="shrink-0" size="icon-xs" variant="ghost-muted" />}>
-          <Plus className="size-3.5" />
-        </MenuTrigger>
-        <MenuPopup align="start" side="bottom" sideOffset={6} className="max-w-72">
-          <MenuItem onClick={() => openFlashcardsTab()}>
-            <Layers /> Flashcards
-          </MenuItem>
-          <MenuItem onClick={() => fileInput.current?.click()}>
-            <Upload /> Import file…
-          </MenuItem>
-          {truncated && (
-            <MenuItem onClick={onBrowseLibrary}>
-              <Library /> Browse all {total} in library…
-            </MenuItem>
-          )}
-          {groups.map((g) => (
-            <MenuGroup key={g.key}>
-              <MenuSeparator />
-              <MenuGroupLabel className="flex items-center gap-1.5 font-mono">
-                {g.color && <span aria-hidden className={cx("size-1.5 rounded-full", g.color)} />}
-                {g.label}
-              </MenuGroupLabel>
-              {g.items.slice(0, MENU_PER_COURSE).map((m) => (
-                <MenuItem key={m.id} onClick={() => openMaterialTab(m.id)}>
-                  <MaterialIcon material={m} />
-                  <span className="min-w-0 truncate">{m.fileName}</span>
-                </MenuItem>
-              ))}
-              {g.items.length > MENU_PER_COURSE && (
-                <MenuItem onClick={onBrowseLibrary} className="text-muted-foreground">
-                  <span aria-hidden className="size-4 shrink-0" />
-                  <span className="min-w-0 truncate">{g.items.length - MENU_PER_COURSE} more in {g.label}…</span>
-                </MenuItem>
-              )}
-            </MenuGroup>
-          ))}
-        </MenuPopup>
-      </Menu>
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        hidden
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          e.target.value = "";
-          if (files.length === 0) return;
-          void importFiles(files).then((res) => {
-            const first = res.imported[0];
-            if (first) openMaterialTab(first.id);
-          });
-        }}
-      />
-    </>
-  );
-}
-
-/** Empty Side View: the student's library and deck, one click from anywhere. */
-function Launcher() {
+/** The library: every course file, grouped by course. Flashcards show only once the student has made some. */
+export function StudyLibrary() {
   const groups = useMaterialGroups();
   const { openFlashcardsTab, materialsLoaded } = useStudy();
   const { transport, status, mode } = useHayzen();
-  const [due, setDue] = useState<number | null>(null);
+  const [cards, setCards] = useState<{ readonly total: number; readonly due: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [groupMode, setGroupMode] = useMaterialGroupMode();
@@ -176,8 +161,8 @@ function Launcher() {
     if (!connected) return;
     let alive = true;
     transport.call("flashcards.list", {}).then(
-      (cards) => alive && setDue(cards.filter((c) => isFlashcardDue(c)).length),
-      () => alive && setDue(null),
+      (list) => alive && setCards({ total: list.length, due: list.filter((c) => isFlashcardDue(c)).length }),
+      () => alive && setCards(null),
     );
     return () => {
       alive = false;
@@ -215,23 +200,20 @@ function Launcher() {
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-4">
-      <div className="mb-4 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => openFlashcardsTab()}
-          className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent/50"
-        >
-          <Layers className="size-4 text-muted-foreground" />
-          <span className="min-w-0">
-            <span className="block text-[0.8125rem] font-medium">Flashcards</span>
-            <span className="block text-xs tabular-nums text-muted-foreground">{due === null ? "Review deck" : due === 0 ? "All caught up" : `${due} due now`}</span>
-          </span>
-        </button>
-        <div className="flex flex-col justify-center gap-1 rounded-lg border border-dashed border-border px-3 py-2">
-          <ImportButton label="Import files" size="xs" variant="ghost" className="justify-start px-1" onError={setError} />
-          <span className="px-1 text-[0.68rem] leading-tight text-muted-foreground">or drop PDFs, notes & images anywhere</span>
-        </div>
+    <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3">
+      <div className="mb-2.5 flex items-center gap-1.5">
+        <ImportButton label="Import files" size="xs" variant="outline" onError={setError} />
+        {cards !== null && cards.total > 0 && (
+          <button
+            type="button"
+            onClick={() => openFlashcardsTab()}
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Layers className="size-3.5 shrink-0" />
+            <span>Flashcards</span>
+            {cards.due > 0 && <span className="whitespace-nowrap rounded bg-accent px-1.5 py-0.5 text-[0.68rem] tabular-nums text-foreground">{cards.due} due</span>}
+          </button>
+        )}
       </div>
       {error && <p className="mb-3 rounded-md bg-error-surface px-2.5 py-1.5 text-xs text-destructive-foreground">{error}</p>}
       {groups.length === 0 ? (
@@ -298,121 +280,153 @@ function Launcher() {
   );
 }
 
-// ── Live iPad presence + Follow-Me ───────────────────────────────────────────
-/** Mirrors the server's `DeviceCursor` (`GET /cursors`): the page each paired device has open. */
-interface DeviceCursorView {
-  readonly deviceId: string;
-  readonly deviceName: string;
-  readonly materialId: string;
-  readonly pageNumber: number;
-  readonly updatedAt: string;
-}
-
-const CURSOR_POLL_MS = 3500;
-const CURSOR_FRESH_MS = 15 * 60 * 1000;
+// ── Desk link: the iPad's live view, and this screen's ────────────────────────
 const FOLLOW_KEY = "hayzen.sideView.followIpad";
+const FOLLOW_PANE_KEY = "hayzen.sideView.followPane";
+/** The iPad re-announces its view every minute, so a view this old means it went away. */
+const VIEW_STALE_MS = 150_000;
+const HEARTBEAT_MS = 60_000;
 
-function readFollow(): boolean {
+type FollowPane = "left" | "right" | "both";
+
+function readPref(key: string): string | null {
   try {
-    return localStorage.getItem(FOLLOW_KEY) === "1";
+    return localStorage.getItem(key);
   } catch {
-    return false;
+    return null;
+  }
+}
+function writePref(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore
   }
 }
 
 /**
- * The most recently active paired device's page, polled while the Side View is open in live mode
- * (and re-checked whenever an annotation op arrives). With Follow on, the Side View jumps to it.
+ * The most recently active paired device's view, pushed live over `desk.subscribe` while the Side
+ * View is open in live mode. With Follow on, the Side View opens the same document, page and spot
+ * on the page; when the iPad has lecture and notes side by side, it shows the left, right or both.
  */
 function useIpadFollow(active: boolean) {
   const { transport } = useHayzen();
-  const { onAnnotationOp, openMaterialTab } = useStudy();
-  const [cursor, setCursor] = useState<DeviceCursorView | null>(null);
-  const [follow, setFollowState] = useState(readFollow);
-  const lastApplied = useRef<string | null>(null);
+  const { openMaterialTab } = useStudy();
+  const [view, setView] = useState<DeskView | null>(null);
+  const [follow, setFollowState] = useState(() => readPref(FOLLOW_KEY) === "1");
+  const [pane, setPaneState] = useState<FollowPane>(() => {
+    const saved = readPref(FOLLOW_PANE_KEY);
+    return saved === "left" || saved === "right" ? saved : "both";
+  });
 
   useEffect(() => {
-    if (!active || !transport.httpJson) {
-      setCursor(null);
+    if (!active) {
+      setView(null);
       return;
     }
-    let alive = true;
-    let inFlight = false;
-    const poll = () => {
-      if (inFlight || document.hidden || !transport.httpJson) return;
-      inFlight = true;
-      transport
-        .httpJson<{ cursors?: ReadonlyArray<DeviceCursorView> }>("/cursors")
-        .then(
-          (res) => {
-            if (!alive) return;
-            const now = Date.now();
-            const fresh = (res.cursors ?? [])
-              .filter((c) => c.deviceId !== "desktop" && c.materialId && Number.isFinite(c.pageNumber) && now - Date.parse(c.updatedAt) < CURSOR_FRESH_MS)
-              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-            setCursor((prev) =>
-              prev && fresh && prev.deviceId === fresh.deviceId && prev.materialId === fresh.materialId && prev.pageNumber === fresh.pageNumber ? prev : (fresh ?? null),
-            );
-          },
-          () => alive && setCursor(null),
-        )
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-    poll();
-    const timer = setInterval(poll, CURSOR_POLL_MS);
-    let opTimer: ReturnType<typeof setTimeout> | undefined;
-    const off = onAnnotationOp(() => {
-      clearTimeout(opTimer);
-      opTimer = setTimeout(poll, 250);
+    const off = transport.subscribe("desk.subscribe", {}, (next) => {
+      if (next.deviceId === "desktop") return;
+      setView((prev) => (prev && prev.deviceId !== next.deviceId && prev.updatedAt > next.updatedAt ? prev : next));
     });
+    const stale = setInterval(() => setView((prev) => (prev && Date.now() - Date.parse(prev.updatedAt) > VIEW_STALE_MS ? null : prev)), 30_000);
     return () => {
-      alive = false;
-      clearInterval(timer);
-      clearTimeout(opTimer);
       off();
+      clearInterval(stale);
     };
-  }, [active, transport, onAnnotationOp]);
+  }, [active, transport]);
+
+  const panes = view?.panes ?? [];
+  const shown: ReadonlyArray<DeskPane> = !follow ? [] : panes.length < 2 || pane === "both" ? panes : [panes[pane === "left" ? 0 : 1]!];
+  const shownKey = shown.map((p) => `${p.materialId}#${p.pageNumber}`).join("|");
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  useEffect(() => {
+    // Open the right-hand pane first so the left one ends up the active tab.
+    for (const p of [...shownRef.current].reverse()) openMaterialTab(p.materialId, p.pageNumber, { reveal: false });
+  }, [shownKey, openMaterialTab]);
 
   const setFollow = useCallback((next: boolean) => {
     setFollowState(next);
-    if (!next) lastApplied.current = null;
-    try {
-      localStorage.setItem(FOLLOW_KEY, next ? "1" : "0");
-    } catch {
-      // ignore
-    }
+    writePref(FOLLOW_KEY, next ? "1" : "0");
+  }, []);
+  const setPane = useCallback((next: FollowPane) => {
+    setPaneState(next);
+    writePref(FOLLOW_PANE_KEY, next);
   }, []);
 
-  useEffect(() => {
-    if (!follow || !cursor) return;
-    const key = `${cursor.materialId}#${cursor.pageNumber}`;
-    if (lastApplied.current === key) return;
-    lastApplied.current = key;
-    openMaterialTab(cursor.materialId as MaterialId, Math.max(1, cursor.pageNumber || 1));
-  }, [follow, cursor, openMaterialTab]);
-
-  return { cursor, follow, setFollow };
+  return { view, follow, setFollow, pane, setPane, shown };
 }
 
-function LiveDeviceControl({ cursor, follow, onFollow }: { readonly cursor: DeviceCursorView; readonly follow: boolean; readonly onFollow: (next: boolean) => void }) {
+/** Tells the iPad what's open here, so "Open from computer" there lands on the same page. */
+function useAnnounceDesktopView(active: boolean, tab: SideTab | undefined) {
+  const { transport } = useHayzen();
+  const materialId = active && tab?.kind === "material" ? tab.materialId : undefined;
+  const pageNumber = Math.max(1, tab?.pageNumber ?? 1);
+  useEffect(() => {
+    if (!materialId) return;
+    const send = () => void transport.call("desk.update", { panes: [{ materialId: materialId as MaterialId, pageNumber }] }).catch(() => undefined);
+    const first = setTimeout(send, 300);
+    const beat = setInterval(send, HEARTBEAT_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(beat);
+    };
+  }, [materialId, pageNumber, transport]);
+}
+
+function LiveDeviceControl({
+  view,
+  follow,
+  onFollow,
+  pane,
+  onPane,
+}: {
+  readonly view: DeskView;
+  readonly follow: boolean;
+  readonly onFollow: (next: boolean) => void;
+  readonly pane: FollowPane;
+  readonly onPane: (next: FollowPane) => void;
+}) {
   const { materials } = useStudy();
-  const mat = materials.find((m) => m.id === cursor.materialId);
-  const where = `${mat?.title ?? "a material"} · p.${cursor.pageNumber}`;
+  const titleOf = (p: DeskPane | undefined) => (p ? `${materials.find((m) => m.id === p.materialId)?.title ?? "a material"} · p.${p.pageNumber}` : "");
+  const where = view.panes.map(titleOf).join(" and ");
+  const split = view.panes.length === 2;
+  const name = view.deviceName || "iPad";
   return (
-    <div className="flex shrink-0 items-center gap-1.5 pr-1" title={`${cursor.deviceName} is on ${where}`}>
-      <span className="flex items-center gap-1 text-[0.68rem] font-medium text-success">
+    <div className="flex shrink-0 items-center gap-1 pr-1">
+      {follow && split && (
+        <div role="radiogroup" aria-label={`Which side of ${name} to show`} className="flex items-center rounded-md bg-muted/70 p-0.5 text-[0.68rem]">
+          {(["left", "right", "both"] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="radio"
+              aria-checked={pane === p}
+              title={p === "both" ? where : titleOf(view.panes[p === "left" ? 0 : 1])}
+              onClick={() => onPane(p)}
+              className={cx("h-5 cursor-pointer rounded px-1.5 capitalize", pane === p ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        aria-pressed={follow}
+        onClick={() => onFollow(!follow)}
+        title={follow ? `Showing the page ${name} is on (${where}). Click to stop.` : `${name} is on ${where}. Click to show the same page here.`}
+        className={cx(
+          "flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[0.68rem] font-medium transition-colors",
+          follow ? "bg-success/10 text-success" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+        )}
+      >
         <span aria-hidden className="relative flex size-1.5">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" />
+          {follow && <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" />}
           <span className="relative inline-flex size-1.5 rounded-full bg-success" />
         </span>
-        <span className="max-w-24 truncate max-sm:hidden">Live on {cursor.deviceName || "iPad"}</span>
-      </span>
-      <label className="flex cursor-pointer items-center gap-1 text-[0.68rem] text-muted-foreground hover:text-foreground">
-        Follow
-        <Switch size="sm" checked={follow} onCheckedChange={onFollow} aria-label={`Follow ${cursor.deviceName || "iPad"}`} />
-      </label>
+        <span className="max-w-28 truncate">{follow ? `Following ${name}` : `Follow ${name}`}</span>
+      </button>
     </div>
   );
 }
@@ -483,8 +497,9 @@ function ResizeHandle({ width, onLive, onCommit }: { readonly width: number; rea
   );
 }
 
-function TabContent({ tab, active }: { readonly tab: SideTab; readonly active: boolean }): ReactNode {
+export function TabContent({ tab, active }: { readonly tab: SideTab; readonly active: boolean }): ReactNode {
   switch (tab.kind) {
+    case "browser": return <BrowserTab tab={tab} active={active} />;
     case "material":
       return <MaterialViewer tab={tab} />;
     case "flashcards":
@@ -495,26 +510,21 @@ function TabContent({ tab, active }: { readonly tab: SideTab; readonly active: b
 }
 
 /**
- * Resizable multi-tab right panel: course materials, flashcards and citation evidence side by side
- * with the workspace. Layout & ergonomics adapted from t3code PreviewPanelShell + RightPanelTabs (MIT).
+ * Resizable multi-tab panel: course materials, flashcards and citation evidence beside Plan and Ask,
+ * or with `desk` the whole of Study mode.
+ * Layout & ergonomics adapted from t3code PreviewPanelShell + RightPanelTabs (MIT).
  */
-export function SideView() {
-  const { sideView, setSideViewOpen, setSideViewMaximized, setSideViewWidth } = useStudy();
+export function SideView({ desk = false }: { readonly desk?: boolean }) {
+  const { sideView, setSideViewOpen, setSideViewMaximized, setSideViewWidth, floatTab, activateTab } = useStudy();
   const { mode } = useHayzen();
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
-  const ipad = useIpadFollow(mode === "live" && sideView.open);
+  const open = desk || sideView.open;
+  const ipad = useIpadFollow(mode === "live" && open);
+  const activeTab = sideView.tabs.find((t) => t.id === sideView.activeTabId);
+  useAnnounceDesktopView(mode === "live" && open, activeTab);
   const stripRef = useRef<HTMLDivElement>(null);
-  // "Browse all in library" shows the Launcher over the open tabs without closing them.
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const prevSideView = useRef(sideView);
-
-  // Any tab action (open, activate, close — even re-focusing the same tab) leaves the library;
-  // resizing or maximizing does not.
-  useEffect(() => {
-    const prev = prevSideView.current;
-    prevSideView.current = sideView;
-    if (prev !== sideView && prev.width === sideView.width && prev.maximized === sideView.maximized) setLibraryOpen(false);
-  }, [sideView]);
+  const previousTab = useRef<string | null>(null);
+  const [launcherKey, setLauncherKey] = useState(0);
 
   // Keep the stored width inside the window when it shrinks.
   useEffect(() => {
@@ -538,60 +548,108 @@ export function SideView() {
     }
   }, [sideView.open, sideView.maximized]);
 
-  if (!sideView.open) return null;
+  if (!open) return null;
   const width = liveWidth ?? sideView.width;
-  const maximized = sideView.maximized;
-  const showLauncher = libraryOpen || !sideView.tabs.some((t) => t.id === sideView.activeTabId);
+  const maximized = desk || sideView.maximized;
+  // Floating tabs keep their place in the strip but show in their own windows, not here.
+  const docked = sideView.tabs.filter((t) => !sideView.windows[t.id]);
+  const showLauncher = !docked.some((t) => t.id === sideView.activeTabId);
+  const showSurfaces = () => {
+    if (!showLauncher) previousTab.current = sideView.activeTabId;
+    activateTab(null);
+    setLauncherKey(key => key + 1);
+  };
+  const dismissSurfaces = () => {
+    const tab = docked.find(t => t.id === previousTab.current) ?? docked.at(-1);
+    if (tab) activateTab(tab.id);
+    else if (!desk) setSideViewOpen(false);
+  };
+  const popOut = () => {
+    if (!sideView.activeTabId || showLauncher) return;
+    floatTab(sideView.activeTabId, newWindowRect(sideView.width, undefined, Object.keys(sideView.windows).length % 6));
+  };
+  // Following an iPad with lecture and notes side by side: show both, the way the iPad does.
+  // The same document on both sides is one tab, so it shows once.
+  const splitTabs =
+    ipad.shown.length === 2 && !showLauncher && ipad.shown[0]!.materialId !== ipad.shown[1]!.materialId
+      ? ipad.shown.flatMap((p) => {
+          const tab = docked.find((t) => t.kind === "material" && t.materialId === p.materialId);
+          return tab ? [tab] : [];
+        })
+      : [];
+
+  const windowFilled = Object.values(sideView.windows).some((w) => !w.minimized && w.snapped === "fill");
 
   return (
     <aside
-      aria-label="Side View"
+      aria-label={desk ? "Desk" : "Side View"}
       data-side-view
       data-maximized={maximized || undefined}
       style={maximized ? undefined : ({ width: `${width}px` } as CSSProperties)}
       className={cx(
         "enter relative flex h-full min-h-0 min-w-0 flex-col bg-background",
         maximized ? "flex-1" : "shrink-0 border-l border-border",
-        "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-full! max-lg:border-l-0 max-lg:shadow-lg/20",
+        !desk && "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-full! max-lg:border-l-0 max-lg:shadow-lg/20",
       )}
     >
-      {!maximized && <ResizeHandle width={width} onLive={setLiveWidth} onCommit={setSideViewWidth} />}
+      {!maximized && !windowFilled && <ResizeHandle width={width} onLive={setLiveWidth} onCommit={setSideViewWidth} />}
       <div className="flex h-10 flex-none items-center gap-1 border-b border-border/70 pl-2 pr-1.5">
         <div
           ref={stripRef}
           role="tablist"
           aria-label="Side View tabs"
-          className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex h-full min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {sideView.tabs.map((tab) => (
             <SideViewTab key={tab.id} tab={tab} active={!showLauncher && tab.id === sideView.activeTabId} />
           ))}
-          <AddTabMenu onBrowseLibrary={() => setLibraryOpen(true)} />
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {ipad.cursor && <LiveDeviceControl cursor={ipad.cursor} follow={ipad.follow} onFollow={ipad.setFollow} />}
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            className="max-lg:hidden"
-            onClick={() => setSideViewMaximized(!maximized)}
-            aria-label={maximized ? "Restore Side View" : "Maximize Side View"}
-            title={maximized ? "Restore" : "Maximize"}
-          >
-            {maximized ? <Minimize2 /> : <Maximize2 />}
-          </Button>
-          <Button size="icon-xs" variant="ghost-muted" onClick={() => setSideViewOpen(false)} aria-label="Close Side View" title="Close Side View">
-            <PanelRightClose />
-          </Button>
+        <Button aria-label="Open a surface" title="Open a surface" size="icon-xs" variant="ghost-muted" className="shrink-0" onClick={showSurfaces}>
+          <Plus className="size-3.5" />
+        </Button>
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {ipad.view && <LiveDeviceControl view={ipad.view} follow={ipad.follow} onFollow={ipad.setFollow} pane={ipad.pane} onPane={ipad.setPane} />}
+          {!showLauncher && splitTabs.length !== 2 && (
+            <Button size="icon-xs" variant="ghost-muted" className="max-lg:hidden" onClick={popOut} aria-label="Open in its own window" title="Open in its own window (or drag the tab out)">
+              <AppWindow />
+            </Button>
+          )}
+          {!desk && (
+            <>
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                className="max-lg:hidden"
+                onClick={() => setSideViewMaximized(!maximized)}
+                aria-label={maximized ? "Restore Side View" : "Maximize Side View"}
+                title={maximized ? "Restore" : "Maximize"}
+              >
+                {maximized ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+              <Button size="icon-xs" variant="ghost-muted" onClick={() => setSideViewOpen(false)} aria-label="Close Side View" title="Close Side View">
+                <PanelRightClose />
+              </Button>
+            </>
+          )}
         </div>
       </div>
       {/* Iframes swallow pointer events; a shield keeps the resize drag smooth over PDFs. */}
       {liveWidth !== null && <div aria-hidden className="absolute inset-0 top-10 z-30 cursor-col-resize" />}
       <div className="flex min-h-0 flex-1 flex-col">
-        {showLauncher && <Launcher />}
-        {/* Tabs stay mounted under the library so their viewer/review state survives a browse. */}
-        {(!showLauncher || libraryOpen) &&
-          sideView.tabs.map((tab) => {
+        {showLauncher && <SurfaceLauncher key={launcherKey} library={<StudyLibrary />} onDismiss={dismissSurfaces} />}
+        {splitTabs.length === 2 && (
+          <div className="@container flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 flex-1 flex-col @xl:flex-row">
+              {splitTabs.map((tab, i) => (
+                <div key={tab.id} className={cx("flex min-h-0 min-w-0 flex-1 flex-col", i === 1 && "border-t border-border @xl:border-t-0 @xl:border-l")}>
+                  <MaterialViewer tab={tab} showTitle />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {splitTabs.length !== 2 &&
+          docked.map((tab) => {
             const active = !showLauncher && tab.id === sideView.activeTabId;
             return (
               <div key={tab.id} role="tabpanel" hidden={!active} className={cx("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}>

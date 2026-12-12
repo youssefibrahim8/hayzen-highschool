@@ -27,6 +27,8 @@ export const EAGER_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const QUERY_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  syllabus: ["consolidate_course", "material_list", "material_read_pages"],
+  outline: ["consolidate_course", "material_outline", "material_read_pages"],
   pdf: ["material_list", "material_outline", "material_search", "material_read_pages"],
   slide: ["material_list", "material_outline", "material_search", "material_read_pages"],
   slides: ["material_list", "material_outline", "material_search", "material_read_pages"],

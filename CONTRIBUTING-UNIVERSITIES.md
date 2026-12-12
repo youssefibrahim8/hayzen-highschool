@@ -5,8 +5,8 @@ Hayzen is designed so any student from any university can add first-class suppor
 | Layer | Supported Reusable Drivers | Examples |
 | --- | --- | --- |
 | **LMS** (courses, live grades, assignments, quizzes, syllabi) | `brightspace_d2l` *(Canvas & Moodle drivers welcome!)* | Carleton, uOttawa, Waterloo, McGill, TMU, Queen's |
-| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb` | Carleton Central, McGill Minerva, Dalhousie, MUN, hundreds of Banner schools |
-| **Degree Audit** (remaining graduation requirements, major CGPA) | `uachieve_audit` | Carleton myAudit, uOttawa, dozens of uAchieve schools |
+| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs` | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, and many schools with a "Student Center" |
+| **Degree Audit** (remaining graduation requirements, major CGPA) | `uachieve_audit`, `peoplesoft_cs` | uAchieve: Carleton myAudit. PeopleSoft "My Academic Requirements": uOttawa |
 
 ## High Schools
 
@@ -53,6 +53,11 @@ mcgill: {
   },
 },
 ```
+
+   For a PeopleSoft Campus Solutions school, copy the `uottawa` entry instead: `sis` and `audit` take the
+   `peoplesoft_cs` driver with your school's `origin`, `componentBase` (the `/psc/<site>/EMPLOYEE/SA/c/`
+   prefix you see in Student Center URLs) and component names. Set `failingGrades` / `zeroPointGrades`
+   if your school has non-letter failing grades that count in the GPA.
 
 3. Run tests and typecheck:
    ```bash

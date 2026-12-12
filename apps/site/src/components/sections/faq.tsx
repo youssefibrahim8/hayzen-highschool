@@ -30,12 +30,12 @@ const QA: { q: string; a: ReactNode }[] = [
     ),
   },
   {
-    q: "Can I read slides and make flashcards inside Hayzen?",
-    a: "Yes. Open the resizable Side View alongside your chat to read PDF, PPTX, DOCX, and Markdown course materials, search across them with local BM25 full-text search, save semantic highlights, review FSRS spaced-repetition flashcards, or drag any file straight into chat as an AI context chip.",
+    q: "Can I read my lectures inside Hayzen?",
+    a: "Yes. Study opens the PDFs, slides, Word files and notes your courses posted, two side by side if you like. You can search across all of them, highlight and write on them, and drag one into Ask to ask about it.",
   },
   {
     q: "Does it work on iPad or my phone?",
-    a: "Hayzen runs on your laptop and includes a zero-App-Store iPad companion over local Wi-Fi. Scan the pairing QR code from Settings, open it in Safari, and tap Share → Add to Home Screen for live Apple Pencil ink and Follow-Me page sync—no Mac or Apple Developer account required. A phone app comes later.",
+    a: "Yes, through your laptop. Scan the pairing QR code from Settings on the same Wi-Fi, open it in Safari and tap Add to Home Screen. The iPad gets lectures beside a notebook for Apple Pencil, and a phone gets Today, your courses and Ask. There's no App Store app, and no Mac or developer account needed.",
   },
   {
     q: "Can the AI change my grades or submit things?",
@@ -51,8 +51,8 @@ export function Faq() {
   return (
     <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-4 py-24 sm:py-32">
       <p className="eyebrow text-center">FAQ</p>
-      <h2 className="mt-3 text-center font-display text-4xl font-bold tracking-[-0.03em] sm:text-5xl">Questions students ask</h2>
-      <div className="mt-12 divide-y divide-white/[0.07] border-y border-white/[0.07]">
+      <h2 className="mt-3 text-center font-display text-4xl font-bold sm:text-5xl">Questions students ask</h2>
+      <div className="mt-12 divide-y-[1.5px] divide-border border-y-[1.5px] border-border">
         {QA.map(({ q, a }) => (
           <details key={q} className="group py-1">
             <summary className="flex cursor-pointer list-none items-center gap-4 py-4 text-[17px] font-medium [&::-webkit-details-marker]:hidden">

@@ -1,7 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { HayzenRpcError, type AnnotationOp, type SemesterOrigin } from "@hayzen/contracts";
 import { KeyedLock } from "@hayzen/core";
-import { SqliteEngine } from "../db/sqlite-engine.js";
+import type { SqliteEngine } from "../db/sqlite-engine.js";
 import type { SemesterStore } from "../interfaces.js";
 
 interface WorkerResponse {
@@ -92,8 +92,6 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
 
   if (options.workerScriptPath) {
     spawnWorker();
-  } else {
-    directEngine = new SqliteEngine(options.dataDir);
   }
 
   const call = <T>(op: string, ...args: unknown[]): Promise<T> => {
@@ -137,7 +135,11 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     }
     return lock.run("sqlite", async () => {
       if (!directEngine) {
-        throw new HayzenRpcError("Unavailable", "SQLite store is closed.");
+        if (closed) throw new HayzenRpcError("Unavailable", "SQLite store is closed.");
+        // Loaded on first use so a worker-backed store never pulls node:sqlite onto the main thread.
+        const { SqliteEngine } = await import("../db/sqlite-engine.js");
+        if (closed) throw new HayzenRpcError("Unavailable", "SQLite store is closed.");
+        directEngine = new SqliteEngine(options.dataDir);
       }
       const fn = (directEngine as unknown as Record<string, (...a: unknown[]) => unknown>)[op];
       if (typeof fn !== "function") {
@@ -147,8 +149,10 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     });
   };
 
+  let deferredRevision: number | null = null;
   const notifyAnnotation = (op: AnnotationOp) => { for (const l of annotationListeners) { try { l(op); } catch {} } };
   const notify = async (revision: number, knownOrigin?: SemesterOrigin) => {
+    if (deferredRevision !== null && revision >= deferredRevision) deferredRevision = null;
     if (closed || listeners.size === 0) return;
     let origin: SemesterOrigin;
     if (knownOrigin) {
@@ -309,19 +313,39 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
     renameThread: (threadId, title) => call("renameThread", threadId, title),
     setThreadPinned: (threadId, pinned) => call("setThreadPinned", threadId, pinned),
     deleteThread: (threadId) => call("deleteThread", threadId),
+    recordStudy: (input) => call("recordStudy", input),
     appendMessage: (message) => call("appendMessage", message),
     truncateThread: (threadId, fromMessageId) => call("truncateThread", threadId, fromMessageId),
 
     listMaterials: (courseId) => call("listMaterials", courseId),
     getMaterial: (id) => call("getMaterial", id),
     getMaterialBySha256: (sha256, courseId) => call("getMaterialBySha256", sha256, courseId),
-    async upsertMaterial(material, pages) { const r = await call<{ material: typeof material; revision: number }>("upsertMaterial", material, pages); void notify(r.revision); return r.material; },
+    async upsertMaterial(material, pages, options) {
+      const r = await call<{ material: typeof material; revision: number }>("upsertMaterial", material, pages);
+      if (options?.notify === false) {
+        deferredRevision = Math.max(deferredRevision ?? 0, r.revision);
+      } else {
+        deferredRevision = null;
+        void notify(r.revision);
+      }
+      return r.material;
+    },
+    flushNotifications() {
+      if (deferredRevision === null) return;
+      const rev = deferredRevision;
+      deferredRevision = null;
+      void notify(rev);
+    },
     async deleteMaterial(id) { const r = await call<{ deleted: boolean; revision: number }>("deleteMaterial", id); if (r.deleted) void notify(r.revision); return r.deleted; },
+    listFolders: () => call("listFolders"),
+    async upsertFolder(folder) { const r = await call<{ folder: typeof folder; revision: number }>("upsertFolder", folder); void notify(r.revision); return r.folder; },
+    async deleteFolder(id) { const r = await call<{ deleted: boolean; revision: number }>("deleteFolder", id); if (r.deleted) void notify(r.revision); return r.deleted; },
     readMaterialPages: (materialId, startPage, endPage) => call("readMaterialPages", materialId, startPage, endPage),
     searchMaterials: (input) => call("searchMaterials", input),
     listAnnotations: (filter) => call("listAnnotations", filter),
-    async upsertAnnotation(input) { const r = await call<{ annotation: Awaited<ReturnType<SemesterStore["upsertAnnotation"]>>["annotation"]; op: AnnotationOp; revision: number }>("upsertAnnotation", input); notifyAnnotation(r.op); void notify(r.revision); return { annotation: r.annotation, op: r.op }; },
-    async deleteAnnotation(id, deviceId) { const r = await call<{ deleted: boolean; op?: AnnotationOp; revision: number }>("deleteAnnotation", id, deviceId); if (r.op) notifyAnnotation(r.op); void notify(r.revision); return { deleted: r.deleted, ...(r.op ? { op: r.op } : {}) }; },
+    // Ink streams on annotations.subscribe; a semester revision event per stroke would make every client refetch the whole semester.
+    async upsertAnnotation(input) { const r = await call<{ annotation: Awaited<ReturnType<SemesterStore["upsertAnnotation"]>>["annotation"]; op: AnnotationOp; revision: number }>("upsertAnnotation", input); notifyAnnotation(r.op); return { annotation: r.annotation, op: r.op }; },
+    async deleteAnnotation(id, deviceId) { const r = await call<{ deleted: boolean; op?: AnnotationOp; revision: number }>("deleteAnnotation", id, deviceId); if (r.op) notifyAnnotation(r.op); return { deleted: r.deleted, ...(r.op ? { op: r.op } : {}) }; },
     listAnnotationOps: (sinceSeq, materialId) => call("listAnnotationOps", sinceSeq, materialId),
     subscribeAnnotations(listener) { annotationListeners.add(listener); return () => { annotationListeners.delete(listener); }; },
     listFlashcards: (filter) => call("listFlashcards", filter),
@@ -337,7 +361,7 @@ export function createSqliteSemesterStore(options: SqliteStoreOptions): Semester
         worker = null;
         rejectAllPending(new HayzenRpcError("Unavailable", "SQLite store closed."));
         await w.terminate().catch(() => undefined);
-      } else if (directEngine) {
+      } else if (!options.workerScriptPath) {
         await lock.run("sqlite", async () => {
           directEngine?.close();
           directEngine = null;

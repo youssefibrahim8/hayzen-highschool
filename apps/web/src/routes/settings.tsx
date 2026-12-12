@@ -24,6 +24,7 @@ import {
   Monitor,
   Moon,
   Plug,
+  QrCode as QrCodeIcon,
   RefreshCw,
   RotateCcw,
   Star,
@@ -86,6 +87,11 @@ import { errorMessage } from "~/rpc/client";
 import { downloadText } from "~/lib/download";
 import { THEME_PRESETS, type ThemeSwatch } from "~/lib/themes";
 import { ThemeGallery } from "~/components/ThemeGallery";
+import { QrCode } from "~/components/QrCode";
+import { ProviderLogo } from "~/components/ProviderLogo";
+import { modelFullName } from "~/components/chat/modelName";
+import { isReady, useProviderList } from "~/components/chat/providers";
+import { providerList } from "~/components/chat/providerList";
 import { useThemeGallery } from "~/lib/useThemeGallery";
 import { themePreference, useHayzen, useNow, useStudy, useUi, type ThemePreference } from "~/state/store";
 
@@ -902,6 +908,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
 
 // ── AI providers ─────────────────────────────────────────────────────────────
 function KeyBadge({ p }: { readonly p: ProviderConfig }) {
+  if (p.unavailable) return <Badge variant="outline" size="sm">Status unavailable</Badge>;
   if (!p.requiresKey) {
     return (
       <Badge variant="secondary" size="sm">
@@ -920,7 +927,9 @@ function KeyBadge({ p }: { readonly p: ProviderConfig }) {
   );
 }
 
-function DefaultButton({ id, onChanged }: { readonly id: AiProviderId; readonly onChanged: () => void }) {
+type ProviderChanged = (saved?: ProviderConfig) => void;
+
+function DefaultButton({ id, onChanged, onError }: { readonly id: AiProviderId; readonly onChanged: ProviderChanged; readonly onError: (message: string) => void }) {
   const { transport } = useHayzen();
   const [busy, setBusy] = useState(false);
   return (
@@ -931,10 +940,9 @@ function DefaultButton({ id, onChanged }: { readonly id: AiProviderId; readonly 
       onClick={async () => {
         setBusy(true);
         try {
-          await transport.call("ai.provider.save", { id, isDefault: true, enabled: true });
-          onChanged();
-        } catch {
-          // Non-fatal; list reload will surface provider state
+          onChanged(await transport.call("ai.provider.save", { id, isDefault: true, enabled: true }));
+        } catch (e) {
+          onError(errorMessage(e));
         } finally {
           setBusy(false);
         }
@@ -950,7 +958,7 @@ function ChatGptCard({
   onChanged,
 }: {
   readonly provider: ProviderConfig | undefined;
-  readonly onChanged: () => void;
+  readonly onChanged: ProviderChanged;
 }) {
   const { transport } = useHayzen();
   const [status, setStatus] = useState<ChatGptAuthStatus | null>(null);
@@ -972,8 +980,9 @@ function ChatGptCard({
     setBusy(true);
     setError(null);
     try {
-      setStatus(await transport.call(method));
-      onChanged();
+      const next = await transport.call(method);
+      setStatus(next);
+      onChanged(provider && { ...provider, enabled: next.signedIn, hasKey: next.signedIn, accountEmail: next.email, isDefault: next.signedIn && provider.isDefault });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -981,14 +990,15 @@ function ChatGptCard({
     }
   };
 
-  const waiting = busy || status?.inProgress;
+  const signedIn = provider && !provider.unavailable ? provider.hasKey : status?.signedIn;
+  const email = provider?.accountEmail ?? status?.email;
   return (
     <SettingsGroup divided={false} className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-md space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground">ChatGPT plan</h3>
-            {status?.signedIn && (
+            {signedIn && (
               <Badge variant="success" size="sm">
                 Signed in
               </Badge>
@@ -1000,23 +1010,23 @@ function ChatGptCard({
             )}
           </div>
           <p className="text-xs leading-normal text-muted-foreground">
-            {status?.signedIn
-              ? `Signed in${status.email ? ` as ${status.email}` : ""}. Hayzen uses your existing subscription.`
+            {signedIn
+              ? `Signed in${email ? ` as ${email}` : ""}. Hayzen uses your existing subscription.`
               : "Sign in once with your ChatGPT account — no API key, nothing extra to pay for."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {status?.signedIn ? (
+          {signedIn ? (
             <>
-              {provider && !provider.isDefault && <DefaultButton id="chatgpt_oauth" onChanged={onChanged} />}
+              {provider && !provider.isDefault && <DefaultButton id="chatgpt_oauth" onChanged={onChanged} onError={setError} />}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act("ai.chatgpt.signOut")}>
                 <LogOut /> Sign out
               </Button>
             </>
           ) : (
-            <Button size="sm" disabled={!!waiting} onClick={() => void act("ai.chatgpt.signIn")}>
-              {waiting ? <Spinner /> : <LogIn />}
-              {waiting ? "Waiting for browser sign-in…" : "Sign in with ChatGPT"}
+            <Button size="sm" disabled={busy} onClick={() => void act("ai.chatgpt.signIn")}>
+              {busy ? <Spinner /> : <LogIn />}
+              {busy ? "Waiting for browser sign-in…" : "Sign in with ChatGPT"}
             </Button>
           )}
         </div>
@@ -1041,7 +1051,7 @@ const PROVIDER_BLURB: Partial<Record<AiProviderId, string>> = {
   gemini: "Google Gemini with your AI Studio API key.",
 };
 
-function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly onChanged: () => void }) {
+function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly onChanged: ProviderChanged }) {
   const { transport } = useHayzen();
   const [open, setOpen] = useState(p.isDefault);
   const [apiKey, setApiKey] = useState("");
@@ -1052,20 +1062,27 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const showBaseUrl = p.id === "ollama" || p.id === "openai_compat";
-  const ready = p.enabled && (p.hasKey || !p.requiresKey);
+  const ready = isReady(p);
+  const cli = p.id === "agy_cli" || p.id === "claude_cli" || p.id === "codex_cli";
 
   useEffect(() => {
     setModel(p.model);
     setBaseUrl(p.baseUrl ?? "");
   }, [p.model, p.baseUrl]);
 
-  const dirty = apiKey.length > 0 || model !== p.model || (showBaseUrl && baseUrl !== (p.baseUrl ?? ""));
+  const dirty = (!p.enabled && !p.requiresKey) || apiKey.length > 0 || model !== p.model || (showBaseUrl && baseUrl !== (p.baseUrl ?? ""));
 
   const save = async () => {
     setBusy("save");
     setError(null);
+    setResult(null);
     try {
-      await transport.call("ai.provider.save", {
+      if (cli && !p.enabled) {
+        const probe = await transport.call("ai.provider.test", { id: p.id });
+        setResult(probe);
+        if (!probe.ok) return;
+      }
+      const saved = await transport.call("ai.provider.save", {
         id: p.id,
         enabled: true,
         ...(apiKey ? { apiKey } : {}),
@@ -1073,7 +1090,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
         ...(showBaseUrl ? { baseUrl: baseUrl.trim() } : {}),
       });
       setApiKey(""); // write-only: never kept in the renderer
-      onChanged();
+      onChanged(saved);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1088,7 +1105,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
     try {
       const r = await transport.call("ai.provider.test", { id: p.id });
       setResult({ ok: r.ok, message: r.message });
-      if (r.models && r.models.length > 0) setModels(r.models);
+      if (r.models?.length && (!cli || r.models.length > 1)) setModels(r.models);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1100,9 +1117,9 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
     setBusy("remove");
     setError(null);
     try {
-      await transport.call("ai.provider.remove", { id: p.id });
+      const removed = await transport.call("ai.provider.remove", { id: p.id });
       setResult(null);
-      onChanged();
+      onChanged(removed);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1124,6 +1141,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
           className={cx("size-3.5 flex-none text-muted-foreground transition-transform", open && "rotate-90")}
         />
         <span className={cx("size-1.5 flex-none rounded-full", ready ? "bg-success" : "border border-muted-foreground/60")} />
+        <ProviderLogo id={p.id} />
         <span className="text-sm font-medium text-foreground">{p.label}</span>
         <KeyBadge p={p} />
         {p.isDefault && (
@@ -1161,12 +1179,12 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
               {modelOptions ? (
                 <Select value={model} onValueChange={(v) => v && setModel(v)}>
                   <SelectTrigger size="sm" aria-label="Default model">
-                    <SelectValue>{model}</SelectValue>
+                    <SelectValue>{modelFullName(model)}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {modelOptions.map((m) => (
                       <SelectItem key={m} value={m}>
-                        {m}
+                        {modelFullName(m)}
                       </SelectItem>
                     ))}
                   </SelectPopup>
@@ -1199,7 +1217,7 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
           {result && (
             <Alert variant={result.ok ? "success" : "error"}>
               {result.ok ? <CheckCircle2 /> : <AlertCircle />}
-              <AlertTitle>{result.ok ? "Connection works" : "Connection failed"}</AlertTitle>
+              <AlertTitle>{result.ok ? cli ? "CLI detected" : "Connection works" : "Connection failed"}</AlertTitle>
               <AlertDescription>{result.message}</AlertDescription>
             </Alert>
           )}
@@ -1225,7 +1243,12 @@ function ProviderCard({ p, onChanged }: { readonly p: ProviderConfig; readonly o
               {busy === "test" ? <Spinner /> : <Zap />}
               {busy === "test" ? "Testing…" : "Test connection"}
             </Button>
-            {!p.isDefault && ready && <DefaultButton id={p.id} onChanged={onChanged} />}
+            {!p.isDefault && ready && <DefaultButton id={p.id} onChanged={onChanged} onError={setError} />}
+            {ready && cli && (
+              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void remove()}>
+                Disable
+              </Button>
+            )}
             {p.requiresKey && p.hasKey && (
               <Button
                 size="sm"
@@ -1263,32 +1286,8 @@ const PROVIDER_GROUPS: ReadonlyArray<{
 ];
 
 function AiProviders() {
-  const { transport, mode } = useHayzen();
-  const [providers, setProviders] = useState<ReadonlyArray<ProviderConfig> | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const aliveRef = useRef(true);
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
-
-  const load = useCallback(() => {
-    transport.call("ai.providers.list").then(
-      (l) => {
-        if (!aliveRef.current) return;
-        setProviders(l);
-        setError(null);
-      },
-      (e) => {
-        if (!aliveRef.current) return;
-        setError(errorMessage(e));
-      },
-    );
-  }, [transport]);
-  useEffect(load, [load]);
+  const { mode } = useHayzen();
+  const { providers, error, refresh: load } = useProviderList();
 
   if (mode === "offline") {
     return (
@@ -1305,10 +1304,13 @@ function AiProviders() {
   return (
     <div className="space-y-4">
       <ChatGptCard provider={chatgpt} onChanged={load} />
-      {error && (
+      {(error || providers?.some(p => p.unavailable)) && (
         <Alert variant="error">
           <AlertCircle />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>
+            {error ?? "Couldn't check some connections."}{" "}
+            <button type="button" className="underline" onClick={() => void load()}>Retry</button>
+          </AlertDescription>
         </Alert>
       )}
       {PROVIDER_GROUPS.map((g) => {
@@ -1346,24 +1348,55 @@ interface PairedDeviceView {
   readonly lastSeenAt: string;
 }
 
+interface LanTargetView {
+  readonly address: string;
+  readonly label: string;
+  readonly kind: string;
+  readonly url: string;
+  readonly ipadUrl?: string;
+}
+
+interface LanStatusView {
+  readonly lanEnabled: boolean;
+  readonly lanPort: number | null;
+  readonly lanUrls: ReadonlyArray<string>;
+  readonly lanTargets?: ReadonlyArray<LanTargetView>;
+}
+
 interface PairingGrantView {
   readonly code: string;
   readonly expiresAt: string;
+  readonly lanEnabled?: boolean;
+  readonly lanPort?: number | null;
   readonly lanUrls: ReadonlyArray<string>;
   readonly ipadUrls?: ReadonlyArray<string>;
+  readonly lanTargets?: ReadonlyArray<LanTargetView>;
+}
+
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${min}:${String(sec).padStart(2, "0")}`;
 }
 
 function DevicesGroup() {
   const { transport, mode } = useHayzen();
   const [devices, setDevices] = useState<ReadonlyArray<PairedDeviceView>>([]);
+  const [lanStatus, setLanStatus] = useState<LanStatusView | null>(null);
   const [grant, setGrant] = useState<PairingGrantView | null>(null);
+  const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
+  const [justPairedName, setJustPairedName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lanBusy, setLanBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(() => Date.now());
   const now = useNow();
 
   const aliveRef = useRef(true);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const knownDeviceIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -1376,23 +1409,101 @@ function DevicesGroup() {
     if (mode === "offline" || !transport.httpJson) return;
     transport
       .httpJson<{ devices: PairedDeviceView[] }>("/devices")
-      .then((res) => aliveRef.current && setDevices(res.devices ?? []))
+      .then((res) => {
+        if (!aliveRef.current) return;
+        setDevices(res.devices ?? []);
+      })
       .catch(() => undefined);
   }, [mode, transport]);
 
-  useEffect(loadDevices, [loadDevices]);
+  const loadLanStatus = useCallback(() => {
+    if (mode === "offline" || !transport.httpJson) return;
+    transport
+      .httpJson<LanStatusView>("/pair/status")
+      .then((res) => {
+        if (aliveRef.current) setLanStatus(res);
+      })
+      .catch(() => undefined);
+  }, [mode, transport]);
 
-  const createGrant = async () => {
+  useEffect(() => {
+    loadDevices();
+    loadLanStatus();
+  }, [loadDevices, loadLanStatus]);
+
+  const grantRemainingMs = grant ? Date.parse(grant.expiresAt) - tick : 0;
+  const grantExpired = Boolean(grant && grantRemainingMs <= 0);
+
+  // Countdown tick + auto-detect when the iPad redeems the active QR code.
+  useEffect(() => {
+    const httpJson = transport.httpJson;
+    if (!grant || mode === "offline" || !httpJson) return;
+    setTick(Date.now());
+    const clockTimer = setInterval(() => setTick(Date.now()), 1000);
+    const pollTimer = setInterval(() => {
+      if (Date.now() >= Date.parse(grant.expiresAt)) return;
+      httpJson<{ devices: PairedDeviceView[] }>("/devices")
+        .then((res) => {
+          if (!aliveRef.current) return;
+          const next = res.devices ?? [];
+          setDevices(next);
+          const added = next.find((d) => !knownDeviceIdsRef.current.has(d.deviceId));
+          if (added) {
+            knownDeviceIdsRef.current = new Set(next.map((d) => d.deviceId));
+            setGrant(null);
+            setJustPairedName(added.deviceName);
+          }
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => {
+      clearInterval(clockTimer);
+      clearInterval(pollTimer);
+    };
+  }, [grant, mode, transport]);
+
+  const showQrCode = async () => {
     if (!transport.httpJson) return;
     setBusy(true);
     setError(null);
+    setJustPairedName(null);
     try {
+      if (!lanStatus?.lanEnabled) {
+        const nextLan = await transport.httpJson<LanStatusView>("/pair/lan", {
+          method: "POST",
+          body: { enabled: true },
+        });
+        if (aliveRef.current) setLanStatus(nextLan);
+      }
+      knownDeviceIdsRef.current = new Set(devices.map((d) => d.deviceId));
       const res = await transport.httpJson<PairingGrantView>("/pair/grant", { method: "POST" });
+      if (!aliveRef.current) return;
       setGrant(res);
+      setTick(Date.now());
+      setSelectedAddress(res.lanTargets?.[0]?.address ?? null);
     } catch (e) {
-      setError(errorMessage(e));
+      if (aliveRef.current) setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      if (aliveRef.current) setBusy(false);
+    }
+  };
+
+  const toggleLan = async (enabled: boolean) => {
+    if (!transport.httpJson) return;
+    setLanBusy(true);
+    setError(null);
+    try {
+      const next = await transport.httpJson<LanStatusView>("/pair/lan", {
+        method: "POST",
+        body: { enabled },
+      });
+      if (!aliveRef.current) return;
+      setLanStatus(next);
+      if (!enabled) setGrant(null);
+    } catch (e) {
+      if (aliveRef.current) setError(errorMessage(e));
+    } finally {
+      if (aliveRef.current) setLanBusy(false);
     }
   };
 
@@ -1407,10 +1518,13 @@ function DevicesGroup() {
     }
   };
 
-  const origin = transport.httpOrigin?.() ?? null;
+  const targets = grant?.lanTargets ?? [];
+  const activeTarget =
+    targets.find((t) => t.address === selectedAddress) ?? targets[0] ?? null;
   const ipadUrl =
+    activeTarget?.ipadUrl ??
     grant?.ipadUrls?.[0] ??
-    (grant && origin ? `${origin}/ipad?code=${encodeURIComponent(grant.code)}` : null);
+    null;
 
   const copyUrl = async () => {
     if (!ipadUrl) return;
@@ -1438,39 +1552,143 @@ function DevicesGroup() {
       <SettingsGroup>
         <SettingsRow
           title="Pair an iPad or tablet"
-          description="Open Hayzen's fullscreen Apple Pencil companion in iPad Safari (Share → Add to Home Screen) — no Apple Developer account or cloud needed."
+          description="Scan a QR code with the iPad Camera, then add Hayzen to the Home Screen for a full-screen Apple Pencil notebook. No App Store or cloud needed."
           control={
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void createGrant()}>
-              {busy ? <Spinner /> : <Tablet />}
-              {grant ? "New pairing code" : "Generate pairing link"}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void showQrCode()}>
+              {busy ? <Spinner /> : <QrCodeIcon />}
+              {grant ? "New QR code" : "Show QR code"}
             </Button>
           }
         />
 
+        {justPairedName && !grant && (
+          <div className="flex items-center gap-2 bg-success/10 px-4 py-2.5 text-xs text-success-foreground">
+            <CheckCircle2 className="size-4 flex-none text-success" />
+            <span>
+              Paired <strong>{justPairedName}</strong>. Tap Safari&apos;s Share &rarr; Add to Home Screen on your iPad for fullscreen mode.
+            </span>
+          </div>
+        )}
+
         {grant && (
-          <div className="space-y-2 bg-muted/20 px-4 py-3 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted-foreground">One-time code (5 min):</span>
-              <code className="rounded bg-card px-2 py-0.5 font-mono text-sm font-semibold text-foreground ring-1 ring-border">
-                {grant.code}
-              </code>
-              {ipadUrl && (
-                <Button size="xs" variant="outline" className="ml-auto" onClick={() => void copyUrl()}>
-                  {copied ? <Check className="text-success" /> : <Copy />}
-                  {copied ? "Copied link" : "Copy iPad link"}
-                </Button>
-              )}
-            </div>
-            {ipadUrl && (
-              <p className="break-all font-mono text-[0.7rem] text-muted-foreground">{ipadUrl}</p>
-            )}
-            {grant.lanUrls.length === 0 && (
-              <p className="text-[0.72rem] text-warning-foreground">
-                Listening on loopback only right now. Launch Hayzen with <code className="font-mono">HAYZEN_ALLOW_LAN=1</code> (or create <code className="font-mono">lan-pairing.enabled</code> in your data folder) to expose over local Wi-Fi.
-              </p>
+          <div className="bg-muted/20 px-4 py-4">
+            {ipadUrl ? (
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                <div className="relative flex-none self-center sm:self-start">
+                  <div
+                    className={cx(
+                      "overflow-hidden rounded-xl bg-white p-2 shadow-xs ring-1 ring-border transition-opacity dark:folder:bg-[#e9e6dd] dark:folder:ring-0 dark:folder:[--qr-paper:#e9e6dd]",
+                      grantExpired && "opacity-25",
+                    )}
+                  >
+                    <QrCode value={ipadUrl} size={172} label="iPad pairing QR code" />
+                  </div>
+                  {grantExpired && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-xl bg-background/70 p-2 text-center">
+                      <span className="text-xs font-medium text-foreground">Code expired</span>
+                      <Button size="xs" variant="default" disabled={busy} onClick={() => void showQrCode()}>
+                        <RefreshCw /> Refresh QR
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-2.5 text-xs">
+                  <span className="block font-medium text-foreground folder:font-display folder:text-base folder:font-bold">Scan with your iPad Camera</span>
+
+                  <ol className="list-decimal space-y-1 pl-4 text-muted-foreground folder:list-none folder:space-y-2.5 folder:pl-0 folder:text-[0.8125rem] folder:text-foreground/85">
+                    {[
+                      <>Make sure your iPad is on the same Wi-Fi network.</>,
+                      <>Point the Camera app at the QR code and tap the Safari banner.</>,
+                      <>
+                        Tap <strong className="font-medium text-foreground folder:font-bold">Share &rarr; Add to Home Screen</strong>, then open Hayzen from the Home Screen. It runs full screen and stays paired.
+                      </>,
+                    ].map((step, i) => (
+                      <li key={i} className="folder:flex folder:items-start folder:gap-3">
+                        <span className="hidden size-6 flex-none place-items-center rounded-[7px] border-[1.5px] border-input bg-(--surface-raised) text-[0.7rem] font-bold text-foreground folder:grid">{i + 1}</span>
+                        <span className="folder:pt-0.5">{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+
+                  <span className="block font-mono text-[0.72rem] text-muted-foreground">{grantExpired ? "Expired" : `Expires in ${formatCountdown(grantRemainingMs)}`}</span>
+
+                  {targets.length > 1 && (
+                    <div className="space-y-1 pt-0.5">
+                      <div className="text-[0.7rem] text-muted-foreground">Network address</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {targets.map((t) => {
+                          const active = t.address === activeTarget?.address;
+                          return (
+                            <button
+                              key={t.address}
+                              type="button"
+                              onClick={() => setSelectedAddress(t.address)}
+                              className={cx(
+                                "rounded-md border px-2 py-1 font-mono text-[0.68rem] transition-colors",
+                                active
+                                  ? "border-primary bg-primary/10 text-foreground"
+                                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {t.label} · {t.address}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button size="xs" variant="outline" onClick={() => void copyUrl()}>
+                      {copied ? <Check className="text-success" /> : <Copy />}
+                      {copied ? "Copied link" : "Copy link"}
+                    </Button>
+                    <Button size="xs" variant="ghost" onClick={() => setGrant(null)}>
+                      Hide
+                    </Button>
+                    <span className="ml-auto text-[0.68rem] text-muted-foreground">
+                      Code:{" "}
+                      <code className="rounded bg-card px-1.5 py-0.5 font-mono text-foreground ring-1 ring-border">
+                        {grant.code.replace(/^(\d{3})(\d{3})$/, "$1 $2")}
+                      </code>
+                    </span>
+                  </div>
+
+                  <p className="text-[0.68rem] text-muted-foreground">
+                    If your firewall asks, allow Hayzen on private networks.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2 text-xs">
+                <p className="font-medium text-warning-foreground">
+                  No Wi-Fi or local network address detected.
+                </p>
+                <p className="text-muted-foreground">
+                  Connect this computer to Wi-Fi (same network as your iPad), then click <strong>New QR code</strong>.
+                </p>
+              </div>
             )}
           </div>
         )}
+
+        <SettingsRow
+          title="Allow iPad over local Wi-Fi"
+          description={
+            lanStatus?.lanEnabled
+              ? `Listening on local Wi-Fi (port ${lanStatus.lanPort ?? 47821}) for paired tablets only. Settings, AI keys, and MCP stay loopback-only.`
+              : "Off (loopback only). Turns on automatically when you show a QR code."
+          }
+          control={
+            <Switch
+              checked={lanStatus?.lanEnabled ?? false}
+              disabled={lanBusy}
+              onCheckedChange={(checked) => void toggleLan(checked)}
+              aria-label="Allow iPad over local Wi-Fi"
+            />
+          }
+        />
 
         {devices.map((d) => (
           <SettingsRow
@@ -1704,6 +1922,7 @@ function DataGroup() {
               onClick={() =>
                 void run("wipe", async () => {
                   await transport.call("data.wipeAll", { confirm: "DELETE_MY_DATA" });
+                  providerList(transport).clear();
                   setWipeOpen(false);
                   setConfirmText("");
                   clearContextItems();

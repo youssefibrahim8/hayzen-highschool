@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Copy, Download as DownloadIcon } from "lucide-react";
 import { PLATFORM_NAME, useLatestRelease, type Platform } from "@/lib/release";
 import { REPO_URL, RELEASES_URL, USER_GUIDE_URL } from "@/lib/site";
+import celebrate from "@/assets/mascot/celebrate.webp";
 import { OsIcon } from "./download-button";
 
 const FROM_SOURCE = `git clone ${REPO_URL}.git
@@ -16,7 +17,7 @@ function CopyBlock({ text }: { text: string }) {
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
   return (
     <div className="relative">
-      <pre className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-black/50 p-5 pr-14 font-mono text-[13px] leading-7 text-white/75">
+      <pre className="overflow-x-auto rounded-xl border-[1.5px] border-border bg-black p-5 pr-14 font-mono text-[13px] leading-7 text-white/75">
         {text.split("\n").map((line) => (
           <div key={line}>
             <span className="select-none text-highlight">$ </span>
@@ -36,7 +37,7 @@ function CopyBlock({ text }: { text: string }) {
             })
             .catch(() => undefined);
         }}
-        className="absolute right-3 top-3 inline-flex size-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/60 transition-colors hover:text-white"
+        className="absolute right-3 top-3 inline-flex size-9 items-center justify-center rounded-lg border-[1.5px] border-border bg-black text-white/60 transition-colors hover:text-white"
         aria-label={copied ? "Copied" : "Copy commands"}
       >
         {copied ? <Check className="size-4 text-ok" /> : <Copy className="size-4" />}
@@ -51,10 +52,10 @@ export function Download() {
 
   return (
     <section id="download" className="relative scroll-mt-24 border-t border-white/[0.06]">
-      <div className="dot-grid absolute inset-0 -z-10 [mask-image:radial-gradient(ellipse_at_center,black,transparent_70%)]" />
       <div className="mx-auto max-w-4xl px-4 py-24 text-center sm:py-32">
+        <img src={celebrate} alt="" width={256} height={256} className="mascot mx-auto mb-4 w-32" />
         <p className="eyebrow">Download</p>
-        <h2 className="mt-3 font-display text-4xl font-bold tracking-[-0.03em] sm:text-6xl">Get Hayzen.</h2>
+        <h2 className="mt-3 font-display text-4xl font-bold sm:text-6xl">Get Hayzen.</h2>
         <p className="mx-auto mt-4 max-w-[52ch] text-[16px] leading-relaxed text-muted-foreground">
           Free for every student, forever. Windows, macOS and Linux.
         </p>
@@ -71,7 +72,7 @@ export function Download() {
                   <div className="mt-4 space-y-2">
                     {assets.length === 0 && <p className="text-[13px] text-muted-foreground">Not in this release yet.</p>}
                     {assets.map((a) => (
-                      <a key={a.url} href={a.url} className="flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-[13.5px] transition-colors hover:border-white/25 hover:bg-white/[0.04]">
+                      <a key={a.url} href={a.url} className="flex items-center gap-2 rounded-lg border-[1.5px] border-border px-3 py-2.5 text-[13.5px] transition-colors hover:border-white/25 hover:bg-white/[0.04]">
                         <DownloadIcon className="size-3.5 text-highlight" aria-hidden />
                         {a.label}
                         <span className="ml-auto font-mono text-[11px] text-white/35">{a.sizeMb} MB</span>
@@ -96,7 +97,7 @@ export function Download() {
           <div className="mx-auto mt-10 max-w-2xl text-left">
             <div className="card p-6 sm:p-7">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="rounded-full bg-warn/15 px-2.5 py-1 font-mono text-[11px] text-warn">
+                <span className="rounded-md border-[1.5px] border-border px-2.5 py-1 font-mono text-[11px] text-foreground">
                   {release.status === "loading" ? "Checking for releases…" : "First installer coming soon"}
                 </span>
                 <a href={RELEASES_URL} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-[13.5px] text-muted-foreground hover:text-foreground">

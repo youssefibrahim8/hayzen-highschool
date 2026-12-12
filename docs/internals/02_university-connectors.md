@@ -9,6 +9,7 @@ Most universities authenticate their LMS (Brightspace / Canvas), Student Informa
 Hayzen gives each university one isolated persistent Electron session partition (`persist:hayzen-brightspace-<universityId>`) in [`apps/desktop/src/browser-session.ts`](../../apps/desktop/src/browser-session.ts):
 1. The student signs in **once** through their university's real login & MFA page inside an on-demand Electron `BrowserWindow` (destroyed immediately on close). Hayzen never sees or stores their university password.
 2. During background sync (`university.syncAll`), Hayzen opens a **single hidden `BrowserWindow`** in that same partition, performs same-origin `fetch(..., { credentials: "include" })` calls so `SameSite=Lax/Strict` session cookies are always sent honestly, and destroys the hidden window in `endSync()` (`0 MB` idle RAM).
+3. **Staying signed in across restarts (2026-12-07):** Brightspace (`d2lSessionVal`) and the IdP (e.g. `cufed.carleton.ca`) use expiry-less session cookies, and Chromium never writes those to the partition's on-disk store, even with `persist:`. So the bridge saves an OS-encrypted snapshot of the partition's session cookies a second after any of them change, and puts them back before the first request of the next launch (every cookie-touching call awaits `getReadySession`). Snapshots older than 12 hours are dropped; the university still decides whether the session is alive.
 
 ## Platform Drivers & Hard-Won Implementation Traps
 
@@ -46,6 +47,20 @@ Verified live against Carleton Central (`central.carleton.ca/prod/`):
 - Always enter `${audit.origin}${audit.listPath}` (`/selfservice/audit/list.html`) directly so Chromium completes the `/selfservice` SAML POST in one hop, and treat `/saml/(login|sso)` URLs or `name="SAMLRequest"|"SAMLResponse"|"wresult"` HTML as `redirectedToSso` rather than an empty audit list.
 - Once authenticated, sync locates the newest `read.html?...` link via `parseUAchieveLatestAuditLink` and parses requirement groups via `parseUAchieveAuditHtml`.
 
+### Oracle PeopleSoft Campus Solutions — `peoplesoft_cs`
+Verified live against uOttawa uoCampus (`www.uocampus.uottawa.ca/psc/csprpr9www/EMPLOYEE/SA/c/`, 2026-12-12):
+- **Connection rows are slots, not vendors.** PeopleSoft fills the existing `banner_sis` (SIS) and `uachieve_audit` (degree audit) rows, which the UI already labels "SIS Portal" / "Degree Audit". This avoids a SQLite migration; the manifest's `driver` decides how each slot syncs.
+- **Use `/psc/`, not `/psp/`.** `/psp/` is the portal frame around an iframe; `/psc/` returns the bare component HTML that the parsers read.
+- **Read field ids, not tables.** Every value is an element with an id `FIELD$row` (`MTG_SCHED$3`, `CRSE_NAME$12`) inside many layout tables. [`packages/core/src/peoplesoft.ts`](../../packages/core/src/peoplesoft.ts) indexes ids in one pass. Rows with a blank `DERIVED_CLS_DTL_CLASS_NBR` continue the previous class. Status icons carry their meaning only in `<img alt>` ("Taken", "In Progress").
+- **Server-side page state.** Each response carries `ICSID` + `ICStateNum`; a postback must echo the hidden fields of the page it came from, with `ICAction` set to the button id (term grid: `DERIVED_SSS_SCT_SSR_PB_GO` + `SSR_DUMMY_RECV1$sels$0=<row>`). Requests run strictly in sequence, and choosing another term needs a fresh GET first.
+- **SAML landing script.** Silent re-entry goes component → Entra `saml2` → POST to `/psc/.../s/WEBLIB_PTBR.ISCRIPT1.FieldFormula.IScript_StartPage` → the component. That landing script is same-origin, so `isSsoBouncePath` treats it as a hop rather than "landed". `?cmd=logout` is a logout URL and is never followed. PeopleSoft does not need Banner's clear-origin-cookies step.
+- **Transcript from My Course History, not View My Grades.** One GET lists every course; View My Grades needs one postback per term. Computed CGPA matches the official uoCampus figure only when rows whose repeat code is "R - Repeat - Prior attempt" count for neither GPA nor credit, and `EIN`/`ABS` count as 0 points with their units (manifest `zeroPointGrades`). The cumulative rows on View My Grades are positional (`STATS_CUMS$n`), and their row numbers shift when a term has no grades, so never read them by index.
+- **Exams.** My Exam Schedule lists midterms and finals. Split exams appear as one row per room (or with `<br>` between rooms); they are merged into one exam. The class cell is `ABC 1234-A00<br>(classNbr)`.
+- **Degree audit needs "Expand All".** My Academic Requirements collapses satisfied groups with no status in the HTML. Posting `DERIVED_SAA_DPR_SSS_EXPAND_ALL` returns every group with an explicit "Satisfied:" / "Not Satisfied:" and a "Units: x required, y taken, z needed" line.
+- **Holds** come from the Student Center Holds box (`DERIVED_SSS_SCL_LS_PORT_HOLDS_LINK` up to the To Do box). `SSS_SRVCINDS` answers "You are not authorized" for students. Only the "No Holds." state has been seen live.
+- **Language is fixed at sign-on.** `languageCd=` on a `/psc/` URL does not switch an existing session. Parsers key on ids and accept French values where values drive decisions, but French sessions are unverified.
+- **uOttawa Brightspace:** `/d2l/login` redirects straight to Entra (no SSO button needed), and every `classlist` route returns 403 for students, so the manifest sets no `instructorRoleIds`.
+
 ## High Schools
 
 School profiles carry `level: "university" | "secondary"`. Secondary profiles have no `sis`/`audit`, so the SIS, exams, CGPA and Degree screens stay hidden; `letterGrades` + `failingGrade` give them their own grade labels.
@@ -69,7 +84,7 @@ School profiles carry `level: "university" | "secondary"`. Secondary profiles ha
 
 ## Adding a New University or Platform Driver
 
-- **Adding a university that uses existing drivers (Brightspace / Banner / uAchieve):** Follow [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) and add a manifest entry in [`packages/core/src/universities.ts`](../../packages/core/src/universities.ts).
+- **Adding a university that uses existing drivers (Brightspace / Banner / PeopleSoft / uAchieve):** Follow [CONTRIBUTING-UNIVERSITIES.md](../../CONTRIBUTING-UNIVERSITIES.md) and add a manifest entry in [`packages/core/src/universities.ts`](../../packages/core/src/universities.ts).
 - **Adding a new platform driver (e.g. Canvas, Moodle, Workday, DegreeWorks):**
   1. Add the driver kind to `PlatformDriverKindSchema` in [`packages/contracts/src/domain.ts`](../../packages/contracts/src/domain.ts).
   2. Write pure, zero-DOM parsers in `packages/core/src/` with unit tests using anonymized fixtures (never commit real student data).

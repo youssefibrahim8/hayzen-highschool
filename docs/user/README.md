@@ -19,11 +19,15 @@ The first time you open Hayzen, a one-page setup asks for two things: your unive
 To connect later, or to sign in again:
 
 1. Open **Settings → University** (or click the **University** status pill at the bottom of the sidebar) and choose your school.
-2. Click **Sign in & sync** to open your university's official login page (including Duo / MFA) and immediately run a sync once authenticated. Hayzen never sees or stores your university password.
+2. Click **Sign in & sync** to open your university's official login page (including Duo / MFA) and immediately run a sync once authenticated. Hayzen never sees or stores your university password. The sign-in window's title bar starts with the address of the site you are on, so you can check it is your university's login site before typing your password.
 3. On single-SSO schools like **Carleton University**, that one login automatically syncs:
    - **Brightspace** — active courses, assignments, quizzes, live gradebook, announcements, course content files, and syllabus excerpts
    - **Carleton Central** — weekly class timetable (buildings, rooms, instructors, CRNs), official exam schedule (including seat rows), official final grades & CGPA, academic standing, and holds
    - **myAudit** — degree audit progress and remaining graduation requirements
+
+   At the **University of Ottawa**, the same single Microsoft sign-in syncs Brightspace plus:
+   - **uoCampus** — weekly class timetable (rooms, instructors, class numbers), official midterm and final exam schedule (every room for split exams), official final grades & CGPA from your course history, and holds
+   - **My Academic Requirements** (uoCampus) — degree requirements, units still needed, and the courses that would satisfy them
 
 **How Hayzen keeps your course list honest and clean:**
 - **Honest session checks:** Hayzen checks whether a live session cookie exists in its isolated browser partition without spawning hidden windows or exposing cookies. If your university SSO expires, Hayzen marks the connection as needing sign-in rather than faking a successful sync.
@@ -56,17 +60,19 @@ Hayzen pairs your AI workspace with a resizable **Side View** (`Ctrl+J` / `⌘+J
 
 Use your iPad as a fullscreen **Apple Pencil** companion synced live over your local Wi-Fi—no App Store, Mac, or Apple Developer account required.
 
-For security, Hayzen listens on loopback (`127.0.0.1`) only by default. To pair an iPad:
+For security, Hayzen stays loopback-only (`127.0.0.1`) until you turn on iPad pairing. To connect your iPad:
 
-1. **Enable local Wi-Fi pairing** (choose either method, then restart Hayzen):
-   - Launch Hayzen with the environment variable `HAYZEN_ALLOW_LAN=1`, **or**
-   - Create an empty file named `lan-pairing.enabled` inside your `hayzen-data/` folder.
-2. Make sure your laptop and iPad are on the same local Wi-Fi (or Tailscale) network.
-3. On your laptop, open **Settings → iPad & Tablets** (Devices) and click **Generate pairing link** to mint a 5-minute single-use pairing code and QR link.
-4. On your iPad, scan the QR code (or open the `/ipad` link) in **Safari**, then tap **Share → Add to Home Screen** to launch the fullscreen companion.
-5. Annotate lecture slides with **Apple Pencil** and use **Follow-Me** sync to mirror your active page between iPad and laptop in real time.
+1. Make sure your computer and iPad are on the same local Wi-Fi (or Tailscale) network. Hayzen does not encrypt the link between them, so pair on a network you trust, such as your home Wi-Fi, or over Tailscale (which encrypts it), and not on public Wi-Fi.
+2. On your computer, open **Settings → iPad & Tablets** and click **Show QR code** (this automatically enables local Wi-Fi access for paired tablets; if your OS firewall prompts, allow Hayzen on private networks).
+3. Point your iPad's **Camera** app at the QR code and tap the **Safari** banner — it pairs automatically with a 5-minute single-use code.
+4. Safari then asks you to tap **Share → Add to Home Screen**. Open Hayzen from your Home Screen: it runs full screen and is already paired (the Home Screen app takes over the pairing from Safari).
+5. Write on lecture PDFs with **Apple Pencil**. A finger scrolls and pinches to zoom; tap the hand button to write with a finger instead.
+6. Take notes in **notebooks**: open the library, pick your class and tap **+** for a new notebook (lined, grid, dotted or blank paper). Add pages at the end of a notebook, and group notebooks into folders per class.
+7. Tap the **side by side** button to put the lecture on the left and your notes on the right. Drag the bar between them to resize.
+8. Turn on **Follow** in the desktop Side View to keep it on the same page and spot as the iPad; with two sides open, pick **Left**, **Right** or **Both**. The other way round, tap the computer button on the iPad to open whatever the desktop has open.
+9. Pick the **lasso**, circle part of a slide or your own handwriting, and ask about it. The answer appears on the iPad and the conversation is saved in Ask Hayzen on your computer. On the desktop, **Ask about an area** does the same from the viewer.
 
-Paired devices only receive scoped study access (materials, annotations, and flashcards—never AI keys, university cookies, or grade edits). You can revoke any paired device immediately from **Settings → iPad & Tablets**.
+Paired devices only receive scoped study access (materials, notebooks, annotations, flashcards, and asking Hayzen about what you circled — never AI keys, university cookies, MCP, other chat threads, or grade edits). Questions asked from the iPad use the AI provider set up on your computer. You can toggle local Wi-Fi access off or revoke any paired device anytime in **Settings → iPad & Tablets**.
 
 ## 4. Choose Any AI Provider (Zero API Key Needed)
 

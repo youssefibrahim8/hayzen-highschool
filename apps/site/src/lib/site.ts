@@ -20,7 +20,7 @@ export const UNIVERSITIES = [
   {
     id: "uottawa",
     name: "University of Ottawa",
-    systems: ["Brightspace"],
-    note: "uOttawa grade scale built in. uoZone is next.",
+    systems: ["Brightspace", "uoCampus", "Academic Requirements"],
+    note: "One uOttawa Microsoft sign-in covers all three.",
   },
 ] as const;

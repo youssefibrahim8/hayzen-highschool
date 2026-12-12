@@ -1,5 +1,5 @@
 import type { Connection, ConnectionProvider, UniversityId } from "@hayzen/contracts";
-import { getUniversity, isBannerHomeUrl, isBrightspaceHomeUrl } from "./universities.js";
+import { getUniversity, isBrightspaceHomeUrl, isPeopleSoftHomeUrl, isSisHomeUrl } from "./universities.js";
 
 /**
  * Pure, zero-DOM URL predicates, SSO page classifiers, and connection state transition helpers.
@@ -17,12 +17,15 @@ const IDP_PATH_PATTERN =
   /\/adfs\/ls(?:\/|;|$)|\/cas\/(?:login|wsfedredirect)(?:\/|;|$)|\/idp\/profile\/saml2|\/shibboleth(?:\.sso)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/saml/i;
 
 const SSO_BOUNCE_PATH_PATTERN =
-  /\/saml\/(?:login|sso)(?:\/|;|$)|\/general\/loginroute(?:\.html)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/|twbkwbis\.p_(?:idm_logout|logout|wwwlogin|vallogin)|\/ssomanager\//i;
+  /\/saml\/(?:login|sso)(?:\/|;|$)|\/general\/loginroute(?:\.html)?(?:\/|;|$)|\/d2l\/login(?:\/|;|$)|\/d2l\/lp\/auth\/|twbkwbis\.p_(?:idm_logout|logout|wwwlogin|vallogin)|\/ssomanager\/|IScript_StartPage(?:$|[/;?])/i;
 
 const LOGOUT_PATH_PATTERN =
   /twbkwbis\.p_(?:idm_logout|logout)|\/d2l\/logout(?:\/|;|$)|\/cas\/logout(?:\/|;|$)|\/saml\/logout(?:\/|;|$)|\/slo(?:\/|;|$)/i;
 
-const LOGOUT_QUERY_PATTERN = /wsignout1\.0|(?:^|[?&])wa=wsignout/i;
+const LOGOUT_QUERY_PATTERN = /wsignout1\.0|(?:^|[?&])wa=wsignout|(?:^|[?&])cmd=logout\b/i;
+
+/** PeopleSoft's own sign-in form (`?cmd=login`) is a bounce, never an authenticated landing. */
+const LOGIN_QUERY_PATTERN = /(?:^|[?&])cmd=login\b/i;
 
 /** True when a URL belongs to an Identity Provider, MFA prompt, or login bounce endpoint. */
 export function isSsoIdpUrl(url: string, universityId?: UniversityId): boolean {
@@ -51,9 +54,13 @@ export function isSsoBouncePath(url: string): boolean {
   if (!url) return false;
   try {
     const parsed = new URL(url);
-    return SSO_BOUNCE_PATH_PATTERN.test(parsed.pathname) || LOGOUT_QUERY_PATTERN.test(parsed.search);
+    return (
+      SSO_BOUNCE_PATH_PATTERN.test(parsed.pathname) ||
+      LOGOUT_QUERY_PATTERN.test(parsed.search) ||
+      LOGIN_QUERY_PATTERN.test(parsed.search)
+    );
   } catch {
-    return SSO_BOUNCE_PATH_PATTERN.test(url) || LOGOUT_QUERY_PATTERN.test(url);
+    return SSO_BOUNCE_PATH_PATTERN.test(url) || LOGOUT_QUERY_PATTERN.test(url) || LOGIN_QUERY_PATTERN.test(url);
   }
 }
 
@@ -104,9 +111,12 @@ export function isPlatformSignInCompleteUrl(
     case "brightspace":
       return isBrightspaceHomeUrl(url, universityId);
     case "banner_sis":
-      return isBannerHomeUrl(url, universityId);
+      return isSisHomeUrl(url, universityId);
     case "uachieve_audit":
-      return Boolean(uni.audit && isPortalOriginReady(url, uni.audit.origin));
+      if (!uni.audit) return false;
+      return uni.audit.driver === "peoplesoft_cs"
+        ? isPeopleSoftHomeUrl(url, uni.audit.origin, uni.audit.componentBase)
+        : isPortalOriginReady(url, uni.audit.origin);
     case "google_classroom":
       // Classroom signs in through the system browser (OAuth), never the embedded sign-in window.
       return false;

@@ -13,6 +13,7 @@ import {
   type CourseMaterial,
   type Flashcard,
   type FlashcardId,
+  type FolderId,
   type FsrsRating,
   type InkStroke,
   type MaterialAnnotation,
@@ -20,6 +21,7 @@ import {
   type MaterialPage,
   type MaterialSearchHit,
   type NormalizedRect,
+  type NoteFolder,
   type SemesterView,
 } from "@hayzen/contracts";
 import { scheduleFlashcardReview, segmentTextDocument } from "@hayzen/core";
@@ -339,6 +341,34 @@ export function deleteMaterialDb(
     db.exec("ROLLBACK;");
     throw err;
   }
+}
+
+export function listFoldersDb(db: DatabaseSync): NoteFolder[] {
+  const rows = db.prepare("SELECT json FROM note_folders ORDER BY updated_at DESC").all() as Array<{ json: string }>;
+  return rows.map((r) => JSON.parse(r.json) as NoteFolder);
+}
+
+export function upsertFolderDb(
+  db: DatabaseSync,
+  bumpRevision: () => number,
+  folder: NoteFolder,
+): { folder: NoteFolder; revision: number } {
+  db.prepare(
+    `INSERT INTO note_folders (id, course_id, updated_at, json) VALUES (?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET course_id = excluded.course_id, updated_at = excluded.updated_at, json = excluded.json`,
+  ).run(folder.id, folder.courseId ?? null, folder.updatedAt, JSON.stringify(folder));
+  return { folder, revision: bumpRevision() };
+}
+
+export function deleteFolderDb(
+  db: DatabaseSync,
+  bumpRevision: () => number,
+  getRevision: () => number,
+  id: FolderId,
+): { deleted: boolean; revision: number } {
+  const res = db.prepare("DELETE FROM note_folders WHERE id = ?").run(id);
+  const deleted = Number(res.changes) > 0;
+  return { deleted, revision: deleted ? bumpRevision() : getRevision() };
 }
 
 const MAX_READ_PAGES_RANGE = 50;

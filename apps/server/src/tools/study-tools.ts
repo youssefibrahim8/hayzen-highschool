@@ -4,12 +4,12 @@ import {
   AnnotationIdSchema,
   AnnotationLayerSchema,
   AnnotationTagSchema,
-  CourseIdSchema,
+  CourseIdSchema, ExamIdSchema, ExamEventSchema, ClockTimeSchema, IsoDateSchema,
   FlashcardIdSchema,
   FsrsRatingSchema,
   MaterialIdSchema,
 } from "@hayzen/contracts";
-import { checkExamConflicts, computeWorkloadHeatmap, rankStudyRoi } from "@hayzen/core";
+import { deferralGuides, checkExamConflicts, computeWorkloadHeatmap, rankStudyRoi } from "@hayzen/core";
 import type { HayzenToolDef } from "./registry.js";
 
 function defineStudyTool<Schema extends z.ZodObject<z.ZodRawShape>>(
@@ -27,6 +27,55 @@ const MAX_MATERIAL_READ_TOTAL_CHARS = 24_000;
  * detection, cheat-sheet compilation, and grounded instructor email drafting.
  */
 export const STUDY_TOOLS = [
+  defineStudyTool({
+    name: "university_guide",
+    description: "Official university guide for exam deferral, absence and deadlines. Verify the live policy.",
+    readOnly: true,
+    inputSchema: z.object({}),
+    async execute(_, store) {
+      const { universityId } = await store.getSettings();
+      const url = Object.hasOwn(deferralGuides,universityId) ? deferralGuides[universityId] : null;
+      const guide = universityId === "carleton"
+        ? "For finals and take-home exams use the Registrar's Online Deferral Application. Check the deadline of three business days after the original exam or take-home deadline. Do not email documents."
+        : universityId === "uottawa" ? "See A-8.6 and the Declaration of Absence from an Examination. Check faculty-specific procedures and whether the situation is a scheduling conflict." : null;
+      return { data: { universityId, url, guide, checked: "2026-12-12", instructions: "Check eligibility, evidence, fees, deadlines and faculty exceptions at the official source. Submission is not approval. Never submit on behalf of students." },
+        sourceIds: [], summary: "University deferral guidance" };
+    },
+  }) as unknown as HayzenToolDef,
+  defineStudyTool({
+    name: "propose_exam_deferral",
+    description: "After reported submission or approval, propose a local move to an exact new date. Omit unknown times. Never guess from a date range.",
+    readOnly: false,
+    inputSchema: z.object({
+      examId: ExamIdSchema, date: IsoDateSchema, status: z.enum(["submitted", "confirmed"]),
+      startTime: ClockTimeSchema.optional(), endTime: ClockTimeSchema.optional(),
+    }),
+    async execute({examId, date, status, startTime, endTime}, store) {
+      const semester = await store.getSemester();
+      const exam = semester.exams.find(e => e.id === examId);
+      const error = (message: string) => ({data: {error: message}, summary: message, sourceIds: []});
+      if (!exam) return error("Exam not found.");
+      const originalDate = exam.deferral?.originalDate ?? exam.date;
+      if (date <= originalDate || !!startTime !== !!endTime || (startTime && endTime && startTime >= endTime))
+        return error("Provide a later date and either both valid times or neither.");
+      if (semester.changes.some(c => c.entityType === "exam" && c.entityId === examId && c.status === "pending"))
+        return error("Review the existing proposal first.");
+      const next = ExamEventSchema.parse({...exam, date, examType: "Deferred", delivery: "tba",
+        location: undefined, rows: undefined, durationMinutes: undefined, availability: undefined, sourceIds: [],
+        startTime: startTime ?? "00:00", endTime: endTime ?? "00:00",
+        deferral: { originalDate, status, timeTba: !startTime }});
+      const display = (e: typeof next) => [e.date, e.deferral?.timeTba ? "time TBA" : e.startTime + "–" + e.endTime,
+        e.deferral?.status === "submitted" ? "tentative" : e.examType].join(" · ");
+      const change = await store.proposeChange({
+        courseId: exam.courseId, entityType: "exam", entityId: exam.id, entityTitle: exam.courseCode + " exam",
+        field: "deferral", oldValue: exam, newValue: next, oldDisplay: display(exam), newDisplay: display(next),
+        proposedBy: "ai_assistant", sourceIds: [],
+        reason: status === "submitted" ? "Tentative local move only. University approval is pending. Check the original exam obligations."
+          : "Local move based on reported university confirmation. Verify time and room separately.",
+      });
+      return {data: {changeId: change.id}, sourceIds: [], proposedChangeId: change.id, summary: "Review the deferred exam in Inbox"};
+    },
+  }) as unknown as HayzenToolDef,
   defineStudyTool({
     name: "material_list",
     description:

@@ -11,6 +11,15 @@
 - Motion stops under `prefers-reduced-motion`. Calm mode and More contrast remove every texture, overlay, backdrop and animation and keep the colours, so removing the gimmick always leaves the complete product.
 - Course and urgency colours never change with a theme.
 
+**Plan, Study, Ask (December 10, 2026).** The desktop is now three modes, switched from the title bar, and each has its own sidebar. The stock font is Geist, with Geist Mono for codes and numbers.
+- **Plan** (`/`) opens on Today. It starts with one sentence saying what's next, then a timeline of today and tomorrow (classes, due work, free gaps). One-line rows in the margin cover changes waiting for approval, what's new since yesterday, what's coming up and tasks. Calendar has Week, Month and Agenda views. The coming weeks' load is described in a sentence, not shown as cards.
+- **Study** (`/study`) fills the page with the open lectures and notes, split side by side when the iPad follows. The library sits in the sidebar.
+- **Ask** (`/ask`) opens on one heading and up to four one-line asks built from the student's week. It shows no stats, since Today already has them.
+- Flashcards are opt-in: they appear in the library only once the student has made some, and never as a page, tab or default Today section.
+- The iPad shows a class bar while a class is on. One tap opens the course's newest lecture beside today's notebook. On a phone-sized screen the same companion shows Today, Courses and Ask tabs instead of the writing desk.
+- The mark is a folder with a serif H, in black or white only (`apps/web/src/components/HayzenMark.tsx`, `apps/desktop/resources/icon.svg`).
+- Later the same day, the stock Hayzen palette took the look the mark implies: monochrome, Zilla Slab on page titles, the wordmark and the Plan/Study/Ask folder tabs, 1.5px rules, chunkier icons, and on dark no white fills except text, the mark and small controls. It is scoped to `html[data-folder]` and Tailwind's `folder:` variant. The original zinc and indigo look stays as the Classic palette.
+
 ## Every element earns its place
 
 **Everything on the screen has an actual reason for being there.** A student opens Hayzen to know what to do next. Anything that doesn't help with that, or with checking where something came from, is taken off the screen. Before adding something, or while reviewing a page, it has to pass these tests:

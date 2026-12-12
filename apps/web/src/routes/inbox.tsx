@@ -2,7 +2,8 @@ import type { Change, Course } from "@hayzen/contracts";
 import { useSearch } from "@tanstack/react-router";
 import { CheckCheck, History as HistoryIcon, Inbox as InboxIcon, Search, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { CourseTag, EmptyNote, InlineError, PageHeader, Section } from "~/components/bits";
+import { CourseTag, InlineError, PageHeader, Section } from "~/components/bits";
+import { Mascot } from "~/components/Mascot";
 import { ChangeCard, FIELD_LABEL, STATUS_BADGE, useChangeAction } from "~/components/ChangeCard";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -203,9 +204,13 @@ export default function InboxPage() {
       />
       <Section title="Needs review" icon={<InboxIcon className="size-3.5" />}>
         {pending.length === 0 ? (
-          <EmptyNote>
-            No changes to review. When a sync or Hayzen finds something different, it appears here as a diff for you to approve.
-          </EmptyNote>
+          <div className="flex items-center gap-4 py-2">
+            <Mascot pose="zen" className="size-24 flex-none" />
+            <p className="text-[0.8125rem] text-fg-muted">
+              <span className="block font-medium text-foreground">Nothing to review.</span>
+              When a sync or Hayzen finds something different, it appears here as a diff for you to approve.
+            </p>
+          </div>
         ) : (
           <NeedsReview pending={pending} focus={focus} />
         )}

@@ -8,13 +8,14 @@ import type {
   SourceId,
   ThreadId,
 } from "@hayzen/contracts";
-import { MockLanguageModelV1, simulateReadableStream } from "ai/test";
-import type { LanguageModelV1, LanguageModelV1StreamPart } from "ai";
-import { describe, expect, it } from "vitest";
+import { MockLanguageModelV2, simulateReadableStream } from "ai/test";
+import type { LanguageModel } from "ai";
+import { describe, expect, it, vi } from "vitest";
 import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
 import { createAiService, providerKeySecret } from "./service.js";
-import type { ModelFactory } from "./providers.js";
+import { createLanguageModel, type ModelFactory } from "./providers.js";
+import { parseCliToolCall, effortArgs } from "./local-cli.js";
 
 type Meta = {
   id: AiProviderId;
@@ -52,6 +53,7 @@ function fakeStore() {
       const clean: Meta = { id, enabled: meta.enabled, isDefault: meta.isDefault, model: meta.model };
       if (meta.baseUrl !== undefined) clean.baseUrl = meta.baseUrl;
       if (meta.accountEmail !== undefined) clean.accountEmail = meta.accountEmail;
+      if (meta.isDefault) for (const other of metas.values()) other.isDefault = false;
       metas.set(id, clean);
     },
     async listProviderMeta() {
@@ -108,42 +110,120 @@ async function collect(iter: AsyncIterable<ChatEvent>): Promise<ChatEvent[]> {
   return out;
 }
 
-const usage = { promptTokens: 1, completionTokens: 1 };
+const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
+type StreamPart = Awaited<ReturnType<MockLanguageModelV2["doStream"]>> extends {
+  stream: ReadableStream<infer Part>;
+}
+  ? Part
+  : never;
 
 /** Step 1 calls get_source(src_real); step 2 answers citing a real and a fabricated source. */
 function scriptedModel(): ModelFactory {
   let call = 0;
   return async () =>
-    // Cast: MockLanguageModelV1's optional fields conflict with exactOptionalPropertyTypes.
-    new MockLanguageModelV1({
+    // Cast: the mock's optional fields conflict with exactOptionalPropertyTypes.
+    new MockLanguageModelV2({
       doStream: async () => {
         call++;
-        const chunks: LanguageModelV1StreamPart[] =
+        const chunks: StreamPart[] =
           call === 1
             ? [
                 {
                   type: "tool-call",
-                  toolCallType: "function",
                   toolCallId: "tc1",
                   toolName: "get_source",
-                  args: JSON.stringify({ sourceId: "src_real" }),
+                  input: JSON.stringify({ sourceId: "src_real" }),
                 },
                 { type: "finish", finishReason: "tool-calls", usage },
               ]
             : [
-                { type: "text-delta", textDelta: "The midterm is worth 25% [S:src_real]" },
-                { type: "text-delta", textDelta: " and the final is open book [S:src_fake]." },
+                { type: "text-start", id: "t1" },
+                { type: "text-delta", id: "t1", delta: "The midterm is worth 25% [S:src_real]" },
+                { type: "text-delta", id: "t1", delta: " and the final is open book [S:src_fake]." },
+                { type: "text-end", id: "t1" },
                 { type: "finish", finishReason: "stop", usage },
               ];
-        return {
-          stream: simulateReadableStream({ chunks }),
-          rawCall: { rawPrompt: null, rawSettings: {} },
-        };
+        return { stream: simulateReadableStream({ chunks }) };
       },
-    }) as unknown as LanguageModelV1;
+    }) as unknown as LanguageModel;
 }
 
 describe("AiService providers", () => {
+  it("keeps Claude available when Gemini stalls and another credential read fails", async () => {
+    const { store } = fakeStore();
+    const secrets = memorySecrets();
+    const ai = createAiService({ store, secrets: {
+      ...secrets,
+      async get(key) {
+        if (key === providerKeySecret("gemini")) return new Promise<never>(() => {});
+        if (key === providerKeySecret("anthropic")) throw new Error("keychain unavailable");
+        return secrets.get(key);
+      },
+    } });
+    await ai.saveProvider({ id: "claude_cli", enabled: true });
+    vi.useFakeTimers();
+    try {
+      const listing = ai.listProviders();
+      await vi.advanceTimersByTimeAsync(2_000);
+      const list = await listing;
+      expect(list).toHaveLength(8);
+      expect(list.find(p => p.id === "claude_cli")).toMatchObject({ enabled: true, isDefault: true });
+      expect(list.filter(p => p.unavailable).map(p => p.id)).toEqual(["anthropic", "gemini"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses only visible ChatGPT models in account order and sends the selected slug", async () => {
+    const { store } = fakeStore();
+    const secrets = memorySecrets();
+    secrets.data.set(CHATGPT_SECRET_KEY, JSON.stringify({
+      clientId: "test", accessToken: "fake-access", expiresAt: Date.now() + 3_600_000,
+    }));
+    await store.saveProviderMeta("chatgpt_oauth", { enabled: true, isDefault: true, model: "gpt-5-mini" });
+    const fetch = vi.fn(async () => Response.json({ models: [
+      { slug: "hidden", visibility: "hide" },
+      { slug: "test-b", display_name: "First", visibility: "list" },
+      { slug: "test-a", display_name: "Second", visibility: "list" },
+      { slug: "test-b", visibility: "list" },
+      { id: "wrong-shape" },
+    ] }));
+    const modelFactory = vi.fn(scriptedModel());
+    const ai = createAiService({ store, secrets, fetch, modelFactory });
+    expect((await ai.listProviders())[0]?.model).toBe("default");
+    expect(fetch).not.toHaveBeenCalled();
+    const catalog = await ai.testProvider("chatgpt_oauth");
+    expect(catalog).toMatchObject({ ok: true, models: ["test-b", "test-a"], modelNames: { "test-b": "First", "test-a": "Second" } });
+    expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/models", expect.objectContaining({
+      headers: expect.objectContaining({ authorization: "Bearer fake-access" }),
+    }));
+    expect(JSON.stringify(catalog)).not.toContain("fake-access");
+    for (const model of [undefined, "test-a"]) {
+      await collect(ai.streamChat({ prompt: "hello", ...(model ? { model } : {}) }, new AbortController().signal));
+      expect(modelFactory).toHaveBeenLastCalledWith(expect.objectContaining({ model: model ?? "test-b" }));
+    }
+    fetch.mockImplementation(async () => new Response(null, { status: 503 }));
+    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: false, models: ["test-b", "test-a"] });
+    fetch.mockImplementation(async () => new Response(null, { status: 403 }));
+    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: false, models: [] });
+    fetch.mockImplementation(async () => Response.json({ models: [{ slug: "new", visibility: "list" }] }));
+    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: true, models: ["new"] });
+    const rejected = await collect(ai.streamChat({ prompt: "hello", model: "test-a" }, new AbortController().signal));
+    expect(rejected.at(-1)).toMatchObject({ type: "error", code: "Unavailable" });
+    expect(modelFactory).toHaveBeenCalledTimes(2);
+    await ai.chatGptSignOut();
+    expect((await ai.testProvider("chatgpt_oauth")).models).toBeUndefined();
+  });
+
+  it("uses chat-completions models for Ollama and compatible endpoints", async () => {
+    const ollama = await createLanguageModel({ id: "ollama", model: "llama3.2" });
+    const compat = await createLanguageModel({ id: "openai_compat", model: "gpt-4.1-mini", apiKey: "k" });
+    const chatgpt = await createLanguageModel({ id: "chatgpt_oauth", model: "gpt-5-mini", apiKey: "k" });
+    expect(ollama.constructor.name).toBe("OpenAIChatLanguageModel");
+    expect(compat.constructor.name).toBe("OpenAIChatLanguageModel");
+    expect(chatgpt.constructor.name).toBe("OpenAIResponsesLanguageModel");
+  });
+
   it("never returns secrets — only hasKey", async () => {
     const secrets = memorySecrets();
     const { store } = fakeStore();
@@ -163,6 +243,22 @@ describe("AiService providers", () => {
     expect(list.find((p) => p.id === "gemini")?.hasKey).toBe(false);
     expect(list.find((p) => p.id === "ollama")?.hasKey).toBe(true);
     expect(list.find((p) => p.id === "ollama")?.requiresKey).toBe(false);
+  });
+
+  it("defaults a new Anthropic key to claude-sonnet-5-5", async () => {
+    const { store } = fakeStore();
+    const ai = createAiService({ store, secrets: memorySecrets() });
+    // Anthropic retired claude-sonnet-4-5, the previous default, on 2026-11-30.
+    const saved = await ai.saveProvider({ id: "anthropic", apiKey: "sk-ant-test" });
+    expect(saved.model).toBe("claude-sonnet-5-5");
+  });
+
+  it("moves a key saved with the retired claude-sonnet-4-5 default onto the current default", async () => {
+    const { store } = fakeStore();
+    await store.saveProviderMeta("anthropic", { enabled: true, isDefault: true, model: "claude-sonnet-4-5" });
+    const ai = createAiService({ store, secrets: memorySecrets() });
+    const list = await ai.listProviders();
+    expect(list.find((p) => p.id === "anthropic")?.model).toBe("claude-sonnet-5-5");
   });
 
   it("saves config, keeps key when omitted, and removes cleanly", async () => {
@@ -261,10 +357,29 @@ describe("AiService chat", () => {
       expect(done.message.content).not.toContain("src_fake");
       expect(done.message.toolCalls[0]?.name).toBe("get_source");
       expect(done.message.providerId).toBe("anthropic");
+      expect(done.message.usage).toMatchObject({input:2,output:2,images:0,toolErrors:0});
     }
 
     const [thread] = [...threads.values()];
     expect(thread?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("turns a streamed study exercise into saved native content without a provider grading call", async () => {
+    const { store, threads } = fakeStore();
+    const modelFactory = vi.fn(textModel([
+      "Find the midpoint.\n```stu",
+      'dy\n{"type":"quiz","title":"Bisection","questions":[{"prompt":"Midpoint of 1 and 5?","answer":3,"skill":"Bisection"}]}',
+      "\n```",
+    ]));
+    const ai = createAiService({store, secrets: memorySecrets(), modelFactory});
+    await ai.saveProvider({ id: "ollama", model: "local", enabled: true });
+    const events = await collect(ai.streamChat({prompt:"Quiz me on bisection"}, new AbortController().signal));
+    const done = events.at(-1)!;
+    expect(done.type).toBe("done");
+    const message = threads.get(done.threadId)?.messages.at(-1);
+    expect(message?.study?.blocks[0]).toMatchObject({type:"quiz",title:"Bisection"});
+    expect(message?.content).not.toContain('"answer"');
+    expect(modelFactory).toHaveBeenCalledTimes(1);
   });
 
   it("regenerates or edits by replacing the last exchange instead of appending to it", async () => {
@@ -284,6 +399,46 @@ describe("AiService chat", () => {
       ["user", "When is my midterm?"],
       ["assistant", "Answer one."],
     ]);
+  });
+
+  it("shows a circled area's picture to the model for that turn without storing it in the thread", async () => {
+    const { store, threads } = fakeStore();
+    const prompts: unknown[] = [];
+    const seeing: ModelFactory = async () =>
+      new MockLanguageModelV2({
+        doStream: async (options) => {
+          prompts.push(options.prompt);
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                { type: "text-start", id: "t1" },
+                { type: "text-delta", id: "t1", delta: "That says Mealy." },
+                { type: "text-end", id: "t1" },
+                { type: "finish", finishReason: "stop", usage },
+              ] as StreamPart[],
+            }),
+          };
+        },
+      }) as unknown as LanguageModel;
+    const ai = createAiService({ store, secrets: memorySecrets(), modelFactory: seeing });
+    await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
+    const image = `data:image/jpeg;base64,${Buffer.from("fake-jpeg").toString("base64")}`;
+    const events = await collect(
+      ai.streamChat(
+        {
+          prompt: "What did I write here?",
+          contextItems: [{ kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs", image }],
+        },
+        new AbortController().signal,
+      ),
+    );
+    expect(events.at(-1)?.type).toBe("done");
+    const sent = JSON.stringify(prompts[0]);
+    expect(sent).toContain('"mediaType":"image/jpeg"');
+    expect(sent).toContain("Area the student circled on Week 5 notes");
+    expect(sent).toContain('Printed text inside it: \\"Moore vs\\"');
+    const stored = threads.get(events.at(-1)!.threadId)!.messages[0]!;
+    expect(stored.contextItems).toEqual([{ kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs" }]);
   });
 
   it("refuses to replace a message that isn't a user message in this thread", async () => {
@@ -324,15 +479,35 @@ describe("AiService chat", () => {
 /** Streams the given text chunks as one plain answer, with no tool calls. */
 function textModel(chunks: ReadonlyArray<string>): ModelFactory {
   return async () =>
-    new MockLanguageModelV1({
+    new MockLanguageModelV2({
       doStream: async () => ({
         stream: simulateReadableStream({
           chunks: [
-            ...chunks.map((textDelta): LanguageModelV1StreamPart => ({ type: "text-delta", textDelta })),
-            { type: "finish", finishReason: "stop", usage } as LanguageModelV1StreamPart,
+            { type: "text-start", id: "t1" },
+            ...chunks.map((delta): StreamPart => ({ type: "text-delta", id: "t1", delta })),
+            { type: "text-end", id: "t1" },
+            { type: "finish", finishReason: "stop", usage } as StreamPart,
           ],
         }),
-        rawCall: { rawPrompt: null, rawSettings: {} },
       }),
-    }) as unknown as LanguageModelV1;
+    }) as unknown as LanguageModel;
 }
+
+describe("local CLI reasoning effort", () => {
+  it("passes --effort to Claude Code and model_reasoning_effort to Codex", () => {
+    expect(effortArgs("claude_cli", "high")).toEqual(["--effort", "high"]);
+    expect(effortArgs("codex_cli", "low")).toEqual(["-c", "model_reasoning_effort=low"]);
+  });
+  it("caps Codex at xhigh and leaves the flag off when no effort is chosen", () => {
+    expect(effortArgs("codex_cli", "max")).toEqual(["-c", "model_reasoning_effort=xhigh"]);
+    expect(effortArgs("claude_cli", undefined)).toEqual([]);
+    expect(effortArgs("agy_cli", "high")).toEqual([]);
+  });
+});
+
+it("accepts only standalone structured local tool requests", () => {
+  const request = 'HAYZEN_TOOL {"name":"get_course","args":{"courseCode":"TEST"}}';
+  expect(parseCliToolCall(request)?.name).toBe("get_course");
+  expect(parseCliToolCall("Example: " + request)).toBeNull();
+  expect(parseCliToolCall(request + " trailing text")).toBeNull();
+});

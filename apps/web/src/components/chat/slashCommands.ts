@@ -48,6 +48,15 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     keywords: ["simulator", "cgpa", "gpa", "target", "final", "need"],
   },
   {
+    command: "tutor",
+    description: "Start a guided study session with quizzes",
+    placeholder: "[course or topic]",
+    mode: "fill",
+    prompt: "Teach me step by step and quiz me on ",
+    withArgs: args => `Start a guided study session for ${args}. Use my course material, plan modules, teach the first section and quiz me.`,
+    keywords: ["learn", "practice", "exam", "quiz"],
+  },
+  {
     command: "study",
     description: "Free study blocks & priority plan",
     placeholder: "[course or exam]",

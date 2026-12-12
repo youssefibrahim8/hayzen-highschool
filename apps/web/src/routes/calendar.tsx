@@ -1,210 +1,30 @@
-import type { Assessment, ClassMeeting, Course, ExamEvent, IsoDate } from "@hayzen/contracts";
+import type { Course, IsoDate } from "@hayzen/contracts";
 import {
   addCalendarDays,
   classifyUrgency,
-  clockToMinutes,
   computeWorkloadHeatmap,
-  dueCalendarDate,
-  dueSortKeyMs,
   getLocalParts,
   type WorkloadWeekBucket,
 } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Flame, MapPin, Timer } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Timer } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CourseTag, EmptyNote, HandInTag, PageHeader, Section, SourceChip, UrgencyTag } from "~/components/bits";
 import { Button } from "~/components/ui/button";
-import { COURSE_COLOR, countdownLabel, cx, daysBetween, durationLabel, formatDay, MEETING_KIND_SHORT, meetingOccursOn, WEEK_ORDER, weekdayOf, clockLabel, dueLabel, submittedLabel } from "~/lib/format";
+import { countdownLabel, cx, daysBetween, durationLabel, formatDay, MEETING_KIND_SHORT, WEEK_ORDER, weekdayOf, clockLabel, dueLabel } from "~/lib/format";
 import { useCalendarExport } from "~/lib/calendarExport";
+import { monthStart } from "~/lib/month";
+import { workloadNote } from "~/lib/workload";
 import { examCourse } from "~/lib/schedule";
 import { useHayzen, useNow, useSemester } from "~/state/store";
+import { hasWeekendItems, isDone, MonthGrid, planDays, Timetable } from "~/components/CalendarGrids";
 import { ExamConflictList, SubmitButton, useUpcomingExamConflicts } from "./today";
-
-interface DayPlan {
-  readonly date: IsoDate;
-  readonly meetings: ReadonlyArray<ClassMeeting>;
-  readonly due: ReadonlyArray<Assessment>;
-  readonly exams: ReadonlyArray<ExamEvent>;
-}
-
-function usePlanner(start: IsoDate, days: number): DayPlan[] {
-  const semester = useSemester();
-  return useMemo(() => {
-    const dueByDate = new Map<string, Assessment[]>();
-    for (const a of semester.assessments) {
-      if (!a.due || a.state === "excused") continue;
-      const d = dueCalendarDate(a.due);
-      const list = dueByDate.get(d) ?? [];
-      list.push(a);
-      dueByDate.set(d, list);
-    }
-    return Array.from({ length: days }, (_, i) => {
-      const date = addCalendarDays(start, i);
-      return {
-        date,
-        meetings: semester.meetings.filter((m) => meetingOccursOn(m, date)).sort((a, b) => clockToMinutes(a.startTime) - clockToMinutes(b.startTime)),
-        due: (dueByDate.get(date) ?? []).sort((a, b) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due)),
-        exams: (semester.exams ?? []).filter((e) => e.date === date),
-      };
-    });
-  }, [semester, start, days]);
-}
-
-function isDone(a: Assessment): boolean {
-  return a.state === "submitted" || a.state === "graded" || a.score !== null;
-}
-
-/** Saturday/Sunday columns appear only when something happens then (classes, exams or deadlines). */
-function hasWeekendItems(plan: ReadonlyArray<DayPlan>): boolean {
-  return plan.slice(5).some((d) => d.meetings.length > 0 || d.exams.length > 0 || d.due.length > 0);
-}
-
-// ── Weekly timetable ─────────────────────────────────────────────────────────
-const HOUR_PX = 44;
-const DAY_START = 8;
-const DAY_END = 21;
-
-function hourLabel(h: number): string {
-  return `${String(h).padStart(2, "0")}:00`;
-}
-
-function Timetable({ start, today, courses }: { readonly start: IsoDate; readonly today: IsoDate; readonly courses: ReadonlyMap<string, Course> }) {
-  const plan = usePlanner(start, 7);
-  const now = useNow();
-  const semester = useSemester();
-  const { settings } = useHayzen();
-  const tz = settings?.timezone ?? "America/Toronto";
-  const local = getLocalParts(now, tz);
-  const blocks = plan.flatMap((d) => [...d.meetings.map((m) => [m.startTime, m.endTime] as const), ...d.exams.map((e) => [e.startTime, e.endTime] as const)]);
-  const firstHour = Math.min(DAY_START, ...blocks.map(([s]) => Math.floor(clockToMinutes(s) / 60)));
-  const lastHour = Math.max(DAY_END, ...blocks.map(([, e]) => Math.ceil(clockToMinutes(e) / 60)));
-  const hours = Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i);
-  const days = hasWeekendItems(plan) ? plan : plan.slice(0, 5);
-  const anyDue = days.some((d) => d.due.length > 0);
-
-  return (
-    <div className="card overflow-x-auto">
-      <div className="min-w-[680px]" style={{ display: "grid", gridTemplateColumns: `3.25rem repeat(${days.length}, minmax(0, 1fr))` }}>
-        <div className="border-b border-line" />
-        {days.map((d) => (
-          <div key={d.date} className={cx("flex items-baseline gap-1.5 border-b border-l border-line px-2.5 py-2", d.date === today && "bg-brand-soft")}>
-            <span className={cx("text-[0.72rem] font-medium uppercase tracking-wide", d.date === today ? "text-brand-ink" : "text-fg-subtle")}>{weekdayOf(d.date)}</span>
-            <span className={cx("nums text-[0.95rem] font-semibold", d.date === today && "text-brand-ink")}>{Number(d.date.slice(8))}</span>
-          </div>
-        ))}
-
-        {anyDue && (
-          <>
-            <div className="eyebrow border-b border-line px-1.5 py-1.5 text-[0.58rem]">Due</div>
-            {days.map((d) => (
-              <div key={d.date} className="min-h-8 space-y-1 border-b border-l border-line p-1">
-                {d.due.map((a) => {
-                  const course = courses.get(a.courseId);
-                  const u = classifyUrgency(a, now, tz);
-                  const handedIn = submittedLabel(a, tz);
-                  return (
-                    <Link
-                      key={a.id}
-                      to="/courses/$courseId"
-                      params={{ courseId: a.courseId }}
-                      title={`${course?.code ?? ""} ${a.title} · ${dueLabel(a.due, now, a.due?.tz)}${handedIn ? ` · ${handedIn}` : ""}`}
-                      className={cx(
-                        "block truncate rounded border-l-2 px-1.5 py-0.5 text-[0.68rem] leading-tight",
-                        isDone(a)
-                          ? "border-fg-subtle bg-surface-2 text-fg-subtle line-through"
-                          : u.missed || a.state === "missed"
-                            ? "border-line-strong bg-surface-2 text-fg-subtle opacity-70"
-                            : u.status === "overdue" || u.status === "due_today"
-                              ? "border-bad bg-bad-soft text-bad"
-                              : u.status === "due_soon"
-                                ? "border-warn bg-warn-soft text-warn"
-                                : "border-line-strong bg-surface-2 text-fg-muted",
-                      )}
-                    >
-                      <span className="font-mono font-semibold">{course?.code}</span> {a.title}
-                    </Link>
-                  );
-                })}
-              </div>
-            ))}
-          </>
-        )}
-
-        <div className="relative" style={{ height: hours.length * HOUR_PX }}>
-          {hours.map((h, i) => (
-            <span key={h} className="nums absolute right-1.5 -translate-y-1/2 font-mono text-[0.6rem] text-fg-subtle" style={{ top: i * HOUR_PX }}>
-              {i === 0 ? "" : hourLabel(h)}
-            </span>
-          ))}
-        </div>
-        {days.map((d) => (
-          <div key={d.date} className={cx("relative border-l border-line", d.date === today && "bg-brand-soft/40")} style={{ height: hours.length * HOUR_PX }}>
-            {hours.map((h, i) => (
-              <div key={h} className="absolute inset-x-0 border-t border-line" style={{ top: i * HOUR_PX }} />
-            ))}
-            {d.meetings.map((m) => {
-              const course = courses.get(m.courseId);
-              const top = ((clockToMinutes(m.startTime) - firstHour * 60) / 60) * HOUR_PX;
-              const height = Math.max(22, ((clockToMinutes(m.endTime) - clockToMinutes(m.startTime)) / 60) * HOUR_PX - 2);
-              const color = course ? COURSE_COLOR[course.color] : null;
-              return (
-                <div
-                  key={m.id}
-                  className={cx(
-                    "absolute inset-x-1 overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-[0.68rem] leading-tight",
-                    color ? `${color.soft} ${color.text}` : "bg-surface-2 text-fg-muted",
-                  )}
-                  style={{ top: top + 1, height, borderLeftColor: "currentColor" }}
-                  title={`${course?.code ?? m.courseCode ?? ""} ${m.kind} ${clockLabel(m.startTime)}–${clockLabel(m.endTime)}${m.location ? ` · ${m.location}` : ""}${m.instructor ? ` · ${m.instructor}` : ""}`}
-                >
-                  <div className="flex items-center gap-1">
-                    <span className="truncate font-mono font-bold">{course?.code ?? m.courseCode}</span>
-                    <span className="flex-none rounded bg-black/10 px-1 font-mono text-[0.56rem] font-semibold dark:bg-white/10">{MEETING_KIND_SHORT[m.kind]}</span>
-                  </div>
-                  {height > 34 && m.location && <div className="mt-0.5 truncate text-fg">{m.location}</div>}
-                  {height > 52 && m.instructor && <div className="truncate text-fg-muted">{m.instructor}</div>}
-                </div>
-              );
-            })}
-            {d.exams.map((e) => {
-              const top = ((clockToMinutes(e.startTime) - firstHour * 60) / 60) * HOUR_PX;
-              const height = Math.max(26, ((clockToMinutes(e.endTime) - clockToMinutes(e.startTime)) / 60) * HOUR_PX - 2);
-              return (
-                <div
-                  key={e.id}
-                  className="absolute inset-x-1 z-[5] overflow-hidden rounded-md border border-warn/50 bg-warn-soft px-1.5 py-1 text-[0.68rem] leading-tight text-warn [background-image:repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_srgb,var(--warn)_10%,transparent)_6px_12px)]"
-                  style={{ top: top + 1, height }}
-                  title={`${e.courseCode} ${e.examType} exam ${clockLabel(e.startTime)}–${clockLabel(e.endTime)}${e.location ? ` · ${e.location}` : ""}${e.rows ? ` · Rows ${e.rows}` : ""}`}
-                >
-                  <div className="flex items-center gap-1">
-                    <span className="truncate font-mono font-bold">{e.courseCode}</span>
-                    <span className="flex-none rounded bg-warn px-1 text-[0.56rem] font-bold text-bg">EXAM</span>
-                  </div>
-                  {height > 34 && <div className="mt-0.5 truncate text-fg">{e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}</div>}
-                  {height > 52 && e.rows && <div className="truncate text-fg-muted">Rows {e.rows}</div>}
-                </div>
-              );
-            })}
-            {d.date === today && local.minutesOfDay >= firstHour * 60 && local.minutesOfDay <= lastHour * 60 && (
-              <div className="absolute inset-x-0 z-10 h-px bg-bad" style={{ top: ((local.minutesOfDay - firstHour * 60) / 60) * HOUR_PX }} aria-label="Now">
-                <span className="absolute -left-1 -top-[3px] size-[7px] rounded-full bg-bad" />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {semester.meetings.length === 0 && (
-        <p className="border-t border-line px-4 py-3 text-[0.75rem] text-fg-subtle">No class meetings yet. Your SIS timetable fills this grid after you connect and sync.</p>
-      )}
-    </div>
-  );
-}
 
 // ── Agenda ───────────────────────────────────────────────────────────────────
 function Agenda({ start, today, courses }: { readonly start: IsoDate; readonly today: IsoDate; readonly courses: ReadonlyMap<string, Course> }) {
-  const plan = usePlanner(start, 14);
-  const now = useNow();
   const semester = useSemester();
+  const plan = useMemo(() => planDays(semester, start, 14), [semester, start]);
+  const now = useNow();
   const { settings } = useHayzen();
   const tz = settings?.timezone ?? "America/Toronto";
   const busy = plan.filter((d) => d.meetings.length > 0 || d.due.length > 0 || d.exams.length > 0);
@@ -220,9 +40,9 @@ function Agenda({ start, today, courses }: { readonly start: IsoDate; readonly t
           <ul className="card divided overflow-hidden">
             {day.exams.map((e) => (
               <li key={e.id} className="flex items-center gap-3 bg-warn-soft/60 px-3.5 py-2">
-                <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">{clockLabel(e.startTime)}</span>
+                <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">{e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}</span>
                 <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
-                  {e.examType} exam <span className="text-fg-subtle">· {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}{e.rows ? ` · Rows ${e.rows}` : ""}</span>
+                  {e.examType}{e.deferral?.status === "submitted" && " (tentative)"} exam <span className="text-fg-subtle">· {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}{e.rows ? ` · Rows ${e.rows}` : ""}</span>
                 </span>
                 <CourseTag course={examCourse(semester, e)} code={e.courseCode} />
               </li>
@@ -268,75 +88,28 @@ const LEVEL_STYLE: Readonly<Record<WorkloadWeekBucket["level"], { readonly label
   crunch: { label: "Crunch", chip: "bg-bad-soft text-bad", bar: "bg-bad" },
 };
 
-/**
- * The next four weeks of deadlines and exams, bucketed by `computeWorkloadHeatmap`, plus any
- * exam conflicts. Renders nothing when every week is light and no exams collide.
- */
-function CrunchStrip() {
+/** The coming weeks in one sentence, plus any exam conflicts. Nothing when every week is light. */
+function WorkloadLine() {
   const semester = useSemester();
   const now = useNow();
   const { settings } = useHayzen();
   const tz = settings?.timezone ?? "America/Toronto";
   const weeks = useMemo(() => computeWorkloadHeatmap(semester, now, tz, 4), [semester, now, tz]);
   const conflicts = useUpcomingExamConflicts();
-  const busy = weeks.some((w) => w.level === "heavy" || w.level === "crunch");
-  if (!busy && conflicts.length === 0) return null;
-
+  const note = workloadNote(weeks, (a, b) => `${formatDay(a, { month: "short", day: "numeric" })} – ${formatDay(b, { month: "short", day: "numeric" })}`);
+  if (!note && conflicts.length === 0) return null;
+  const style = note ? LEVEL_STYLE[note.level] : null;
   return (
-    <Section
-      title="Upcoming crunch & exam conflicts"
-      icon={<Flame size={13} />}
-      aside={<span>next 4 weeks</span>}
-    >
-      <div className="card overflow-hidden">
-        <ol className="grid grid-cols-2 gap-px bg-line lg:grid-cols-4">
-          {weeks.map((w, i) => {
-            const style = LEVEL_STYLE[w.level];
-            const quiet = w.level === "light" || w.level === "moderate";
-            const assessments = w.items.length - w.examCount;
-            return (
-              <li key={w.weekStart} className={cx("relative min-w-0 bg-surface px-3 py-2.5", quiet && "text-fg-muted")}>
-                <span aria-hidden className={cx("absolute inset-x-0 top-0 h-[2px]", style.bar, quiet && "opacity-40")} />
-                <div className="flex items-center gap-1.5">
-                  <span className="nums truncate text-[0.72rem] font-medium">
-                    {i === 0 ? "Next 7 days" : `${formatDay(w.weekStart, { month: "short", day: "numeric" })} – ${formatDay(w.weekEnd, { month: "short", day: "numeric" })}`}
-                  </span>
-                  <span className={cx("chip ml-auto flex-none", style.chip)}>{style.label}</span>
-                </div>
-                <p className="nums mt-1 text-[0.7rem] text-fg-subtle">
-                  {w.items.length === 0
-                    ? "Nothing due"
-                    : [
-                        assessments > 0 ? `${assessments} due` : null,
-                        w.examCount > 0 ? `${w.examCount} exam${w.examCount === 1 ? "" : "s"}` : null,
-                        w.totalWeight > 0 ? `${Math.round(w.totalWeight)}% of grades` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                </p>
-                {!quiet && (
-                  <ul className="mt-1.5 space-y-0.5">
-                    {w.items.slice(0, 3).map((item, j) => (
-                      <li key={`${item.date}:${item.courseCode}:${j}`} className="flex min-w-0 items-center gap-1.5 text-[0.7rem] leading-tight">
-                        <span className="nums w-8 flex-none text-fg-subtle">{weekdayOf(item.date)}</span>
-                        <span className={cx("flex-none font-mono font-semibold", item.kind === "exam" ? "text-warn" : "text-fg")}>{item.courseCode}</span>
-                        <span className="min-w-0 truncate text-fg-muted">{item.title}</span>
-                      </li>
-                    ))}
-                    {w.items.length > 3 && <li className="pl-[2.375rem] text-[0.68rem] text-fg-subtle">+{w.items.length - 3} more</li>}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-        {conflicts.length > 0 && (
-          <div className="border-t border-line px-3.5 py-2.5">
-            <ExamConflictList conflicts={conflicts} />
-          </div>
-        )}
-      </div>
-    </Section>
+    <div className="mb-6 space-y-2">
+      {note && style && (
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[0.875rem]">
+          <span className={cx("chip flex-none self-center", style.chip)}>{style.label}</span>
+          <span>{note.now}</span>
+          {note.later && <span className="text-fg-muted">{note.later}</span>}
+        </p>
+      )}
+      {conflicts.length > 0 && <ExamConflictList conflicts={conflicts} />}
+    </div>
   );
 }
 
@@ -348,7 +121,7 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
     [semester.exams],
   );
   return (
-    <Section title="Official exam schedule" icon={<Timer size={13} />} aside={exams.length > 0 ? <span className="nums">{exams.length} exam{exams.length === 1 ? "" : "s"}</span> : undefined}>
+    <Section title={exams.some(e=>e.deferral) ? "Exam schedule including local changes" : "Official exam schedule"} icon={<Timer size={13} />} aside={exams.length > 0 ? <span className="nums">{exams.length} exam{exams.length === 1 ? "" : "s"}</span> : undefined}>
       {exams.length === 0 ? (
         <EmptyNote>Your official exam schedule appears here once it's published in your SIS and synced.</EmptyNote>
       ) : (
@@ -374,7 +147,7 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
                       <div className="flex items-center gap-2">
                         <CourseTag course={course} code={e.courseCode} />
                         <span className="text-[0.68rem] text-fg-subtle">
-                          {e.examType}
+                          {e.examType}{e.deferral?.status === "submitted" && " (tentative)"}
                           {e.section ? ` · ${e.section}` : ""}
                           {e.alternate ? " · Alternate" : ""}
                         </span>
@@ -383,7 +156,7 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
                     </td>
                     <td className="nums whitespace-nowrap px-3 py-2 font-medium">{formatDay(e.date, { weekday: "short", month: "short", day: "numeric" })}</td>
                     <td className="nums whitespace-nowrap px-3 py-2 text-fg-muted">
-                      {clockLabel(e.startTime)}–{clockLabel(e.endTime)}
+                      {e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime) + "–" + clockLabel(e.endTime)}
                     </td>
                     <td className="nums whitespace-nowrap px-3 py-2 text-fg-muted">{durationLabel(e.durationMinutes) ?? "—"}</td>
                     <td className="px-3 py-2">
@@ -432,25 +205,31 @@ export default function CalendarPage() {
   const today = getLocalParts(now, settings?.timezone ?? "America/Toronto").date;
   const monday = addCalendarDays(today, -WEEK_ORDER.indexOf(weekdayOf(today)));
   const [offset, setOffset] = useState(0);
-  const step = view === "week" ? 7 : 14;
-  const start = view === "week" ? addCalendarDays(monday, offset * 7) : addCalendarDays(today, offset * 14);
-  const weekPlan = usePlanner(start, 7);
-  const end = addCalendarDays(start, view === "week" ? (hasWeekendItems(weekPlan) ? 6 : 4) : step - 1);
+  const first = monthStart(today, offset);
+  const start = view === "week" ? addCalendarDays(monday, offset * 7) : view === "month" ? first : addCalendarDays(today, offset * 14);
+  const weekPlan = useMemo(() => planDays(semester, start, 7), [semester, start]);
+  const end = view === "week" ? addCalendarDays(start, hasWeekendItems(weekPlan) ? 6 : 4) : view === "month" ? addCalendarDays(monthStart(first, 1), -1) : addCalendarDays(start, 13);
   const courses = useMemo(() => new Map<string, Course>(semester.courses.map((c) => [c.id, c])), [semester.courses]);
   const { exportCalendar, exporting } = useCalendarExport();
 
-  const setView = (v: "week" | "agenda") => {
+  const setView = (v: "week" | "month" | "agenda") => {
     setOffset(0);
     void navigate({ search: { view: v } });
+  };
+  const pickWeek = (date: IsoDate) => {
+    setOffset(Math.floor(daysBetween(monday, date) / 7));
+    void navigate({ search: { view: "week" } });
   };
 
   return (
     <div className="enter">
       <PageHeader
-        title="Schedule & Exams"
+        title="Calendar"
         note={
           <span className="nums">
-            {formatDay(start, { month: "short", day: "numeric" })} – {formatDay(end, { month: "short", day: "numeric", year: "numeric" })}
+            {view === "month"
+              ? formatDay(first, { month: "long", year: "numeric" })
+              : `${formatDay(start, { month: "short", day: "numeric" })} – ${formatDay(end, { month: "short", day: "numeric", year: "numeric" })}`}
           </span>
         }
         actions={
@@ -458,7 +237,8 @@ export default function CalendarPage() {
             <div role="tablist" aria-label="Schedule view" className="flex rounded-md border border-line bg-surface p-0.5">
               {(
                 [
-                  ["week", "Timetable"],
+                  ["week", "Week"],
+                  ["month", "Month"],
                   ["agenda", "Agenda"],
                 ] as const
               ).map(([v, label]) => (
@@ -479,7 +259,7 @@ export default function CalendarPage() {
                 <ChevronLeft />
               </Button>
               <Button size="xs" variant="ghost" disabled={offset === 0} onClick={() => setOffset(0)}>
-                <CalendarDays /> {view === "week" ? "This week" : "Today"}
+                <CalendarDays /> {view === "week" ? "This week" : view === "month" ? "This month" : "Today"}
               </Button>
               <Button size="icon-xs" variant="ghost" aria-label="Later" onClick={() => setOffset((o) => o + 1)}>
                 <ChevronRight />
@@ -493,9 +273,23 @@ export default function CalendarPage() {
           </>
         }
       />
-      <CrunchStrip />
-      <Section title={view === "week" ? "Weekly timetable" : "Next two weeks"}>
-        {view === "week" ? <Timetable start={start} today={today} courses={courses} /> : <Agenda start={start} today={today} courses={courses} />}
+      <WorkloadLine />
+      <Section title={view === "week" ? "Weekly timetable" : view === "month" ? "Deadlines and exams" : "Next two weeks"}>
+        {view === "week" ? (
+          <Timetable
+            semester={semester}
+            now={now}
+            tz={settings?.timezone ?? "America/Toronto"}
+            start={start}
+            today={today}
+            courses={courses}
+            onOpenCourse={(courseId) => void navigate({ to: "/courses/$courseId", params: { courseId } })}
+          />
+        ) : view === "month" ? (
+          <MonthGrid semester={semester} first={first} today={today} courses={courses} onPickWeek={pickWeek} />
+        ) : (
+          <Agenda start={start} today={today} courses={courses} />
+        )}
       </Section>
       <ExamSchedule today={today} />
     </div>

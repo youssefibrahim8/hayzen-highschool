@@ -18,6 +18,7 @@ export type TransportStatus =
   | { readonly kind: "open"; readonly serverVersion: string }
   | { readonly kind: "reconnecting"; readonly attempt: number; readonly retryInMs: number }
   | { readonly kind: "incompatible"; readonly serverProtocol: number }
+  | { readonly kind: "startup-error"; readonly message: string }
   | { readonly kind: "unauthorized"; readonly message: string }
   | { readonly kind: "unconfigured" }
   | { readonly kind: "closed" };
@@ -74,6 +75,13 @@ interface Subscription {
 }
 
 const CALL_TIMEOUT_MS = 30_000;
+const PROVIDER_TIMEOUTS: Partial<Record<RpcMethodName, number>> = {
+  "ai.providers.list": 5_000,
+  "ai.provider.save": 8_000,
+  "ai.provider.remove": 8_000,
+  "ai.provider.test": 15_000,
+  "ai.chatgpt.status": 5_000,
+};
 /** Calls that wait on the student (sign-in windows) or on a full sync get a much longer budget. */
 const LONG_CALL_TIMEOUT_MS = 15 * 60_000;
 const LONG_METHODS: ReadonlySet<string> = new Set([
@@ -83,7 +91,6 @@ const LONG_METHODS: ReadonlySet<string> = new Set([
   "classroom.connect",
   "classroom.syncNow",
   "ai.chatgpt.signIn",
-  "ai.provider.test",
   "data.export",
   "materials.import",
   "materials.download",
@@ -204,6 +211,11 @@ export class LiveRpcClient implements RpcTransport {
     for (const l of this.listeners) l(status);
   }
 
+  private get needsRetry(): boolean {
+    return this.stopped || this._status.kind === "incompatible" || this._status.kind === "unauthorized" ||
+      this._status.kind === "startup-error";
+  }
+
   private nextId(): string {
     this.seq += 1;
     return `c${this.seq.toString(36)}`;
@@ -270,7 +282,7 @@ export class LiveRpcClient implements RpcTransport {
         this.setStatus({ kind: "unauthorized", message: msg });
         return;
       }
-      if (this._status.kind === "incompatible" || this._status.kind === "unauthorized" || this.stopped) return;
+      if (this.needsRetry) return;
       this.scheduleReconnect();
     };
     socket.onerror = () => {
@@ -299,14 +311,11 @@ export class LiveRpcClient implements RpcTransport {
       for (const entry of queued) entry.run();
     } catch (err) {
       if (this.stopped || this.socket !== socket || epoch !== this.connectEpoch) return;
-      if (err instanceof HayzenRpcError && err.code === "Unauthorized") {
+      if (err instanceof HayzenRpcError && (err.code === "Unauthorized" || err.code === "Internal")) {
         this.failQueue(err.message);
-        this.setStatus({ kind: "unauthorized", message: err.message });
-        socket.close(1000, "unauthorized");
-        return;
+        this.setStatus({ kind: err.code === "Unauthorized" ? "unauthorized" : "startup-error", message: err.message });
       }
-      // Any other handshake error (timeout, server error) closes the socket so onclose schedules reconnect.
-      socket.close(1011, "handshake failed");
+      socket.close(1000, "handshake failed");
     }
   }
 
@@ -372,7 +381,7 @@ export class LiveRpcClient implements RpcTransport {
       const id = this.nextId();
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(asRpcError("Unavailable", `${method} timed out.`));
-      }, LONG_METHODS.has(method) ? LONG_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS);
+      }, PROVIDER_TIMEOUTS[method] ?? (LONG_METHODS.has(method) ? LONG_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS));
       this.pending.set(id, {
         method,
         isStream: false,
@@ -398,7 +407,7 @@ export class LiveRpcClient implements RpcTransport {
       run();
       return;
     }
-    if (this._status.kind === "incompatible" || this._status.kind === "unauthorized" || this.stopped) {
+    if (this.needsRetry) {
       onUnavailable(asRpcError("Unavailable", "Hayzen can't reach its local server from this window."));
       return;
     }
@@ -406,6 +415,9 @@ export class LiveRpcClient implements RpcTransport {
   }
 
   call<M extends UnaryMethodName>(method: M, input?: RpcInput<M>): Promise<RpcOutput<M>> {
+    if (PROVIDER_TIMEOUTS[method] && !this.ready) {
+      return Promise.reject(asRpcError("Unavailable", "Waiting for the local server. Try again once connected."));
+    }
     return new Promise<RpcOutput<M>>((resolve, reject) => {
       this.whenReady(() => {
         if (!this.socket) {

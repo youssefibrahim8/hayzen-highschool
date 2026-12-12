@@ -1,3 +1,4 @@
+import { StudyStateSchema } from "./study.js";
 import { z } from "zod";
 import { isValidHttpUrl, MessageIdSchema, SourceIdSchema, ThreadIdSchema } from "./domain.js";
 import { ChatContextItemSchema } from "./materials.js";
@@ -13,6 +14,10 @@ export const AiProviderIdSchema = z.enum([
   "gemini",
 ]);
 export type AiProviderId = z.infer<typeof AiProviderIdSchema>;
+
+/** How hard a model thinks before answering. Only some providers take it; the rest ignore it. */
+export const ReasoningEffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
 
 export const AiCapabilitiesSchema = z.object({
   tools: z.boolean(),
@@ -30,6 +35,7 @@ export const ProviderConfigSchema = z.object({
   isDefault: z.boolean(),
   /** True when an API key or OAuth token is stored in SecretStore (or not required, e.g. Ollama). */
   hasKey: z.boolean(),
+  unavailable: z.boolean().optional(),
   requiresKey: z.boolean(),
   model: z.string(),
   baseUrl: z.string().optional(),
@@ -78,6 +84,12 @@ export const ChatMessageSchema = z.object({
   model: z.string().optional(),
   /** The student stopped this answer part-way; `content` is what arrived before the stop. */
   stopped: z.boolean().optional(),
+  study: StudyStateSchema.optional(),
+  usage: z.object({
+    input: z.number().int().nonnegative().optional(), output: z.number().int().nonnegative().optional(),
+    images: z.number().int().nonnegative(), imageTokens: z.number().int().nonnegative().optional(),
+    effort: ReasoningEffortSchema.optional(), toolErrors: z.number().int().nonnegative(),
+  }).optional(),
   createdAt: z.string().datetime({ offset: true }),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;

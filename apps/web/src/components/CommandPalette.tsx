@@ -26,6 +26,7 @@ import {
   SquarePen,
   Sun,
   SunMoon,
+  Library,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
@@ -71,7 +72,7 @@ export function CommandPalette() {
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const activeThread = useRouterState({
-    select: (s) => (s.location.pathname === "/" ? (s.location.search as { thread?: string }).thread : undefined),
+    select: (s) => (s.location.pathname === "/ask" ? (s.location.search as { thread?: string }).thread : undefined),
   });
 
   // Global shortcuts (listed in the Keyboard shortcuts sheet, Ctrl/⌘+/).
@@ -94,7 +95,7 @@ export function CommandPalette() {
         e.preventDefault();
         setPaletteOpen(false);
         requestNewChat();
-        void navigate({ to: "/", search: {} });
+        void navigate({ to: "/ask", search: {} });
       } else if (key === "," && !e.shiftKey) {
         e.preventDefault();
         setPaletteOpen(false);
@@ -110,7 +111,7 @@ export function CommandPalette() {
         const at = threads.findIndex((t) => t.id === activeThread);
         const next = e.code === "BracketLeft" ? (at <= 0 ? -1 : at - 1) : Math.min(threads.length - 1, at + 1);
         const target = threads[next];
-        if (target && target.id !== activeThread) void navigate({ to: "/", search: { thread: target.id } });
+        if (target && target.id !== activeThread) void navigate({ to: "/ask", search: { thread: target.id } });
       } else if (nav && !e.shiftKey) {
         e.preventDefault();
         setPaletteOpen(false);
@@ -147,7 +148,7 @@ export function CommandPalette() {
         keywords: "thread conversation ask",
         run: go(() => {
           requestNewChat();
-          void navigate({ to: "/", search: {} });
+          void navigate({ to: "/ask", search: {} });
         }),
       },
       ...(currentThread
@@ -188,7 +189,7 @@ export function CommandPalette() {
       {
         id: "connect",
         group: "Actions",
-        label: "Manage university connection",
+        label: "Manage school connection",
         icon: <Plug className="size-4" />,
         keywords: "sso sign in brightspace sis audit",
         run: go(() => setConnectOpen(true)),
@@ -259,12 +260,13 @@ export function CommandPalette() {
         keywords: "keys hotkeys help",
         run: go(() => setShortcutsOpen(true)),
       },
-      { id: "nav-assistant", group: "Go to", label: "Assistant", hint: `${MOD_KEY} 1`, icon: <MessageSquare className="size-4" />, keywords: "ai chat home", run: go(() => void navigate({ to: "/", search: {} })) },
-      { id: "nav-today", group: "Go to", label: "Today", hint: `${MOD_KEY} 2`, icon: <Sun className="size-4" />, keywords: "due next class", run: go(() => void navigate({ to: "/today" })) },
-      { id: "nav-calendar", group: "Go to", label: "Schedule & Exams", hint: `${MOD_KEY} 3`, icon: <CalendarClock className="size-4" />, keywords: "calendar timetable exam week", run: go(() => void navigate({ to: "/calendar" })) },
-      { id: "nav-courses", group: "Go to", label: "Courses & Grades", hint: `${MOD_KEY} 4`, icon: <BookOpen className="size-4" />, keywords: "grades simulator", run: go(() => void navigate({ to: "/courses" })) },
-      { id: "nav-degree", group: "Go to", label: "Degree & Transcript", hint: `${MOD_KEY} 5`, icon: <GraduationCap className="size-4" />, keywords: "cgpa gpa audit transcript program", run: go(() => void navigate({ to: "/degree" })) },
-      { id: "nav-inbox", group: "Go to", label: "Inbox", hint: `${MOD_KEY} 6`, icon: <Inbox className="size-4" />, keywords: "changes approve review", run: go(() => void navigate({ to: "/inbox", search: {} })) },
+      { id: "nav-today", group: "Go to", label: "Today", hint: `${MOD_KEY} 1`, icon: <Sun className="size-4" />, keywords: "home plan due next class", run: go(() => void navigate({ to: "/", search: {} })) },
+      { id: "nav-study", group: "Go to", label: "Study", hint: `${MOD_KEY} 2`, icon: <Library className="size-4" />, keywords: "desk materials lecture notes slides library", run: go(() => void navigate({ to: "/study" })) },
+      { id: "nav-assistant", group: "Go to", label: "Ask", hint: `${MOD_KEY} 3`, icon: <MessageSquare className="size-4" />, keywords: "ai chat assistant jobs", run: go(() => void navigate({ to: "/ask", search: {} })) },
+      { id: "nav-calendar", group: "Go to", label: "Calendar", hint: `${MOD_KEY} 4`, icon: <CalendarClock className="size-4" />, keywords: "schedule timetable exam week month", run: go(() => void navigate({ to: "/calendar" })) },
+      { id: "nav-courses", group: "Go to", label: "Courses & Grades", hint: `${MOD_KEY} 5`, icon: <BookOpen className="size-4" />, keywords: "grades simulator", run: go(() => void navigate({ to: "/courses" })) },
+      { id: "nav-degree", group: "Go to", label: "Degree & Transcript", hint: `${MOD_KEY} 6`, icon: <GraduationCap className="size-4" />, keywords: "cgpa gpa audit transcript program", run: go(() => void navigate({ to: "/degree" })) },
+      { id: "nav-inbox", group: "Go to", label: "Inbox", hint: `${MOD_KEY} 7`, icon: <Inbox className="size-4" />, keywords: "changes approve review", run: go(() => void navigate({ to: "/inbox", search: {} })) },
       { id: "nav-settings", group: "Go to", label: "Settings", hint: `${MOD_KEY} ,`, icon: <Settings className="size-4" />, keywords: "providers ai mcp data", run: go(() => void navigate({ to: "/settings" })) },
     ];
     for (const c of semester?.courses ?? []) {
@@ -285,7 +287,7 @@ export function CommandPalette() {
         hint: relativeTime(t.updatedAt, now),
         icon: t.pinnedAt ? <Pin className="size-4" /> : <MessageSquare className="size-4" />,
         ...(t.pinnedAt ? { keywords: "pinned" } : {}),
-        run: go(() => void navigate({ to: "/", search: { thread: t.id } })),
+        run: go(() => void navigate({ to: "/ask", search: { thread: t.id } })),
       });
     }
     const theme = settings?.theme === "paper" ? "light" : settings?.theme;
@@ -345,7 +347,7 @@ export function CommandPalette() {
         icon: <Sparkles className="size-4" />,
         run: () => {
           setPaletteOpen(false);
-          void navigate({ to: "/", search: { q, send: true } });
+          void navigate({ to: "/ask", search: { q, send: true } });
         },
       });
     }

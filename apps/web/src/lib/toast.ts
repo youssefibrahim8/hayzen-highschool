@@ -6,6 +6,8 @@ export interface Toast {
   readonly message: string;
   readonly action?: { readonly label: string; readonly run: () => void | Promise<unknown> };
   readonly tone?: "default" | "error";
+  /** Stays until the student closes it. */
+  readonly persistent?: boolean;
 }
 
 const DURATION_MS = 6000;
@@ -31,7 +33,7 @@ export function toast(input: Omit<Toast, "id">): number {
   seq += 1;
   const id = seq;
   toasts = [...toasts.slice(-2), { ...input, id }];
-  timers.set(id, window.setTimeout(() => dismissToast(id), DURATION_MS));
+  if (!input.persistent) timers.set(id, window.setTimeout(() => dismissToast(id), DURATION_MS));
   emit();
   return id;
 }
@@ -41,7 +43,7 @@ export function holdToast(id: number, hold: boolean): void {
   const t = timers.get(id);
   if (t !== undefined) window.clearTimeout(t);
   timers.delete(id);
-  if (!hold && toasts.some((x) => x.id === id)) timers.set(id, window.setTimeout(() => dismissToast(id), DURATION_MS / 2));
+  if (!hold && toasts.some((x) => x.id === id && !x.persistent)) timers.set(id, window.setTimeout(() => dismissToast(id), DURATION_MS / 2));
 }
 
 export function useToasts(): ReadonlyArray<Toast> {

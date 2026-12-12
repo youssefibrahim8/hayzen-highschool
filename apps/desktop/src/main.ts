@@ -11,8 +11,10 @@ import {
   type HayzenDesktopBootstrap,
 } from "@hayzen/contracts";
 import { createServer, resolveGoogleOAuthClient, type HayzenServerInstance } from "@hayzen/server";
+import { createStudyBrowser } from "./study-browser.js";
 import { createElectronBrightspaceBridge } from "./browser-session.js";
-import { createElectronSafeStorage } from "./safe-storage.js";
+import { createElectronSafeStorage, electronSessionCookieCipher } from "./safe-storage.js";
+import { createSessionCookieVault } from "./session-cookie-vault.js";
 import {
   isTrustedRendererOrigin,
   parseWindowBounds,
@@ -312,8 +314,25 @@ async function createMainWindow(): Promise<BrowserWindow> {
     const readyToShowMs = Math.round(performance.now() - bootStartMs);
     win.show();
     if (process.env.HAYZEN_BENCHMARK_EXIT === "1") {
-      // Wait briefly for renderer WS bootstrap + first paint, then report total app metrics
       setTimeout(async () => {
+        const result = await win.webContents.executeJavaScript(`
+          new Promise(resolve => {
+            const deadline = Date.now() + 15_000;
+            function check() {
+              if (document.querySelector("main#main")?.childElementCount) return resolve("ready");
+              const error = document.querySelector('[data-boot][role="alert"]');
+              if (error) return resolve(error.dataset.boot);
+              if (Date.now() >= deadline) return resolve("timeout");
+              setTimeout(check, 100);
+            }
+            check();
+          })
+        `).catch(() => "renderer failed");
+        if (result !== "ready") {
+          console.error(`Hayzen did not reach setup or the workspace (${result}).`);
+          app.exit(1);
+          return;
+        }
         // Dev-only visual check: HAYZEN_CAPTURE_PNG=<file> [HAYZEN_CAPTURE_ROUTE=/settings]
         const capturePath = process.env.HAYZEN_CAPTURE_PNG;
         if (capturePath && !win.isDestroyed()) {
@@ -382,8 +401,18 @@ if (!gotLock) {
     const workerCandidate = join(currentDir, "sqlite-worker.cjs");
     const workerScriptPath = existsSync(workerCandidate) ? workerCandidate : undefined;
     const secrets = createElectronSafeStorage(dataDir);
-    const bridge = createElectronBrightspaceBridge(() => mainWindow);
+    const bridge = createElectronBrightspaceBridge(
+      () => mainWindow,
+      createSessionCookieVault(dataDir, electronSessionCookieCipher),
+    );
 
+    const studyBrowser = createStudyBrowser(() => mainWindow, bridge.getReadySession);
+    app.on("browser-window-created", (_event, win) => {
+      win.webContents.on("did-start-navigation", (_event, _url, inplace, main) => {
+        if (main && !inplace && mainWindow === win) studyBrowser.reset();
+      });
+      win.once("closed", () => { if (!mainWindow || win === mainWindow) studyBrowser.reset(); });
+    });
     const allowedOrigins = ["app://hayzen"];
     if (isDev) {
       allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173");
@@ -397,10 +426,12 @@ if (!gotLock) {
       }
     }
 
-    const lanEnabled = process.env.HAYZEN_ALLOW_LAN === "1" || existsSync(join(dataDir, "lan-pairing.enabled"));
-    const startServer = () =>
-      createServer({
-        ...(lanEnabled ? { host: "0.0.0.0" } : {}),
+    const startServer = () => {
+      const lanEnabled =
+        process.env.HAYZEN_ALLOW_LAN === "1" || existsSync(join(dataDir, "lan-pairing.enabled"));
+      return createServer({
+        lanEnabled,
+        researchBrowser: studyBrowser.research,
         dataDir,
         workerScriptPath,
         secrets,
@@ -417,7 +448,9 @@ if (!gotLock) {
           HAYZEN_GOOGLE_CLIENT_ID: process.env.HAYZEN_GOOGLE_CLIENT_ID || __HAYZEN_GOOGLE_CLIENT_ID__,
           HAYZEN_GOOGLE_CLIENT_SECRET: process.env.HAYZEN_GOOGLE_CLIENT_SECRET || __HAYZEN_GOOGLE_CLIENT_SECRET__,
         }),
+        companionAppDir: resolve(resolveWebDistDir()),
       });
+    };
     serverInstance = await startServer();
 
     startUpdateController({
@@ -444,6 +477,11 @@ if (!gotLock) {
       }
     };
 
+    ipcMain.handle("hayzen:browser", (evt, command: unknown) => {
+      assertTrustedSender(evt);
+      if (evt.sender !== mainWindow?.webContents) throw new Error("Unknown browser host");
+      return studyBrowser.command(command);
+    });
     ipcMain.handle("hayzen:bootstrap", (evt): HayzenDesktopBootstrap => {
       assertTrustedSender(evt);
       if (!serverInstance) {

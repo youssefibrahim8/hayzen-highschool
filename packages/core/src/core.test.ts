@@ -5,10 +5,12 @@ import {
   classifyUrgency,
   cleanAssessmentTitle,
   cleanCourseTitle,
+  computeCgpaSummary,
   createDemoSemester,
   createQuoteAnchor,
   diffCalendarDays,
   evaluateCourseGrades,
+  getUniversity,
   inferAssessmentKind,
   isAssessmentMissed,
   KeyedLock,
@@ -17,6 +19,8 @@ import {
   resolveEffectiveAssessmentState,
   resolveQuoteAnchor,
   selectToday,
+  simulateCgpa,
+  tidyTitle,
   universityLetterGrade,
   verifyCitations,
 } from "./index.js";
@@ -71,6 +75,55 @@ describe("Brightspace title cleaning", () => {
     expect(inferAssessmentKind("Midterm 1 (Brightspace Quiz)")).toBe("Exam");
     expect(inferAssessmentKind("Weekly Quiz 5")).toBe("Quiz");
   });
+
+  it("never mistakes words ending in term-like digits for a term tag", () => {
+    for (const title of ["COMP 1405 HW25", "Deploy to AWS26", "Read PDF25", "Intro to OS25", "Chapter 3 Rainfall25"]) {
+      expect(tidyTitle(title)).toBe(title);
+    }
+    expect(tidyTitle("COMP 1405 Fall 2023")).toBe("COMP 1405");
+    expect(tidyTitle("Assignment 1 (F23)")).toBe("Assignment 1");
+  });
+
+  it("keeps a closing bracket that is not part of a trailing annotation", () => {
+    expect(cleanCourseTitle("[Sec A] Intro to CS]")).toBe("[Sec A] Intro to CS]");
+    expect(cleanCourseTitle("Intro to CS [Sec A]")).toBe("Intro to CS");
+  });
+
+  it("cleans uOttawa Brightspace names: section, [ LEC ], term codes, edge commas and title case", () => {
+    expect(cleanCourseTitle("BIO1130  A00  Introduction To Organismal Biology Ii  [ LEC ]  20269", "BIO 1130")).toBe(
+      "Introduction to Organismal Biology II",
+    );
+    expect(cleanCourseTitle("MAT1341 - Introduction To Linear Algebra - W2027", "MAT 1341")).toBe(
+      "Introduction to Linear Algebra",
+    );
+    expect(cleanCourseTitle("PSY1101E, Introduction to Psychology, Fall 2026", "PSY 1101")).toBe(
+      "Introduction to Psychology",
+    );
+    // Words that only look like small words or numerals keep their case.
+    expect(cleanCourseTitle("COMP 1405 A Topics In AI Part A", "COMP 1405")).toBe("Topics in AI Part A");
+    expect(cleanCourseTitle("HIS 2101 Vikings And Visigoths", "HIS 2101")).toBe("Vikings and Visigoths");
+    // Subtitles keep their capital; mixed edge punctuation goes in one pass.
+    expect(cleanCourseTitle("COMP 3005 Database Systems: The Relational Model", "COMP 3005")).toBe(
+      "Database Systems: The Relational Model",
+    );
+    expect(cleanCourseTitle("PHIL 2001 Ethics - On Duty And Virtue", "PHIL 2001")).toBe("Ethics - On Duty and Virtue");
+    expect(cleanCourseTitle("PSY1101E - Introduction to Psychology, - Fall 2026", "PSY 1101")).toBe("Introduction to Psychology");
+    // Full-year tags written with season letters go as a whole.
+    for (const name of ["CSI4900 - Honours Project - F2026/W2027", "CSI4900 - Honours Project - F2026-W2027", "CSI4900 Honours Project F2026-27"]) {
+      expect(cleanCourseTitle(name, "CSI 4900")).toBe("Honours Project");
+    }
+    // A parenthesised season term goes with its parenthesis; a season before the title keeps the title.
+    expect(cleanCourseTitle("COMP 1405 A Introduction to Computer Science I (Fall 2026)", "COMP 1405")).toBe("Introduction to Computer Science I");
+    expect(cleanCourseTitle("COMP 2402 A Abstract Data Types (Winter 2027)", "COMP 2402")).toBe("Abstract Data Types");
+    expect(cleanCourseTitle("COMP 2402 Fall 2026 Abstract Data Types", "COMP 2402")).toBe("Abstract Data Types");
+  });
+
+  it("cleans long hostile course names in linear time", () => {
+    const started = performance.now();
+    cleanCourseTitle(`${"-".repeat(50_000)}X`);
+    cleanCourseTitle(`ABC 1234 ${", ".repeat(25_000)}F2026`);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
 });
 
 describe("deterministic grade simulator", () => {
@@ -95,6 +148,81 @@ describe("deterministic grade simulator", () => {
     expect(blocked.examBlocked).toBe(true);
     expect(universityLetterGrade(86, "carleton")).toBe("A");
     expect(universityLetterGrade(84.6, "uottawa", true)).toBe("A");
+  });
+});
+
+describe("university grade scales", () => {
+  it("uses uOttawa's official numeric values (Academic Regulation A-3.1)", () => {
+    expect(getUniversity("uottawa").gradePoints).toEqual({
+      "A+": 10,
+      A: 9,
+      "A-": 8,
+      "B+": 7,
+      B: 6,
+      "C+": 5,
+      C: 4,
+      "D+": 3,
+      D: 2,
+      E: 1,
+      F: 0,
+    });
+  });
+
+  it("gives every letter a university awards a grade point, and no others", () => {
+    for (const id of ["carleton", "uottawa"] as const) {
+      const uni = getUniversity(id);
+      const awarded = [...uni.letterGrades.map(([letter]) => letter), "F"].sort();
+      expect(Object.keys(uni.gradePoints).sort()).toEqual(awarded);
+      const points = uni.letterGrades.map(([letter]) => uni.gradePoints[letter]!);
+      expect(points).toEqual([...points].sort((a, b) => b - a));
+      expect(new Set(points).size).toBe(points.length);
+      expect(points[0]).toBe(uni.gpaMaximum);
+    }
+  });
+
+  it("projects a uOttawa CGPA from those values, and treats B- as not a uOttawa grade", () => {
+    const sim = simulateCgpa(
+      [],
+      [
+        { credits: 3, expectedGrade: "C+" },
+        { credits: 3, expectedGrade: "E" },
+        { credits: 3, expectedGrade: "B-" },
+      ],
+      "uottawa",
+    );
+    // (5 × 3 + 1 × 3) / 6
+    expect(sim.projectedGpa).toBe(3);
+    expect(sim.unmappedGrades).toEqual(["B-"]);
+    // E carries a point at uOttawa but fails, so only the C+ earns credit.
+    expect(sim.projectedTotalCredits).toBe(3);
+
+    // EIN and ABS count in the CGPA at 0 points and earn nothing: (5 × 3 + 0 × 3 + 0 × 3) / 9
+    const zero = simulateCgpa(
+      [],
+      [
+        { credits: 3, expectedGrade: "C+" },
+        { credits: 3, expectedGrade: "ein" },
+        { credits: 3, expectedGrade: "ABS" },
+      ],
+      "uottawa",
+    );
+    expect(zero.projectedGpa).toBe(1.67);
+    expect(zero.unmappedGrades).toEqual([]);
+    expect(zero.projectedTotalCredits).toBe(3);
+
+    const course = (courseCode: string, finalGrade: string) => ({
+      termCode: "202609",
+      termLabel: "Fall 2026",
+      courseCode,
+      title: courseCode,
+      finalGrade,
+      attemptedCredits: 3,
+      earnedCredits: 3,
+      gpaHours: 0,
+      qualityPoints: 0,
+    });
+    // No GPA hours on the transcript, so the letter grades decide: (9 + 2) / 2
+    expect(computeCgpaSummary([course("ITI 1120", "A"), course("MAT 1320", "D")], "uottawa").cumulativeGpa).toBe(5.5);
   });
 });
 

@@ -12,7 +12,7 @@ export function Universities() {
       <div className="grid gap-12 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
         <div>
           <p className="eyebrow">Universities</p>
-          <h2 className="mt-3 font-display text-4xl font-bold tracking-[-0.03em] text-balance sm:text-5xl">
+          <h2 className="mt-3 font-display text-4xl font-bold text-balance sm:text-5xl">
             Carleton and uOttawa today. <span className="text-muted-foreground">Yours next.</span>
           </h2>
           <p className="mt-4 max-w-[46ch] text-[16px] leading-relaxed text-muted-foreground">
@@ -23,7 +23,7 @@ export function Universities() {
           <ul className="mt-8 space-y-3">
             {UNIVERSITIES.map((u) => (
               <li key={u.id} className="card flex items-start gap-4 p-5">
-                <span className="mt-1 size-2 shrink-0 rounded-full bg-ok shadow-[0_0_12px] shadow-ok/60" />
+                <span className="mt-1 size-2 shrink-0 rounded-full bg-foreground" />
                 <div className="min-w-0">
                   <div className="font-medium">{u.name}</div>
                   <div className="mt-1 flex flex-wrap gap-1.5">
@@ -50,15 +50,14 @@ export function Universities() {
         </div>
 
         <div className="relative">
-          <div className="pointer-events-none absolute -inset-6 -z-10 rounded-[40px] bg-highlight-deep/15 blur-3xl" />
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0c0c10]">
+          <div className="overflow-hidden rounded-xl border-[1.5px] border-border bg-surface">
             <div className="flex items-center gap-2 border-b border-white/[0.06] px-4 py-2.5 font-mono text-[11px] text-white/40">
               packages/core/src/universities.ts
             </div>
             <pre className="overflow-x-auto p-5 font-mono text-[12.5px] leading-[1.7] text-white/70">
               <code>
                 <span className="text-white/35">{"// a new school is mostly this\n"}</span>
-                <span className="text-highlight">yourschool</span>
+                <span className="font-semibold text-foreground">yourschool</span>
                 {": {\n"}
                 {"  name: "}
                 <span className="text-ok">"Your University"</span>

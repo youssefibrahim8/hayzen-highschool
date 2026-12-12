@@ -60,7 +60,7 @@ html[data-theme-pack]:is([data-calm="true"], [data-contrast="more"]) :is(#hz-the
   display: none;
 }
 
-/* ── Fonts (system stacks; Inter is the only bundled face, nothing is downloaded) ── */
+/* ── Fonts (system stacks; Geist and Inter are the only bundled faces, nothing is downloaded) ── */
 /* --hz-stack-<name> is also used by the gallery previews (routes/settings.tsx). */
 :root {
   --hz-stack-system: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -77,6 +77,7 @@ html[data-theme-pack]:is([data-calm="true"], [data-contrast="more"]) :is(#hz-the
 }
 html[data-theme-pack] {
   --hz-font-display: var(--font-sans);
+  --font-display: var(--hz-font-display);
 }
 html[data-pack-body="system"] { --font-sans: var(--hz-stack-system); }
 html[data-pack-body="inter"] { --font-sans: var(--hz-stack-inter); }

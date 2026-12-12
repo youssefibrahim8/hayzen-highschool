@@ -125,9 +125,13 @@ export function simulateCgpa(
   let extraQp = 0;
   let extraCredits = 0;
   const unmappedGrades: string[] = [];
+  const failing = new Set((uni.failingGrades ?? ["F"]).map((g) => g.toUpperCase()));
+  const zeroPoint = new Set((uni.zeroPointGrades ?? []).map((g) => g.toUpperCase()));
 
   for (const p of planned) {
-    const pts = lookupGradePoints(uni.gradePoints, p.expectedGrade);
+    const grade = p.expectedGrade.trim().toUpperCase();
+    // Zero-point grades (uOttawa EIN/ABS) count in the GPA at 0 without being on the letter scale.
+    const pts = zeroPoint.has(grade) ? 0 : lookupGradePoints(uni.gradePoints, p.expectedGrade);
     if (pts === undefined) {
       unmappedGrades.push(p.expectedGrade);
       continue;
@@ -135,7 +139,8 @@ export function simulateCgpa(
     if (p.credits > 0) {
       extraHours += p.credits;
       extraQp += pts * p.credits;
-      if (pts > 0) extraCredits += p.credits;
+      // A failing grade can still carry points (uOttawa E = 1) but never earns credit.
+      if (pts > 0 && !failing.has(grade)) extraCredits += p.credits;
     }
   }
 

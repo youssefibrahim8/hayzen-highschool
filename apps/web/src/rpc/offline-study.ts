@@ -1,4 +1,5 @@
 import { HayzenRpcError } from "@hayzen/contracts/protocol";
+import { NOTEBOOK_MIME_TYPE } from "@hayzen/contracts";
 import type {
   AnnotationColor,
   AnnotationId,
@@ -9,12 +10,15 @@ import type {
   CourseMaterial,
   Flashcard,
   FlashcardId,
+  FolderId,
   FsrsRating,
   MaterialAnnotation,
   MaterialId,
   MaterialPage,
   MaterialSearchHit,
+  NoteFolder,
   RpcInput,
+  RpcParsedInput,
 } from "@hayzen/contracts";
 import { scheduleFlashcardReview, segmentTextDocument } from "@hayzen/core";
 
@@ -83,6 +87,7 @@ export class OfflineStudyData {
   private pages = new Map<string, MaterialPage[]>();
   private annotations = new Map<string, MaterialAnnotation>();
   private cards = new Map<string, Flashcard>();
+  private folders = new Map<string, NoteFolder>();
   private readonly blobUrls = new Map<string, string>();
   private readonly listeners = new Set<{ readonly materialId?: string; readonly onEvent: (op: AnnotationOp) => void }>();
   private opSeq = 0;
@@ -111,6 +116,7 @@ export class OfflineStudyData {
     this.pages.clear();
     this.annotations.clear();
     this.cards.clear();
+    this.folders.clear();
     const comp = courses[0];
     const sysc = courses[1] ?? comp;
     if (!comp || !sysc) return;
@@ -403,6 +409,86 @@ export class OfflineStudyData {
           }
         }
         return done({ deleted: existed });
+      }
+
+      case "notebooks.create": {
+        const input = p as RpcParsedInput<"notebooks.create">;
+        const folder = input.folderId ? this.folders.get(input.folderId) : undefined;
+        const courseId = input.courseId ?? folder?.courseId;
+        const now = new Date().toISOString();
+        const notebook: CourseMaterial = {
+          id: this.nextId("nb") as MaterialId,
+          ...(courseId ? { courseId } : {}),
+          ...(folder ? { folderId: folder.id } : {}),
+          sourceKind: "notebook",
+          modulePath: "",
+          title: input.title,
+          fileName: input.title,
+          mimeType: NOTEBOOK_MIME_TYPE,
+          byteSize: 0,
+          pageCount: 1,
+          downloadState: "cached",
+          notebook: { pages: [{ paper: input.paper ?? "lined" }] },
+          createdAt: now,
+          updatedAt: now,
+        };
+        this.materials.set(notebook.id, notebook);
+        return done(notebook);
+      }
+      case "notebooks.update": {
+        const input = p as RpcParsedInput<"notebooks.update">;
+        const current = this.requireMaterial(input.id);
+        if (!current.notebook) throw new HayzenRpcError("NotFound", "Notebook not found.");
+        const { courseId: _c, folderId: _f, ...rest } = current;
+        const courseId = input.courseId === undefined ? current.courseId : input.courseId ?? undefined;
+        const folderId = input.folderId === undefined ? current.folderId : input.folderId ?? undefined;
+        const pages = input.pages ?? current.notebook.pages;
+        const next: CourseMaterial = {
+          ...rest,
+          ...(courseId ? { courseId } : {}),
+          ...(folderId ? { folderId } : {}),
+          title: input.title ?? current.title,
+          fileName: input.title ?? current.fileName,
+          pageCount: pages.length,
+          notebook: { pages },
+          updatedAt: new Date().toISOString(),
+        };
+        this.materials.set(next.id, next);
+        return done(next);
+      }
+      case "notebooks.delete": {
+        if (this.materials.get(String(p.id))?.sourceKind !== "notebook") throw new HayzenRpcError("NotFound", "Notebook not found.");
+        return this.handle("materials.delete", p);
+      }
+      case "folders.list":
+        return done([...this.folders.values()]);
+      case "folders.save": {
+        const input = p as RpcParsedInput<"folders.save">;
+        const existing = input.id ? this.folders.get(input.id) : undefined;
+        if (input.id && !existing) throw new HayzenRpcError("NotFound", "Folder not found.");
+        const now = new Date().toISOString();
+        const folder: NoteFolder = {
+          id: existing?.id ?? (this.nextId("fld") as FolderId),
+          name: input.name,
+          ...(input.courseId ? { courseId: input.courseId } : {}),
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        };
+        this.folders.set(folder.id, folder);
+        for (const m of [...this.materials.values()]) {
+          if (m.folderId !== folder.id) continue;
+          const { courseId: _c, ...rest } = m;
+          this.materials.set(m.id, { ...rest, ...(folder.courseId ? { courseId: folder.courseId } : {}) });
+        }
+        return done(folder);
+      }
+      case "folders.delete": {
+        for (const m of [...this.materials.values()]) {
+          if (m.folderId !== p.id) continue;
+          const { folderId: _f, ...rest } = m;
+          this.materials.set(m.id, rest);
+        }
+        return done({ deleted: this.folders.delete(String(p.id)) });
       }
 
       case "annotations.list": {

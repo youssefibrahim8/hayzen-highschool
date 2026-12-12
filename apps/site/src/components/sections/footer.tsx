@@ -1,6 +1,5 @@
-import { DotWordmark } from "@/components/effects/dot-wordmark";
 import { CONTRIBUTING_URL, ISSUES_URL, LICENSE_URL, REPO_URL, SECURITY_URL, UNIVERSITIES_GUIDE_URL, USER_GUIDE_URL } from "@/lib/site";
-import { Logo } from "./nav";
+import { HayzenMark, Logo } from "../mark";
 
 const COLS = [
   {
@@ -33,7 +32,7 @@ const COLS = [
 
 export function Footer() {
   return (
-    <footer className="relative overflow-hidden border-t border-white/[0.06] bg-[#070709]">
+    <footer className="relative overflow-hidden border-t-[1.5px] border-border bg-black">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 pt-16 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div>
           <Logo />
@@ -68,8 +67,9 @@ export function Footer() {
         </a>
       </div>
 
-      <div className="mx-auto max-w-[1600px] px-2">
-        <DotWordmark text="hayzen" className="h-[26vw] max-h-[420px] min-h-[120px]" />
+      <div aria-hidden className="mx-auto flex max-w-6xl select-none items-end gap-[3vw] overflow-hidden px-4 pt-6 text-foreground">
+        <HayzenMark className="h-[13vw] max-h-[190px] w-auto translate-y-[6%]" />
+        <span className="translate-y-[16%] font-display text-[16vw] font-bold leading-[0.8] lg:text-[230px]">Hayzen</span>
       </div>
     </footer>
   );

@@ -10,6 +10,18 @@ All design decisions obey Hayzen's core invariants ([01 · Architecture](01_arch
 
 ---
 
+## As built (2026-12-07)
+
+The sections below are the original plan. What shipped differs in these ways:
+
+- **iPad app:** a React web app (`apps/web/src/ipad/`, built to `ipad.html`) served by the desktop at `/ipad/` and installed to the Home Screen, not a native PencilKit app. Pairing is one QR scan; an install ticket hands the pairing from Safari to the Home Screen app (`apps/server/src/sync/pairing.ts`, `companion-app.ts`).
+- **PDF rendering:** Hayzen's own pdf.js viewer on both screens (`apps/web/src/pdf/`), no browser PDF chrome. Ink is stored as normalized strokes in `annotations`, not PencilKit blobs.
+- **Notebooks:** materials with `sourceKind: "notebook"` and no file; `notebook.pages[]` carries each page's paper (blank, lined, grid, dotted) and the ink lives in annotations like ink on a PDF. Folders are `note_folders` rows (schema v6), optionally tied to a class (`apps/server/src/materials/notebooks.ts`).
+- **Desk link:** `desk.update` / `desk.subscribe` replace Follow-Me `/cursors` polling. Each screen announces one or two panes (material, page, reading-line offset); the desktop Side View follows the iPad live and shows its left, right or both sides; the iPad can open what the desktop has open.
+- **Lasso → Ask Hayzen:** a lasso becomes a `selection` chat context item with the printed words inside it and a cropped JPEG of page plus ink (`apps/web/src/lib/lasso.ts`). Vision models get the picture for that turn only; it is never stored. Paired devices may call `chat.send` / `chat.cancel` for threads they started.
+- **Palm rejection (2026-12-07):** the web app can't use UIKit's, so `apps/web/src/ipad/palm.ts` does it: while the Pencil is down, hovering or lifted under a second ago, touches neither write, scroll nor zoom; when the Pencil lands, anything a just-landed hand scrolled is put back and a finger stroke in progress is dropped; two contacts or a palm-sized contact never write. The first Pencil use turns finger writing off. Thresholds (`PEN_GRACE_MS`, `PALM_LEAD_MS`, `PALM_RADIUS`) are first guesses awaiting tuning on a real iPad.
+- **Not built yet:** lecture audio sync, AI margin notes on the iPad, OCR of handwriting into `ocrText`, deleting or reordering notebook pages.
+
 ## 1. The Dual-Screen Desk Experience (iPad + Desktop Together)
 
 When a student sits at their desk studying or working on an assignment, **each screen does what its form factor is physically best at**:
@@ -59,7 +71,7 @@ When a student sits at their desk studying or working on an assignment, **each s
    - Upsert `materials` rows with `modulePath`, `title`, `mimeType`, `remoteTopicId`, `remoteModifiedAt`, `downloadState = 'metadata'`.
 2. **Stage B — On-Demand & Smart Prefetch Download:**
    - Download binary content via `/d2l/api/le/{le}/{orgUnitId}/content/topics/{topicId}/file?stream=1` inside the authenticated Electron session.
-   - Auto-prefetch syllabi and small PDFs (`< 25 MB`) for active courses; stream larger files on first open (Desktop, iPad, or AI tool).
+   - Prefetch (2026-12-07): after every successful `university.syncAll` / `brightspace.syncNow`, `prefetchBrightspacePdfs` downloads the PDFs still in `metadata` state (20 MiB cap each, 2 at a time) while the session is live, so they open later without signing in. It skips `error` rows, demo data, and other file types, and stops at the first expired session. Everything else downloads on first open (Desktop, iPad, or AI tool).
    - Store immutably under `hayzen-data/blobs/<sha256[0..2]>/<sha256>.<ext>`.
    - Re-uploading an identical file is a zero-byte no-op; updated files create a new revision while preserving and re-anchoring existing annotations by quote/page similarity.
 

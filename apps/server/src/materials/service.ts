@@ -7,6 +7,7 @@ import {
   type MaterialId,
   type UniversityId,
 } from "@hayzen/contracts";
+import { mapWithConcurrency } from "@hayzen/core";
 import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
 import { extractDocumentPages, writeBlob } from "./blob-store.js";
 
@@ -93,8 +94,8 @@ export async function importLocalMaterial(
   }
 
   // Extract before writing blob so extraction failure doesn't orphan files on disk.
-  const { pageCount, pages } = extractDocumentPages(bytes, mimeType, safeFileName);
-  const { byteSize } = writeBlob(dataDir, bytes);
+  const { pageCount, pages } = await extractDocumentPages(bytes, mimeType, safeFileName);
+  const { byteSize } = await writeBlob(dataDir, bytes);
   const cleanTitle = (input.title?.trim() || safeFileName.replace(/\.[^.]+$/, "")).slice(0, 300);
 
   const material: CourseMaterial = {
@@ -105,6 +106,7 @@ export async function importLocalMaterial(
     title: cleanTitle || safeFileName,
     fileName: safeFileName.slice(0, 300),
     mimeType,
+    ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
@@ -142,6 +144,7 @@ export function parseBrightspaceContentToc(
   courseId: CourseId,
   orgUnitId: string,
   observedAt: string,
+  brightspaceOrigin?: string,
 ): CourseMaterial[] {
   if (!tocRaw || typeof tocRaw !== "object") return [];
   const root = tocRaw as { Modules?: ReadonlyArray<D2lTocModule> };
@@ -159,13 +162,19 @@ export function parseBrightspaceContentToc(
           if (t.IsHidden || typeof t.TopicId !== "number") continue;
           // TopicType 1 = File (TypeIdentifier === "File")
           const isFile = t.TopicType === 1 || t.TypeIdentifier === "File";
-          if (!isFile) continue;
+          const isLink = t.TypeIdentifier === "Link" || t.TopicType === 3 || /lti|external/i.test(t.TypeIdentifier ?? "");
+          if (!isFile && !isLink) continue;
+          const modified = t.LastModifiedDate && !Number.isNaN(Date.parse(t.LastModifiedDate)) ? t.LastModifiedDate : undefined;
           const url = typeof t.Url === "string" ? t.Url : "";
           const rawFileName = url.split("/").pop()?.split("?")[0] ?? `${t.Title ?? "file"}.pdf`;
           const fileName = safeDecodeFileName(rawFileName) || "document.pdf";
-          const mimeType = guessMimeType(fileName);
+          const stream = isLink || /\.(mp4|mov|mkv|avi|webm|wav|mp3)$/i.test(fileName);
+          if (stream && !brightspaceOrigin) continue;
+          const topicUrl = brightspaceOrigin && new URL("/d2l/le/content/" + orgUnitId + "/viewContent/" + t.TopicId + "/View", brightspaceOrigin).href;
+          const direct = isLink && /^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url);
+          const mimeType = stream ? "application/vnd.hayzen.link" : guessMimeType(fileName);
           // Skip giant video/archive/executable binaries from automatic indexing list
-          if (/\.(mp4|mov|mkv|avi|webm|wav|mp3|zip|tar|gz|7z|rar|exe|dmg|iso)$/i.test(fileName)) continue;
+          if (!stream && /\.(zip|tar|gz|7z|rar|exe|dmg|iso)$/i.test(fileName)) continue;
 
           const id = `mat_bs_${orgUnitId}_${t.TopicId}` as MaterialId;
           if (seen.has(id)) continue;
@@ -177,16 +186,17 @@ export function parseBrightspaceContentToc(
             sourceKind: "brightspace_content",
             modulePath: nextTrail.join(" / "),
             title: (t.Title?.trim() || fileName).slice(0, 300),
-            fileName,
+            fileName: stream ? (t.Title?.trim() || fileName).slice(0,300) : fileName,
             mimeType,
             byteSize: 0,
             pageCount: 0,
             downloadState: "metadata",
             remoteOrgUnitId: orgUnitId,
             remoteTopicId: String(t.TopicId),
-            ...(url ? { remoteUrl: url } : {}),
+            ...(topicUrl ? { remoteUrl: direct ? url : topicUrl } : {}),
+            ...(modified ? { remoteModifiedAt: modified } : {}),
             createdAt: observedAt,
-            updatedAt: t.LastModifiedDate && !Number.isNaN(Date.parse(t.LastModifiedDate)) ? t.LastModifiedDate : observedAt,
+            updatedAt: modified ?? observedAt,
           });
         }
       }
@@ -200,16 +210,34 @@ export function parseBrightspaceContentToc(
   return results;
 }
 
-export async function downloadBrightspaceMaterial(
+export interface DownloadMaterialOptions {
+  readonly signal?: AbortSignal | undefined;
+  /** Set false during background prefetch so per-file writes do not trigger a client refetch storm. */
+  readonly notify?: boolean | undefined;
+}
+
+interface InFlightDownload {
+  readonly controller: AbortController;
+  readonly promise: Promise<CourseMaterial>;
+  liveCallers: number;
+  notify: boolean;
+}
+
+const inFlightDownloads = new WeakMap<SemesterStore, Map<MaterialId, InFlightDownload>>();
+
+async function runDownloadBrightspaceMaterial(
   dataDir: string,
   store: SemesterStore,
   bridge: BrightspaceBridge | null,
   universityId: UniversityId,
   id: MaterialId,
+  signal: AbortSignal,
+  shouldNotify: () => boolean,
 ): Promise<CourseMaterial> {
+  const startOrigin = await store.getOrigin();
   const mat = await store.getMaterial(id);
   if (!mat) throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
-  if (mat.downloadState === "indexed" && mat.sha256) return mat;
+  if (mat.mimeType === "application/vnd.hayzen.link" || (mat.downloadState === "indexed" && mat.sha256)) return mat;
   if (mat.sourceKind !== "brightspace_content" || !mat.remoteOrgUnitId || !mat.remoteTopicId) {
     return mat;
   }
@@ -223,38 +251,67 @@ export async function downloadBrightspaceMaterial(
   if (!NUMERIC_ID_RE.test(mat.remoteOrgUnitId) || !NUMERIC_ID_RE.test(mat.remoteTopicId)) {
     throw new HayzenRpcError("Invalid", "Material has invalid Brightspace identifiers.");
   }
+  if (signal.aborted) {
+    throw new HayzenRpcError("Unavailable", "Download cancelled.");
+  }
 
   const now = new Date().toISOString();
   const apiPath = `/d2l/api/le/1.75/${mat.remoteOrgUnitId}/content/topics/${mat.remoteTopicId}/file?stream=1`;
-  const res = await bridge.fetchBinary(universityId, apiPath);
+  const res = await bridge.fetchBinary(universityId, apiPath, signal);
+  if (signal.aborted) {
+    throw new HayzenRpcError("Unavailable", "Download cancelled.");
+  }
   if (res.redirectedToSso || res.status === 401) {
     throw new HayzenRpcError("Unauthorized", "Brightspace session expired — sign in again to download this file.");
   }
+
+  // Never write across a real <-> demo switch or resurrect a deleted/wiped row.
+  if ((await store.getOrigin()) !== startOrigin) {
+    throw new HayzenRpcError("Conflict", "Active workspace changed while downloading material.");
+  }
+  const latest = await store.getMaterial(id);
+  if (!latest) {
+    throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
+  }
+  if (latest.downloadState === "indexed" && latest.sha256) return latest;
+
   if (res.bytes.byteLength > MAX_IMPORT_BYTES) {
     const failed: CourseMaterial = {
-      ...mat,
+      ...latest,
       downloadState: "error",
       error: `File exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MB download limit.`,
       updatedAt: now,
     };
-    return store.upsertMaterial(failed);
+    return store.upsertMaterial(failed, undefined, { notify: shouldNotify() });
   }
   if (res.status !== 200 || res.bytes.byteLength === 0) {
     const failed: CourseMaterial = {
-      ...mat,
+      ...latest,
       downloadState: "error",
       error: `Brightspace returned HTTP ${res.status} while downloading.`,
       updatedAt: now,
     };
-    return store.upsertMaterial(failed);
+    return store.upsertMaterial(failed, undefined, { notify: shouldNotify() });
   }
 
-  const mimeType = guessMimeType(mat.fileName, res.contentType);
-  const { pageCount, pages } = extractDocumentPages(res.bytes, mimeType, mat.fileName);
-  const { sha256, byteSize } = writeBlob(dataDir, res.bytes);
+  const mimeType = guessMimeType(latest.fileName, res.contentType);
+  const { pageCount, pages } = await extractDocumentPages(res.bytes, mimeType, latest.fileName, signal);
+  if (signal.aborted) {
+    throw new HayzenRpcError("Unavailable", "Download cancelled.");
+  }
+  if ((await store.getOrigin()) !== startOrigin) {
+    throw new HayzenRpcError("Conflict", "Active workspace changed while downloading material.");
+  }
+  const current = await store.getMaterial(id);
+  if (!current) {
+    throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
+  }
+
+  const { sha256, byteSize } = await writeBlob(dataDir, res.bytes);
   const indexed: CourseMaterial = {
-    ...mat,
+    ...current,
     mimeType,
+    ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
@@ -262,5 +319,145 @@ export async function downloadBrightspaceMaterial(
     updatedAt: now,
   };
   delete (indexed as { error?: string }).error;
-  return store.upsertMaterial(indexed, pages);
+  return store.upsertMaterial(indexed, pages, { notify: shouldNotify() });
+}
+
+export async function downloadBrightspaceMaterial(
+  dataDir: string,
+  store: SemesterStore,
+  bridge: BrightspaceBridge | null,
+  universityId: UniversityId,
+  id: MaterialId,
+  options?: DownloadMaterialOptions,
+): Promise<CourseMaterial> {
+  const callerSignal = options?.signal;
+  if (callerSignal?.aborted) {
+    throw new HayzenRpcError("Unavailable", "Download cancelled.");
+  }
+
+  let byId = inFlightDownloads.get(store);
+  if (!byId) {
+    byId = new Map();
+    inFlightDownloads.set(store, byId);
+  }
+
+  const wantsNotify = options?.notify !== false;
+  let entry = byId.get(id);
+  if (!entry) {
+    const controller = new AbortController();
+    const created: InFlightDownload = {
+      controller,
+      liveCallers: 0,
+      notify: wantsNotify,
+      promise: Promise.resolve() as unknown as Promise<CourseMaterial>,
+    };
+    const promise = runDownloadBrightspaceMaterial(
+      dataDir,
+      store,
+      bridge,
+      universityId,
+      id,
+      controller.signal,
+      () => created.notify,
+    ).finally(() => {
+      if (byId!.get(id) === created) byId!.delete(id);
+    });
+    // Avoid unhandled rejections if every caller aborts before the underlying fetch settles.
+    promise.catch(() => undefined);
+    (created as { promise: Promise<CourseMaterial> }).promise = promise;
+    byId.set(id, created);
+    entry = created;
+  } else if (wantsNotify) {
+    entry.notify = true;
+  }
+
+  entry.liveCallers += 1;
+  let released = false;
+  const release = (abortIfLast: boolean) => {
+    if (released) return;
+    released = true;
+    entry!.liveCallers = Math.max(0, entry!.liveCallers - 1);
+    if (abortIfLast && entry!.liveCallers === 0) {
+      entry!.controller.abort();
+    }
+  };
+
+  if (!callerSignal) {
+    try {
+      const res = await entry.promise;
+      if (wantsNotify) store.flushNotifications?.();
+      return res;
+    } finally {
+      release(false);
+    }
+  }
+
+  return new Promise<CourseMaterial>((resolve, reject) => {
+    const onAbort = () => {
+      release(true);
+      reject(new HayzenRpcError("Unavailable", "Download cancelled."));
+    };
+    callerSignal.addEventListener("abort", onAbort, { once: true });
+    entry!.promise.then(
+      (res) => {
+        callerSignal.removeEventListener("abort", onAbort);
+        release(false);
+        if (wantsNotify) store.flushNotifications?.();
+        resolve(res);
+      },
+      (err) => {
+        callerSignal.removeEventListener("abort", onAbort);
+        release(false);
+        reject(err);
+      },
+    );
+  });
+}
+
+const prefetching = new Set<string>();
+
+/**
+ * Sync only lists Brightspace files; this downloads the PDFs among them while the session is
+ * still live, so they open later without signing in. Files that failed before are left for a
+ * manual retry, and the run stops at the first expired session. One run per data dir at a time.
+ */
+export async function prefetchBrightspacePdfs(
+  dataDir: string,
+  store: SemesterStore,
+  bridge: BrightspaceBridge | null,
+  universityId: UniversityId,
+  signal?: AbortSignal,
+): Promise<number> {
+  if (!bridge?.fetchBinary || signal?.aborted || prefetching.has(dataDir)) return 0;
+  prefetching.add(dataDir);
+  try {
+    // Demo materials point at made-up Brightspace ids.
+    if ((await store.getOrigin()) !== "real") return 0;
+    const pending = (await store.listMaterials()).filter(
+      (m) => m.sourceKind === "brightspace_content" && m.downloadState === "metadata" && (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
+    );
+    let downloaded = 0;
+    let stop = false;
+    await mapWithConcurrency(pending, 2, async (m) => {
+      if (stop || signal?.aborted) return;
+      try {
+        const res = await downloadBrightspaceMaterial(dataDir, store, bridge, universityId, m.id, {
+          signal,
+          notify: false,
+        });
+        if (res.downloadState === "indexed") downloaded += 1;
+      } catch (err) {
+        if (err instanceof HayzenRpcError && (err.code === "Unauthorized" || err.code === "Conflict")) {
+          stop = true;
+        }
+      }
+      if (stop || signal?.aborted) return;
+      // Yield between files so RPCs and the UI stay responsive.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
+    return downloaded;
+  } finally {
+    store.flushNotifications?.();
+    prefetching.delete(dataDir);
+  }
 }

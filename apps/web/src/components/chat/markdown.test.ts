@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { citationOrder, parseBlocks, parseInline } from "./markdown";
 
+it("preserves TeX, code, citations, and prices in a streamed paragraph",()=>{
+  const parsed=parseInline(String.raw`Use $x_i$ and \(m=\frac{a+b}{2}\) or $$y=x^2$$ [S:ref] `+"\x60$a$\x60 costs $5 and $10");
+  expect(parsed.filter(t=>t.type==="math").map(t=>t.text)).toEqual(["x_i","m=\\frac{a+b}{2}","y=x^2"]);
+  expect(parsed).toContainEqual({type:"code",text:"$a$"});
+  expect(parsed).toContainEqual({type:"cite",id:"ref"});
+});
+
 describe("parseBlocks", () => {
   it("splits a lead-in sentence from the list that follows it without a blank line", () => {
     expect(parseBlocks("Here's what's due:\n- Lab 3\n- Quiz 2")).toEqual([

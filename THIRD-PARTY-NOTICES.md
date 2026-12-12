@@ -10,7 +10,8 @@ Parts of Hayzen are copied or adapted from `pingdotgg/t3code`, licensed under th
   `apps/web/src/components/ui/`.
 - Web shell and assistant chat interaction patterns in `apps/web/src/`: sidebar row styling,
   Side View tab strip and resize handle, composer surface/actions/prompt history/slash menu,
-  code block copy header, timeline auto-follow, elapsed timer, and focus restoration.
+  code block copy header, timeline auto-follow, elapsed timer, focus restoration, and the
+  one-time GitHub star prompt.
 - The desktop frameless title bar, persistent Electron browser session hardening (reduced
   Chrome User-Agent, `Sec-CH-UA` client hints, permission guardrails), the OS secure-storage
   wrapper, the SQLite worker-thread pattern, outbox/receipt job durability, and the ChatGPT

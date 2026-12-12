@@ -191,7 +191,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: node apps/desktop/scripts/package.mjs --platform ${{ matrix.platform }}
 
-      # Boots the packaged app against a throwaway data folder and checks it reaches first paint.
+      # Boots the packaged app against a throwaway data folder and waits for setup or the workspace.
       - name: Launch check
         shell: bash
         env:
@@ -228,7 +228,7 @@ jobs:
             echo "::error::Packaged app hit an IPC origin error during launch check."
             exit 1
           fi
-          grep -q '"event":"hayzen-ready"' <<<"$output" || { echo "::error::Packaged app did not reach first paint."; exit 1; }
+          grep -q '"event":"hayzen-ready"' <<<"$output" || { echo "::error::Packaged app did not reach setup or the workspace."; exit 1; }
 
       - name: Collect release assets
         shell: bash

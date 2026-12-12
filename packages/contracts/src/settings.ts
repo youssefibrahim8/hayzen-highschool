@@ -19,7 +19,7 @@ import {
 } from "./theme-pack.js";
 
 /** Named palettes, each with a light and a dark variant (like t3code's themes). */
-export const ThemeIdSchema = z.enum(["hayzen", "paper", "grove", "ocean", "ember", "iris", "rose"]);
+export const ThemeIdSchema = z.enum(["hayzen", "classic", "paper", "grove", "ocean", "ember", "iris", "rose"]);
 export type ThemeId = z.infer<typeof ThemeIdSchema>;
 
 // ── Theme packs (.hayzen-theme.json) ─────────────────────────────────────────

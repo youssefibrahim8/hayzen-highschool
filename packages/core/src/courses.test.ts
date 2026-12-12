@@ -51,6 +51,19 @@ describe("course code & academic term extraction", () => {
     expect(parseAcademicTerm("MAT 1320 Automne 2026")).toMatchObject({ season: "fall", year: 2026, label: "Fall 2026" });
     expect(parseAcademicTerm("MATH 1004_W26")).toMatchObject({ season: "winter", year: 2026, label: "Winter 2026" });
     expect(parseAcademicTerm("202630-ECOR-1041")).toMatchObject({ season: "fall", year: 2026, termCode: "202630" });
+    // uOttawa: PeopleSoft term code ending the name, or season letter + full year.
+    expect(parseAcademicTerm("BIO1130  A00  Biology II  [ LEC ]  20269")).toMatchObject({ season: "fall", year: 2026, label: "Fall 2026" });
+    expect(parseAcademicTerm("BIO1130 A00 Biology II [ LEC ] 20271")).toMatchObject({ season: "winter", year: 2027 });
+    expect(parseAcademicTerm("BIO1130 A00 Biology II 20265")).toMatchObject({ season: "summer", year: 2026 });
+    expect(parseAcademicTerm("MAT1341 - Linear Algebra - W2027")).toMatchObject({ season: "winter", year: 2027, label: "Winter 2027" });
+    // Full-year courses written with season letters stay full-year.
+    for (const name of ["CSI4900 - Honours Project - F2026/W2027", "CSI4900 - Honours Project - F2026-W2027", "CSI4900 F2026-27"]) {
+      expect(parseAcademicTerm(name)).toMatchObject({ season: "full_year", year: 2026, endYear: 2027 });
+    }
+    // A season-letter code in the middle of a name is not a term.
+    expect(parseAcademicTerm("FA2020 Drawing Studio")).toBeNull();
+    // A five-digit number that is not the last token is not a term.
+    expect(parseAcademicTerm("BIO 1130 section 20269 notes")).toBeNull();
     expect(parseAcademicTerm("HIST 2000 Fall/Winter 2026-2027")).toMatchObject({
       season: "full_year",
       year: 2026,

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { safeStorage } from "electron";
 import type { SecretStore } from "@hayzen/server";
+import type { SessionCookieCipher } from "./session-cookie-vault.js";
 
 interface EncryptedSecretFile {
   readonly encrypted: boolean;
@@ -11,6 +12,19 @@ interface EncryptedSecretFile {
 
 const ENC_PREFIX = "enc:";
 const PLAIN_PREFIX = "plain:";
+
+/** OS-backed cipher for the university session cookie vault. */
+export const electronSessionCookieCipher: SessionCookieCipher = {
+  isAvailable: () => {
+    try {
+      return safeStorage.isEncryptionAvailable();
+    } catch {
+      return false;
+    }
+  },
+  encrypt: (plain) => safeStorage.encryptString(plain),
+  decrypt: (data) => safeStorage.decryptString(data),
+};
 
 /**
  * OS keychain / DPAPI encrypted secret storage backed by Electron safeStorage

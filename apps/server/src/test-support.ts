@@ -52,7 +52,7 @@ export interface TestServer {
   readonly close: () => Promise<void>;
 }
 
-export async function startTestServer(): Promise<TestServer> {
+export async function startTestServer(options: { readonly companionAppDir?: string } = {}): Promise<TestServer> {
   const dir = makeTempDir("hayzen-server-test-");
   const store = createSqliteSemesterStore({ dataDir: dir });
   const rpc = await startRpcServer({
@@ -63,6 +63,7 @@ export async function startTestServer(): Promise<TestServer> {
     brightspace: createBrightspaceService({ store, bridge: null }),
     bridge: null,
     ai: stubAi,
+    companionAppDir: options.companionAppDir,
   });
   return {
     dir,
@@ -93,8 +94,10 @@ export function connectRpc(wsUrl: string, token: string, origin?: string): Promi
     const closed = new Promise<number>((resolveClosed) => ws.once("close", (code) => resolveClosed(code)));
     ws.on("message", (data) => {
       const frame = JSON.parse(String(data)) as RpcServerFrame;
-      if (frame.type === "response") waiting.get(frame.id)?.(frame);
-      else if (frame.type === "event") events.push(frame);
+      if (frame.type === "response") {
+        const resolveFrame = waiting.get(frame.id);
+        if (typeof resolveFrame === "function") resolveFrame(frame);
+      } else if (frame.type === "event") events.push(frame);
     });
     ws.once("unexpected-response", (_req, res) => reject(res.statusCode));
     ws.once("error", reject);

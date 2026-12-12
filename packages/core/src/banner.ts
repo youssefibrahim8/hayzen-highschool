@@ -14,54 +14,40 @@ import type {
   TranscriptCourse,
   Weekday,
 } from "@hayzen/contracts";
+import { stripHtml, validateIsoDate } from "./html-text.js";
 
 /**
  * Pure, dependency-free parsers for Ellucian Banner Self-Service (SSB), Carleton exam schedules,
  * and CollegeSource uAchieve degree audits. Works identically in Node, Electron, and unit tests.
  */
 
-const ENTITY_MAP: Record<string, string> = {
-  "&amp;": "&",
-  "&lt;": "<",
-  "&gt;": ">",
-  "&quot;": '"',
-  "&#39;": "'",
-  "&apos;": "'",
-  "&nbsp;": " ",
-};
-
-function stripHtml(html: string): string {
-  return html
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
-    .replace(/<br\s*\/?>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
-      const cp = parseInt(hex, 16);
-      return Number.isInteger(cp) && cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
-        ? String.fromCodePoint(cp)
-        : "";
-    })
-    .replace(/&#(\d+);/g, (_, n: string) => {
-      const cp = parseInt(n, 10);
-      return Number.isInteger(cp) && cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)
-        ? String.fromCodePoint(cp)
-        : "";
-    })
-    .replace(/&(?:lt|gt|quot|#39|apos|nbsp|amp);/gi, (m) => ENTITY_MAP[m.toLowerCase()] ?? " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function validateIsoDate(year: string, month: string, day: string): IsoDate | undefined {
-  const y = Number(year);
-  const m = Number(month);
-  const d = Number(day);
-  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return undefined;
-  if (m < 1 || m > 12 || d < 1 || d > 31) return undefined;
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return undefined;
-  return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+/**
+ * Text content of the first element whose opening tag carries `marker` in its class attribute,
+ * stopping at that element's own closing tag. Scans tags in one pass, so class names merely
+ * mentioned inside `<style>`/`<script>` text never stand in for the real element.
+ */
+function extractElementTextAfterMarker(html: string, marker: string): string {
+  const needle = marker.toLowerCase();
+  let index = 0;
+  while (index < html.length) {
+    const open = html.indexOf("<", index);
+    if (open === -1) return "";
+    const tagEnd = html.indexOf(">", open + 1);
+    if (tagEnd === -1) return "";
+    const tag = html.slice(open + 1, tagEnd);
+    const name = /^([a-z][a-z0-9:-]*)/i.exec(tag)?.[1];
+    if (name) {
+      const cls = /\bclass\s*=\s*(?:["']([^"']*)["']|([^\s>]+))/i.exec(tag);
+      const value = cls ? (cls[1] ?? cls[2] ?? "") : "";
+      if (value.toLowerCase().includes(needle)) {
+        const close = new RegExp(`</${name}\\s*>`, "i").exec(html.slice(tagEnd + 1));
+        if (!close) return "";
+        return stripHtml(html.slice(tagEnd + 1, tagEnd + 1 + close.index));
+      }
+    }
+    index = tagEnd + 1;
+  }
+  return "";
 }
 
 /** Rejects non-HTTP(S) schemes, protocol-relative (`//`), backslash-relative (`/\`), and logout targets. */
@@ -333,11 +319,34 @@ function extractRows(tableHtml: string): Array<Array<{ tag: "th" | "td"; cls: st
  * Detects whether a Banner HTML response is a session-expired logout bounce (never follow it!).
  * Carefully avoids matching an ordinary `<a href="...p_idm_logout">Exit</a>` navbar link on authenticated pages.
  */
+function hasLogoutMetaRefresh(html: string): boolean {
+  const tagRe = /<meta\b[^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html)) !== null) {
+    if (/http-equiv\s*=\s*["']?refresh/i.test(m[0]) && /twbkwbis\.p_idm_logout/i.test(m[0])) return true;
+  }
+  return false;
+}
+
+function hasLogoutScriptRedirect(html: string): boolean {
+  const re = /location(?:\.href|\.replace)?\s*[=(]/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    // Banner statements are short; cap the window so every match stays O(1).
+    const statement = html.slice(m.index, m.index + 1024);
+    const stop = statement.search(/[;\n]/);
+    const target = stop === -1 ? statement : statement.slice(0, stop);
+    if (/twbkwbis\.p_idm_logout/i.test(target)) return true;
+    if (re.lastIndex <= m.index) re.lastIndex = m.index + 1;
+  }
+  return false;
+}
+
 export function isBannerSessionExpired(html: string): boolean {
   if (/wsignout1\.0|Session timeout occurred/i.test(html)) return true;
   if (/<title\b[^>]*>\s*User Login\s*<\/title>/i.test(html)) return true;
-  if (/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*twbkwbis\.p_idm_logout/i.test(html)) return true;
-  if (/location(?:\.href|\.replace)?\s*(?:=|\()[^;\n]*twbkwbis\.p_idm_logout/i.test(html)) return true;
+  if (hasLogoutMetaRefresh(html)) return true;
+  if (hasLogoutScriptRedirect(html)) return true;
   if (html.length < 2500 && /twbkwbis\.p_idm_logout/i.test(html) && !/<table\b[^>]*datadisplaytable/i.test(html)) {
     return true;
   }
@@ -368,12 +377,21 @@ export function inspectBannerPageStructure(html: string): {
 /** Extracts term `<option value="202630">Fall 2026 ...</option>` lists from Banner term selectors. */
 export function parseBannerTermOptions(html: string): Array<{ code: string; label: string }> {
   const out: Array<{ code: string; label: string }> = [];
-  const selectMatch = html.match(/<select\b[^>]*name\s*=\s*["']?term_in["']?[^>]*>([\s\S]*?)<\/select>/i);
-  const scope = selectMatch ? selectMatch[1]! : html;
-  const optRe = /<option\b[^>]*value\s*=\s*["']?(\d{6})["']?[^>]*>([\s\S]*?)<\/option>/gi;
+  let scope = html;
+  const selectRe = /<select\b[^>]*>/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = selectRe.exec(html)) !== null) {
+    if (/name\s*=\s*["']?term_in\b/i.test(sm[0])) {
+      const close = html.toLowerCase().indexOf("</select", selectRe.lastIndex);
+      scope = close === -1 ? html.slice(selectRe.lastIndex) : html.slice(selectRe.lastIndex, close);
+      break;
+    }
+  }
+  const optRe = /<option\b([^>]*)>([\s\S]*?)<\/option>/gi;
   let m: RegExpExecArray | null;
   while ((m = optRe.exec(scope)) !== null) {
-    const code = m[1]!;
+    const code = /\bvalue\s*=\s*["']?(\d{6})["']?/i.exec(m[1]!)?.[1];
+    if (!code) continue;
     const label = stripHtml(m[2]!);
     if (!out.some((x) => x.code === code)) out.push({ code, label });
   }
@@ -938,9 +956,10 @@ export function parseBannerHolds(html: string): StudentHold[] {
 
 /** Finds the most recent completed audit link on uAchieve `/selfservice/audit/list.html`. */
 export function parseUAchieveLatestAuditLink(html: string): string | null {
-  const re = /href\s*=\s*["']([^"']*read\.html[^"']*)["']/gi;
+  const re = /href\s*=\s*["']([^"']+)["']/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
+    if (!m[1]!.toLowerCase().includes("read.html")) continue;
     const safe = sanitizePortalRelativeOrHttpsUrl(m[1]);
     if (safe) return safe;
   }
@@ -950,8 +969,7 @@ export function parseUAchieveLatestAuditLink(html: string): string | null {
 /** Parses CollegeSource uAchieve HTML audit (`read.html`) into structured degree requirements. */
 export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): DegreeAuditSummary {
   const text = stripHtml(html);
-  const programMatch = html.match(/class=["'][^"']*auditProgramName[^"']*["'][^>]*>([\s\S]*?)<\//i);
-  const program = programMatch ? stripHtml(programMatch[1]!).slice(0, 240) : "";
+  const program = extractElementTextAfterMarker(html, "auditProgramName").slice(0, 240);
   const catMatch = text.match(/Catalog\s+Year[:\s]+([0-9A-Za-z -]{4,20})/i);
   const overallGpaMatch = text.match(/Overall\s+CGPA[:\s]+(\d+\.\d{1,3})/i) ?? text.match(/GPA[:\s]+(\d+\.\d{1,3})/i);
   const majorGpaMatch = text.match(/Major\s+CGPA[:\s]+(\d+\.\d{1,3})/i);
@@ -973,14 +991,25 @@ export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): Degre
   const requiredCredits = parseNonNegative(reqCreditsMatch?.[1]);
 
   const requirements: DegreeAuditRequirement[] = [];
-  const reqRe =
-    /<div\b[^>]*class=["']([^"']*\brequirement\b[^"']*)["'][^>]*>([\s\S]*?)(?=<div\b[^>]*class=["'][^"']*\brequirement\b|<\/body>|$)/gi;
+  const requirementDivs: Array<{ index: number; contentStart: number; cls: string }> = [];
+  const divRe = /<div\b[^>]*>/gi;
   let m: RegExpExecArray | null;
-  while ((m = reqRe.exec(html)) !== null && requirements.length < 40) {
-    const cls = m[1]!.toLowerCase();
-    const chunk = m[2]!;
-    const titleM = chunk.match(/class=["'][^"']*reqTitle[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|span|h\d)>/i);
-    const title = titleM ? stripHtml(titleM[1]!).slice(0, 180) : "";
+  while ((m = divRe.exec(html)) !== null) {
+    const clsMatch = /\bclass\s*=\s*(?:["']([^"']*)["']|([^\s>]+))/i.exec(m[0]);
+    const cls = clsMatch ? (clsMatch[1] ?? clsMatch[2] ?? "") : "";
+    if (/(?:^|[^a-z0-9_-])requirement(?:[^a-z0-9_-]|$)/i.test(cls)) {
+      requirementDivs.push({ index: m.index, contentStart: m.index + m[0].length, cls });
+    }
+  }
+  const bodyEnd = html.toLowerCase().indexOf("</body");
+  for (let i = 0; i < requirementDivs.length && requirements.length < 40; i++) {
+    const div = requirementDivs[i]!;
+    const next = requirementDivs[i + 1];
+    let chunkEnd = next ? next.index : html.length;
+    if (bodyEnd > div.contentStart && bodyEnd < chunkEnd) chunkEnd = bodyEnd;
+    const chunk = html.slice(div.contentStart, chunkEnd);
+    const cls = div.cls.toLowerCase();
+    const title = extractElementTextAfterMarker(chunk, "reqTitle").slice(0, 180);
     if (!title) continue;
 
     const status: DegreeAuditRequirement["status"] =

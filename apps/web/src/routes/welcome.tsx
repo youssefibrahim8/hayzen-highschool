@@ -1,10 +1,12 @@
-import type { AiProviderId, ProviderConfig, UniversityId, UniversityManifestSummary } from "@hayzen/contracts";
+import type { AiProviderId, UniversityId, UniversityManifestSummary } from "@hayzen/contracts";
+import { HayzenMark } from "~/components/HayzenMark";
 import { getUniversity } from "@hayzen/core";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Check, ChevronDown, GraduationCap, LogIn, Plus, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useUniversities } from "~/components/ConnectSheet";
-import { isReady, PROVIDER_SHORT } from "~/components/chat/providers";
+import { isReady, PROVIDER_SHORT, useProviderList } from "~/components/chat/providers";
+import { ProviderLogo } from "~/components/ProviderLogo";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
@@ -40,7 +42,7 @@ export default function WelcomeRoute() {
       // "Wipe all data" leaves an empty real semester behind; the sample has to be loaded back.
       if (how === "demo" && semester?.origin !== "demo") await mutate("demo.load");
       await updateSettings({ onboardingCompletedAt: new Date().toISOString() });
-      await navigate({ to: "/today", replace: true });
+      await navigate({ to: "/", replace: true });
     } catch (e) {
       setError(errorMessage(e));
       setFinishing(null);
@@ -51,8 +53,8 @@ export default function WelcomeRoute() {
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-10 sm:pt-16">
-      <img src="./icon.png" alt="" width={32} height={32} className="mb-5 size-8 rounded-[8px]" />
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Welcome to Hayzen</h1>
+      <HayzenMark className="mb-5 h-7 w-8 text-foreground" />
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground folder:font-display folder:font-bold folder:tracking-normal folder:text-[2rem]">Welcome to Hayzen</h1>
       <p className="mt-1.5 text-sm text-muted-foreground">
         Connect your school once, and Hayzen keeps your courses, deadlines and grades in one place.
       </p>
@@ -356,10 +358,10 @@ const DETAIL: Partial<Record<AiProviderId, string>> = {
 type Detection = "checking" | "found" | "missing";
 
 function AssistantBand({ offline }: { readonly offline: boolean }) {
-  const { transport } = useHayzen();
-  const [providers, setProviders] = useState<ReadonlyArray<ProviderConfig> | null>(null);
+  const { transport, status } = useHayzen();
+  const { providers, refresh, error } = useProviderList();
   const [detected, setDetected] = useState<Partial<Record<LocalCli, Detection>>>({});
-  const [busy, setBusy] = useState<AiProviderId | null>(null);
+  const [busy, setBusy] = useState<Partial<Record<AiProviderId, boolean>>>({});
   const [errors, setErrors] = useState<Partial<Record<AiProviderId, string>>>({});
   const [keyFor, setKeyFor] = useState<AiProviderId | null>(null);
   const [key, setKey] = useState("");
@@ -371,15 +373,6 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
       alive.current = false;
     };
   }, []);
-
-  const load = useCallback(async () => {
-    try {
-      const list = await transport.call("ai.providers.list");
-      if (alive.current) setProviders(list);
-    } catch {
-      if (alive.current) setProviders([]);
-    }
-  }, [transport]);
 
   const detect = useCallback(
     (ids: readonly LocalCli[]) => {
@@ -395,10 +388,9 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
   );
 
   useEffect(() => {
-    if (offline) return;
-    void load();
+    if (offline || status.kind !== "open") return;
     detect(LOCAL_CLIS);
-  }, [offline, load, detect]);
+  }, [offline, status.kind, detect]);
 
   const setError = (id: AiProviderId, message: string | null) =>
     setErrors((e) => {
@@ -410,7 +402,7 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
 
   /** Runs one provider action, then reloads the list so every row reflects the server. */
   const run = async (id: AiProviderId, action: () => Promise<string | null>) => {
-    setBusy(id);
+    setBusy(b => ({ ...b, [id]: true }));
     setError(id, null);
     try {
       const problem = await action();
@@ -418,8 +410,8 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
     } catch (e) {
       setError(id, errorMessage(e));
     } finally {
-      await load();
-      if (alive.current) setBusy(null);
+      void refresh();
+      if (alive.current) setBusy(b => ({ ...b, [id]: false }));
     }
   };
 
@@ -478,10 +470,10 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
     if (p && isReady(p)) {
       return p.isDefault && ready.length > 1 ? <span className="text-xs text-muted-foreground">Default</span> : null;
     }
-    const pending = busy === id;
+    const pending = !!busy[id];
     if (id === "chatgpt_oauth") {
       return (
-        <Button size="xs" variant="outline" disabled={busy !== null} onClick={() => void signInChatGpt()}>
+        <Button size="xs" variant="outline" disabled={pending} onClick={() => void signInChatGpt()}>
           {pending ? <Spinner /> : <LogIn />}
           {pending ? "Waiting for browser…" : "Sign in"}
         </Button>
@@ -500,7 +492,7 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
         <Button
           size="xs"
           variant="outline"
-          disabled={busy !== null}
+          disabled={pending}
           onClick={() => {
             setKey("");
             setKeyFor(id);
@@ -511,7 +503,7 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
       );
     }
     return (
-      <Button size="xs" variant="outline" disabled={busy !== null} onClick={() => void enable(id)}>
+      <Button size="xs" variant="outline" disabled={pending} onClick={() => void enable(id)}>
         {pending && <Spinner />}
         {pending ? "Checking…" : "Use"}
       </Button>
@@ -533,7 +525,12 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
       <div key={id}>
         <Row
           icon={p && isReady(p) ? <ReadyDot /> : <EmptyDot />}
-          title={PROVIDER_SHORT[id]}
+          title={
+            <span className="flex items-center gap-2">
+              <ProviderLogo id={id} />
+              {PROVIDER_SHORT[id]}
+            </span>
+          }
           detail={detailFor(id)}
           action={actionFor(id)}
         />
@@ -558,8 +555,8 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
               onChange={(e) => setKey(e.target.value)}
               className="min-w-0 flex-1"
             />
-            <Button size="xs" type="submit" disabled={busy !== null || key.trim() === ""}>
-              {busy === id && <Spinner />}
+            <Button size="xs" type="submit" disabled={busy[id] || key.trim() === ""}>
+              {busy[id] && <Spinner />}
               Save
             </Button>
             <Button size="xs" variant="ghost-muted" type="button" onClick={() => setKeyFor(null)}>
@@ -574,6 +571,7 @@ function AssistantBand({ offline }: { readonly offline: boolean }) {
 
   return (
     <Band title="AI">
+      {error && <p className="text-sm">{error} <button type="button" className="underline" onClick={() => void refresh()}>Retry</button></p>}
       {providers === null ? (
         <Row icon={<Spinner size="sm" />} title={<span className="text-muted-foreground">Looking for AI on this computer…</span>} />
       ) : (

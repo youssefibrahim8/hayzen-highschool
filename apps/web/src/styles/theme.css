@@ -26,6 +26,10 @@
   --brand: var(--primary);
   --brand-ink: var(--primary);
   --brand-fg: var(--primary-foreground);
+  /* Solid buttons. Palettes fill them with the accent; the stock dark palette keeps them dark. */
+  --button: var(--primary);
+  --button-foreground: var(--primary-foreground);
+  --button-edge: var(--primary);
   --ok: var(--success-foreground);
   --warn: var(--warning-foreground);
   --bad: var(--error-foreground);
