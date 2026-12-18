@@ -14,9 +14,17 @@ Merge that PR with **Create a merge commit**. Squash or rebase drops upstream's 
 
 The repo setting _Settings → Actions → General → Allow GitHub Actions to create and approve pull requests_ must stay on, or the workflow can't open the PR.
 
-### Optional `UPSTREAM_SYNC_TOKEN`
+### `UPSTREAM_SYNC_TOKEN` (needed in practice)
 
-The built-in Actions token can't push commits that edit `.github/workflows/`, and PRs it opens don't start other workflows (CI). If upstream changes a workflow file, the run opens an issue asking for a manual sync. To have it handle that too, add a fine-grained personal access token for this repo only (Contents, Pull requests, Workflows: read and write) as the `UPSTREAM_SYNC_TOKEN` Actions secret.
+GitHub never lets the built-in Actions token push commits that edit `.github/workflows/`, and upstream changes its workflows often. Without a token those runs fail with "Upstream sync needs a token" (and open an issue saying the same). PRs opened by the built-in token also don't start CI.
+
+Create a fine-grained personal access token: resource owner `youssefibrahim8`, _Only select repositories_ → `hayzen-highschool`, permissions **Contents**, **Pull requests** and **Workflows** set to _Read and write_. Save it as the `UPSTREAM_SYNC_TOKEN` Actions secret:
+
+```sh
+gh secret set UPSTREAM_SYNC_TOKEN -R youssefibrahim8/hayzen-highschool
+```
+
+When it expires, runs fail with a 401 on checkout or push; make a new one and set the secret again.
 
 Upstream workflow changes deserve a look anyway: a new upstream workflow starts running here once merged. Release stays disabled in this repo's Actions settings, so upstream edits to `release.yml` don't publish anything.
 

@@ -8,9 +8,10 @@ name: Upstream Sync
 # later sync would then conflict).
 #
 # Pushing upstream commits that edit .github/workflows/ needs a token with the `workflows`
-# permission, which GITHUB_TOKEN can never have. Add a fine-grained PAT for this repo as the
-# UPSTREAM_SYNC_TOKEN secret (Contents, Pull requests, Workflows: read & write) to cover that;
-# it also lets CI run on the sync PR. Without it, the run opens an issue in those cases instead.
+# permission, which GITHUB_TOKEN can never have, and upstream edits its workflows often. So set a
+# fine-grained PAT for this repo as the UPSTREAM_SYNC_TOKEN secret (Contents, Pull requests,
+# Workflows: read & write); it also lets CI run on the sync PR. Without it, those runs fail with
+# an explanation instead of opening a PR.
 
 on:
   schedule:
@@ -103,12 +104,14 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Typecheck and test the merged code
+      - name: Check the merged code like CI does
         id: verify
         if: steps.merge.outputs.clean == 'true'
         continue-on-error: true
         run: |
           pnpm install --frozen-lockfile
+          pnpm fmt:check
+          pnpm lint
           pnpm typecheck
           pnpm test
 
@@ -136,9 +139,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ "$CLEAN" = "true" ] && [ "$VERIFY" = "success" ]; then
-            status="✅ Merges cleanly, and typecheck + tests pass on the merged code ([run]($RUN_URL))."
+            status="✅ Merges cleanly, and formatting, lint, typecheck and tests pass on the merged code ([run]($RUN_URL))."
           elif [ "$CLEAN" = "true" ]; then
-            status="⚠️ Merges cleanly, but typecheck or tests **fail** on the merged code ([run]($RUN_URL)). Fix that before merging."
+            status="⚠️ Merges cleanly, but formatting, lint, typecheck or tests **fail** on the merged code ([run]($RUN_URL)). Fix that before merging."
           else
             status=$(printf '❌ **Conflicts with Hayzen Highschool changes** in:\n%s\n\nResolve locally: `git fetch upstream && git merge upstream/main`, fix the files, run `pnpm typecheck && pnpm test`, then push to main. This PR closes itself on the next run.' "$CONFLICTS")
           fi
@@ -164,12 +167,21 @@ jobs:
             gh pr create --base "${{ github.event.repository.default_branch }}" --head "$SYNC_BRANCH" --title "$title" --body "$body"
           fi
 
-      - name: Ask for a manual sync when upstream edits workflows
+      - name: Explain why upstream couldn't be pushed
         if: steps.push.outputs.reason == 'workflows'
         env:
           SHORT: ${{ steps.upstream.outputs.short }}
         run: |
-          title="Upstream Hayzen changed workflow files: sync by hand"
-          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')" ]; then
-            gh issue create --title "$title" --body "Upstream \`${SHORT}\` edits \`.github/workflows/\`, which the built-in Actions token isn't allowed to push. Either run \`git fetch upstream && git merge upstream/main\` locally and push, or add an \`UPSTREAM_SYNC_TOKEN\` secret (fine-grained PAT for this repo with Contents, Pull requests and Workflows read & write) so future syncs handle it."
+          msg="Upstream Hayzen ${SHORT} changes files in .github/workflows/, and GitHub never lets the built-in Actions token push those. Add the UPSTREAM_SYNC_TOKEN secret (see docs/operations/03_upstream-sync.md) so the sync can open its PR, or merge upstream by hand."
+          {
+            echo "### Upstream sync needs a token"
+            echo
+            echo "$msg"
+          } >> "$GITHUB_STEP_SUMMARY"
+          title="Upstream sync needs UPSTREAM_SYNC_TOKEN"
+          open=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" --jq "[.[] | select(.title == \"$title\")] | length" || echo 1)
+          if [ "$open" = "0" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$msg" >/dev/null || true
           fi
+          echo "::error title=Upstream sync needs a token::$msg"
+          exit 1
