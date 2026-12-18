@@ -1,4 +1,11 @@
-import type { Announcement, AnnouncementId, Assessment, CourseId, DueAt, SourceId } from "@hayzen/contracts";
+import type {
+  Announcement,
+  AnnouncementId,
+  Assessment,
+  CourseId,
+  DueAt,
+  SourceId,
+} from "@hayzen/contracts";
 import { htmlToPlainText } from "./clean.js";
 import {
   DEFAULT_TIMEZONE,
@@ -39,14 +46,18 @@ export function normalizeActivityName(name: string): string {
 }
 
 /** Parse one page of `content/myItems/`. `next` is the raw `Next` link (absolute URL or path) or null. */
-export function parseBrightspaceMyItems(raw: unknown): { readonly items: LmsCompletion[]; readonly next: string | null } {
+export function parseBrightspaceMyItems(raw: unknown): {
+  readonly items: LmsCompletion[];
+  readonly next: string | null;
+} {
   const page = raw as { Objects?: unknown; Next?: unknown } | null;
   const rows = Array.isArray(page?.Objects) ? (page.Objects as unknown[]).slice(0, 2000) : [];
   const items: LmsCompletion[] = [];
   for (const r of rows) {
     if (!r || typeof r !== "object") continue;
     const row = r as Record<string, unknown>;
-    const activity = typeof row.ActivityType === "number" ? ACTIVITY_BY_TYPE[row.ActivityType] : undefined;
+    const activity =
+      typeof row.ActivityType === "number" ? ACTIVITY_BY_TYPE[row.ActivityType] : undefined;
     if (!activity || typeof row.ItemName !== "string" || !row.ItemName.trim()) continue;
     if (row.OrgUnitId == null) continue;
     const due = isoOrUndefined(row.DueDate);
@@ -113,12 +124,15 @@ export function sameOriginNextPath(next: string, origin: string): string | null 
 }
 
 /** Unread feedback, discussion, and unattempted quiz counts from `/{orgUnitId}/updates/myUpdates`. */
-export function parseBrightspaceUpdates(
-  raw: unknown,
-): { readonly unreadFeedback: number; readonly unreadDiscussions: number; readonly unattemptedQuizzes: number } | null {
+export function parseBrightspaceUpdates(raw: unknown): {
+  readonly unreadFeedback: number;
+  readonly unreadDiscussions: number;
+  readonly unattemptedQuizzes: number;
+} | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 10_000) : 0);
+  const count = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 10_000) : 0;
   if (
     r.UnreadAssignmentFeedback === undefined &&
     r.UnreadDiscussions === undefined &&
@@ -143,7 +157,11 @@ export function parseBrightspaceInstructors(
   roleIds: ReadonlyArray<number>,
 ): { readonly instructor?: string; readonly email?: string } {
   const page = raw as { Objects?: unknown } | unknown[] | null;
-  const rows = Array.isArray(page) ? page : Array.isArray((page as { Objects?: unknown })?.Objects) ? ((page as { Objects: unknown[] }).Objects) : [];
+  const rows = Array.isArray(page)
+    ? page
+    : Array.isArray((page as { Objects?: unknown })?.Objects)
+      ? (page as { Objects: unknown[] }).Objects
+      : [];
   const allowed = new Set(roleIds);
   const names: string[] = [];
   let email: string | undefined;
@@ -154,9 +172,15 @@ export function parseBrightspaceInstructors(
     const name =
       typeof row.DisplayName === "string" && row.DisplayName.trim()
         ? row.DisplayName.trim()
-        : [row.FirstName, row.LastName].filter((p): p is string => typeof p === "string" && p.trim() !== "").join(" ");
+        : [row.FirstName, row.LastName]
+            .filter((p): p is string => typeof p === "string" && p.trim() !== "")
+            .join(" ");
     if (name && !names.includes(name)) names.push(name);
-    if (!email && typeof row.Email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.Email.trim())) {
+    if (
+      !email &&
+      typeof row.Email === "string" &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.Email.trim())
+    ) {
       email = row.Email.trim().slice(0, 160);
     }
   }
@@ -165,7 +189,12 @@ export function parseBrightspaceInstructors(
 }
 
 /** Deep link to a Brightspace dropbox: the submit page while it is open, the assignment list otherwise. */
-export function brightspaceDropboxUrl(origin: string, orgId: string, folderId: string, open: boolean): string {
+export function brightspaceDropboxUrl(
+  origin: string,
+  orgId: string,
+  folderId: string,
+  open: boolean,
+): string {
   return open
     ? `${origin}/d2l/lms/dropbox/user/folder_submit_files.d2l?db=${encodeURIComponent(folderId)}&ou=${encodeURIComponent(orgId)}`
     : `${origin}/d2l/lms/dropbox/user/folders_list.d2l?ou=${encodeURIComponent(orgId)}`;
@@ -200,7 +229,8 @@ export interface ParsedBrightspaceAnnouncement {
   readonly fullBody: string;
 }
 
-const HTML_TAG_HINT = /<(?:p|div|br|span|a|ul|ol|li|strong|em|b|i|h[1-6]|table|tr|td|script|style)\b/i;
+const HTML_TAG_HINT =
+  /<(?:p|div|br|span|a|ul|ol|li|strong|em|b|i|h[1-6]|table|tr|td|script|style)\b/i;
 
 function stripHtmlForAnnouncement(html: string): string {
   return htmlToPlainText(html).replace(/ +([.,!?;:])/g, "$1");
@@ -258,10 +288,13 @@ export function parseBrightspaceAnnouncements(
   const list = Array.isArray(raw)
     ? raw
     : raw && typeof raw === "object" && Array.isArray((raw as { Objects?: unknown }).Objects)
-      ? ((raw as { Objects: unknown[] }).Objects)
+      ? (raw as { Objects: unknown[] }).Objects
       : [];
   const maxCount = Math.max(1, Math.min(opts.maxCount ?? MAX_ANNOUNCEMENTS_PER_COURSE, 100));
-  const maxBodyChars = Math.max(80, Math.min(opts.maxBodyChars ?? MAX_ANNOUNCEMENT_BODY_CHARS, 1600));
+  const maxBodyChars = Math.max(
+    80,
+    Math.min(opts.maxBodyChars ?? MAX_ANNOUNCEMENT_BODY_CHARS, 1600),
+  );
   const fallbackPostedAt = isoOrUndefined(opts.observedAt) ?? new Date().toISOString();
   const url = brightspaceAnnouncementsUrl(opts.origin, opts.orgId);
 
@@ -271,7 +304,8 @@ export function parseBrightspaceAnnouncements(
   for (const item of list.slice(0, 500)) {
     if (!item || typeof item !== "object") continue;
     const r = item as Record<string, unknown>;
-    if (r.Id == null || r.IsHidden === true || r.IsPublished === false || r.IsDraft === true) continue;
+    if (r.Id == null || r.IsHidden === true || r.IsPublished === false || r.IsDraft === true)
+      continue;
     const idStr = String(r.Id).trim();
     if (!idStr || !/^[A-Za-z0-9_.-]+$/.test(idStr)) continue;
     const externalId = `${opts.orgId}:news:${idStr}`;
@@ -366,7 +400,12 @@ export function describeAvailabilityWindow(
   tz = DEFAULT_TIMEZONE,
   opts: { readonly hour12?: boolean } = {},
 ): AvailabilityWindowInfo | null {
-  if (a.score !== null || a.state === "graded" || a.state === "submitted" || a.state === "excused") {
+  if (
+    a.score !== null ||
+    a.state === "graded" ||
+    a.state === "submitted" ||
+    a.state === "excused"
+  ) {
     return null;
   }
 
@@ -384,7 +423,10 @@ export function describeAvailabilityWindow(
     }
     return {
       kind: "closed",
-      label: distinctClose && a.closesAt ? `Closed ${formatDueLabel(a.closesAt, now, tz, opts)}` : "Closed",
+      label:
+        distinctClose && a.closesAt
+          ? `Closed ${formatDueLabel(a.closesAt, now, tz, opts)}`
+          : "Closed",
     };
   }
 

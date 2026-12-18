@@ -29,7 +29,7 @@ function createProviderList(transport: RpcTransport) {
     if (transport.mode === "offline") return;
     const request = ++revision;
     if (saved && snapshot.providers) {
-      const providers = snapshot.providers.map(p =>
+      const providers = snapshot.providers.map((p) =>
         p.id === saved.id ? saved : saved.isDefault && p.isDefault ? { ...p, isDefault: false } : p,
       );
       publish({ providers, error: null });
@@ -56,7 +56,9 @@ function createProviderList(transport: RpcTransport) {
     snapshot: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }

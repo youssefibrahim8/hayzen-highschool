@@ -4,10 +4,34 @@ import { ISSUES_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const KINDS = [
-  { id: "bug", label: "Something broke", icon: Bug, prefix: "[Bug]", hint: "What did you do, what did you expect, and what happened instead?" },
-  { id: "idea", label: "Idea", icon: Lightbulb, prefix: "[Idea]", hint: "What would make Hayzen more useful for your semester?" },
-  { id: "university", label: "My university", icon: GraduationCap, prefix: "[University]", hint: "Which school, and which systems does it use (Brightspace, Canvas, Banner…)?" },
-  { id: "other", label: "Something else", icon: MessageCircle, prefix: "[Feedback]", hint: "Anything at all." },
+  {
+    id: "bug",
+    label: "Something broke",
+    icon: Bug,
+    prefix: "[Bug]",
+    hint: "What did you do, what did you expect, and what happened instead?",
+  },
+  {
+    id: "idea",
+    label: "Idea",
+    icon: Lightbulb,
+    prefix: "[Idea]",
+    hint: "What would make Hayzen more useful for your semester?",
+  },
+  {
+    id: "university",
+    label: "My university",
+    icon: GraduationCap,
+    prefix: "[University]",
+    hint: "Which school, and which systems does it use (Brightspace, Canvas, Banner…)?",
+  },
+  {
+    id: "other",
+    label: "Something else",
+    icon: MessageCircle,
+    prefix: "[Feedback]",
+    hint: "Anything at all.",
+  },
 ] as const;
 
 type Kind = (typeof KINDS)[number]["id"];
@@ -42,13 +66,14 @@ export function Feedback() {
             Tell us what's broken, missing, or great.
           </h2>
           <p className="mt-4 max-w-[44ch] text-[16px] leading-relaxed text-muted-foreground">
-            Hayzen is built with students, in the open. Every report is read, and most of what's in the app started as one.
+            Hayzen is built with students, in the open. Every report is read, and most of what's in
+            the app started as one.
           </p>
           <div className="mt-8 flex items-start gap-3 rounded-2xl border border-warn/20 bg-warn/[0.05] p-4 text-[13.5px] leading-relaxed text-white/70">
             <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
             <p>
-              Feedback is posted publicly on GitHub. Leave out grades, student numbers, passwords and screenshots with personal
-              details.
+              Feedback is posted publicly on GitHub. Leave out grades, student numbers, passwords
+              and screenshots with personal details.
             </p>
           </div>
         </div>
@@ -65,10 +90,19 @@ export function Feedback() {
                     key={k.id}
                     className={cn(
                       "flex cursor-pointer flex-col items-start gap-2 rounded-xl border px-3 py-3 text-[13px] transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-highlight",
-                      on ? "border-highlight/50 bg-highlight/10 text-foreground" : "border-white/10 text-muted-foreground hover:border-white/20",
+                      on
+                        ? "border-highlight/50 bg-highlight/10 text-foreground"
+                        : "border-white/10 text-muted-foreground hover:border-white/20",
                     )}
                   >
-                    <input type="radio" name="kind" value={k.id} checked={on} onChange={() => setKind(k.id)} className="sr-only" />
+                    <input
+                      type="radio"
+                      name="kind"
+                      value={k.id}
+                      checked={on}
+                      onChange={() => setKind(k.id)}
+                      className="sr-only"
+                    />
                     <Icon className={cn("size-4", on && "text-highlight")} aria-hidden />
                     {k.label}
                   </label>
@@ -86,7 +120,9 @@ export function Feedback() {
             maxLength={120}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={kind === "university" ? "Add support for McGill" : "Calendar shows my lab twice"}
+            placeholder={
+              kind === "university" ? "Add support for McGill" : "Calendar shows my lab twice"
+            }
             className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-black/30 px-3.5 text-[15px] placeholder:text-white/25 focus:border-highlight/60 focus:outline-none"
           />
 
@@ -107,7 +143,9 @@ export function Feedback() {
             <button type="submit" className="btn-primary">
               <Send className="size-4" aria-hidden /> Continue on GitHub
             </button>
-            <p className="text-[12.5px] text-muted-foreground">You'll see the issue before it's posted.</p>
+            <p className="text-[12.5px] text-muted-foreground">
+              You'll see the issue before it's posted.
+            </p>
           </div>
         </form>
       </div>

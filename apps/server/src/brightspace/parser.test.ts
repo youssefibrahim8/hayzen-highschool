@@ -38,21 +38,18 @@ describe("Brightspace D2L parser", () => {
   });
 
   it("trusts weights only in Weighted gradebooks and never guesses in Points gradebooks", () => {
-    const weightedBook = parseBrightspaceGradebook(
-      { GradingSystem: "Weighted" },
-      [
-        {
-          Weight: 30,
-          ExcludeFromFinalGrade: false,
-          NumberOfLowestToDrop: 0,
-          NumberOfHighestToDrop: 0,
-          Grades: [
-            { Id: 101, Weight: 50, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 102, Weight: 50, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-          ],
-        },
-      ],
-    );
+    const weightedBook = parseBrightspaceGradebook({ GradingSystem: "Weighted" }, [
+      {
+        Weight: 30,
+        ExcludeFromFinalGrade: false,
+        NumberOfLowestToDrop: 0,
+        NumberOfHighestToDrop: 0,
+        Grades: [
+          { Id: 101, Weight: 50, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
+          { Id: 102, Weight: 50, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
+        ],
+      },
+    ]);
     const rows = [
       { GradeObjectType: 1, GradeObjectIdentifier: "101", WeightedDenominator: 50 },
       { GradeObjectType: 1, GradeObjectIdentifier: "102", WeightedDenominator: 50 },
@@ -67,7 +64,13 @@ describe("Brightspace D2L parser", () => {
 
   it("merges Brightspace assignments, grades, and announcements with archived sources", () => {
     const course = enrollmentToCourse(
-      { orgId: "555", code: "SYSC 2310", name: "Digital Systems", term: "Fall 2026", canAccess: true },
+      {
+        orgId: "555",
+        code: "SYSC 2310",
+        name: "Digital Systems",
+        term: "Fall 2026",
+        canAccess: true,
+      },
       1,
       "carleton",
     );
@@ -80,7 +83,11 @@ describe("Brightspace D2L parser", () => {
         { Id: 77, Title: "Lab 4 update", Body: { Html: "<p>Pre-lab due before lab.</p>" } },
       ],
       assignmentsRaw: [
-        { Id: 10, Name: "Assignment 1_Place to Upload Your Complete Solution_F26", DueDate: "2026-10-20T03:59:00Z" },
+        {
+          Id: 10,
+          Name: "Assignment 1_Place to Upload Your Complete Solution_F26",
+          DueDate: "2026-10-20T03:59:00Z",
+        },
       ],
       gradesRaw: [
         {
@@ -260,27 +267,54 @@ describe("Brightspace D2L parser", () => {
       0,
       "carleton",
     );
-    const gradebook = parseBrightspaceGradebook(
-      { GradingSystem: "Weighted" },
-      [
-        {
-          Id: 11,
-          Name: "Labs",
-          Weight: 20,
-          WeightDistributionType: 2,
-          ExcludeFromFinalGrade: false,
-          NumberOfLowestToDrop: 1,
-          NumberOfHighestToDrop: 0,
-          Grades: [
-            { Id: 201, Name: "Lab 1", Weight: 25, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 202, Name: "Lab 2", Weight: 25, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 203, Name: "Lab 3", Weight: 25, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 204, Name: "Lab 4", Weight: 25, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 205, Name: "Lab 5", Weight: 25, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-          ],
-        },
-      ],
-    );
+    const gradebook = parseBrightspaceGradebook({ GradingSystem: "Weighted" }, [
+      {
+        Id: 11,
+        Name: "Labs",
+        Weight: 20,
+        WeightDistributionType: 2,
+        ExcludeFromFinalGrade: false,
+        NumberOfLowestToDrop: 1,
+        NumberOfHighestToDrop: 0,
+        Grades: [
+          {
+            Id: 201,
+            Name: "Lab 1",
+            Weight: 25,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 202,
+            Name: "Lab 2",
+            Weight: 25,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 203,
+            Name: "Lab 3",
+            Weight: 25,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 204,
+            Name: "Lab 4",
+            Weight: 25,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 205,
+            Name: "Lab 5",
+            Weight: 25,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+        ],
+      },
+    ]);
 
     const payload = parseCourseBrightspacePayload({
       course,
@@ -288,25 +322,98 @@ describe("Brightspace D2L parser", () => {
       timezone: "America/Toronto",
       observedAt: "2026-12-05T19:00:00.000Z",
       assignmentsRaw: [
-        { Id: 1, Name: "Lab 1", DueDate: "2026-09-18T03:59:00Z", Availability: { EndDate: "2026-09-20T03:59:00Z" } },
-        { Id: 2, Name: "Lab 2", DueDate: "2026-10-02T03:59:00Z", Availability: { EndDate: "2026-10-04T03:59:00Z" } },
-        { Id: 3, Name: "Lab 3", DueDate: "2026-10-16T03:59:00Z", Availability: { EndDate: "2026-10-18T03:59:00Z" } },
-        { Id: 4, Name: "Lab 4", DueDate: "2026-11-06T04:59:00Z", Availability: { EndDate: "2026-11-08T04:59:00Z" } },
-        { Id: 5, Name: "Lab 5", DueDate: "2026-11-20T04:59:00Z", Availability: { EndDate: "2026-11-22T04:59:00Z" } },
+        {
+          Id: 1,
+          Name: "Lab 1",
+          DueDate: "2026-09-18T03:59:00Z",
+          Availability: { EndDate: "2026-09-20T03:59:00Z" },
+        },
+        {
+          Id: 2,
+          Name: "Lab 2",
+          DueDate: "2026-10-02T03:59:00Z",
+          Availability: { EndDate: "2026-10-04T03:59:00Z" },
+        },
+        {
+          Id: 3,
+          Name: "Lab 3",
+          DueDate: "2026-10-16T03:59:00Z",
+          Availability: { EndDate: "2026-10-18T03:59:00Z" },
+        },
+        {
+          Id: 4,
+          Name: "Lab 4",
+          DueDate: "2026-11-06T04:59:00Z",
+          Availability: { EndDate: "2026-11-08T04:59:00Z" },
+        },
+        {
+          Id: 5,
+          Name: "Lab 5",
+          DueDate: "2026-11-20T04:59:00Z",
+          Availability: { EndDate: "2026-11-22T04:59:00Z" },
+        },
       ],
       gradesRaw: [
-        { GradeObjectType: 1, GradeObjectIdentifier: "202", GradeObjectName: "Lab 2", PointsNumerator: 9, PointsDenominator: 10, DisplayedGrade: "90%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "203", GradeObjectName: "Lab 3", PointsNumerator: 8.5, PointsDenominator: 10, DisplayedGrade: "85%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "204", GradeObjectName: "Lab 4", PointsNumerator: 9.5, PointsDenominator: 10, DisplayedGrade: "95%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "205", GradeObjectName: "Lab 5", PointsNumerator: 9, PointsDenominator: 10, DisplayedGrade: "90%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "301", GradeObjectName: "Midterm", PointsNumerator: 24, PointsDenominator: 30, WeightedDenominator: 30, DisplayedGrade: "80%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "302", GradeObjectName: "Final Exam", PointsNumerator: null, PointsDenominator: 50, WeightedDenominator: 50, DisplayedGrade: "" },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "202",
+          GradeObjectName: "Lab 2",
+          PointsNumerator: 9,
+          PointsDenominator: 10,
+          DisplayedGrade: "90%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "203",
+          GradeObjectName: "Lab 3",
+          PointsNumerator: 8.5,
+          PointsDenominator: 10,
+          DisplayedGrade: "85%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "204",
+          GradeObjectName: "Lab 4",
+          PointsNumerator: 9.5,
+          PointsDenominator: 10,
+          DisplayedGrade: "95%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "205",
+          GradeObjectName: "Lab 5",
+          PointsNumerator: 9,
+          PointsDenominator: 10,
+          DisplayedGrade: "90%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "301",
+          GradeObjectName: "Midterm",
+          PointsNumerator: 24,
+          PointsDenominator: 30,
+          WeightedDenominator: 30,
+          DisplayedGrade: "80%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "302",
+          GradeObjectName: "Final Exam",
+          PointsNumerator: null,
+          PointsDenominator: 50,
+          WeightedDenominator: 50,
+          DisplayedGrade: "",
+        },
       ],
       gradebook,
     });
 
     expect(payload.grading?.categories).toHaveLength(1);
-    expect(payload.grading?.categories[0]).toMatchObject({ name: "Labs", weight: 20, dropLowest: 1 });
+    expect(payload.grading?.categories[0]).toMatchObject({
+      name: "Labs",
+      weight: 20,
+      dropLowest: 1,
+    });
     // The parser must not mutate its input course; callers apply payload.grading.
     expect(course.grading).toBeUndefined();
     const gradedCourse = { ...course, grading: payload.grading };
@@ -328,26 +435,53 @@ describe("Brightspace D2L parser", () => {
       0,
       "carleton",
     );
-    const gradebook = parseBrightspaceGradebook(
-      { GradingSystem: "Weighted" },
-      [
-        {
-          Id: 12,
-          Name: "Labs",
-          Weight: 20,
-          ExcludeFromFinalGrade: false,
-          NumberOfLowestToDrop: 0,
-          NumberOfHighestToDrop: 0,
-          Grades: [
-            { Id: 1, Name: "Lab 1", Weight: 20, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 2, Name: "Lab 2", Weight: 20, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 3, Name: "Lab 3", Weight: 20, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 4, Name: "Lab 4", Weight: 20, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-            { Id: 5, Name: "Lab 5", Weight: 20, IsBonus: false, ExcludeFromFinalGradeCalculation: false },
-          ],
-        },
-      ],
-    );
+    const gradebook = parseBrightspaceGradebook({ GradingSystem: "Weighted" }, [
+      {
+        Id: 12,
+        Name: "Labs",
+        Weight: 20,
+        ExcludeFromFinalGrade: false,
+        NumberOfLowestToDrop: 0,
+        NumberOfHighestToDrop: 0,
+        Grades: [
+          {
+            Id: 1,
+            Name: "Lab 1",
+            Weight: 20,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 2,
+            Name: "Lab 2",
+            Weight: 20,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 3,
+            Name: "Lab 3",
+            Weight: 20,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 4,
+            Name: "Lab 4",
+            Weight: 20,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+          {
+            Id: 5,
+            Name: "Lab 5",
+            Weight: 20,
+            IsBonus: false,
+            ExcludeFromFinalGradeCalculation: false,
+          },
+        ],
+      },
+    ]);
 
     const payload = parseCourseBrightspacePayload({
       course,
@@ -356,18 +490,65 @@ describe("Brightspace D2L parser", () => {
       observedAt: "2026-12-05T19:00:00.000Z",
       syllabusText: "Course Evaluation: 5 Labs (20% total, worst lab dropped). Final Exam: 80%.",
       gradesRaw: [
-        { GradeObjectType: 1, GradeObjectIdentifier: "1", GradeObjectName: "Lab 1", PointsNumerator: 2, PointsDenominator: 10, DisplayedGrade: "20%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "2", GradeObjectName: "Lab 2", PointsNumerator: 10, PointsDenominator: 10, DisplayedGrade: "100%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "3", GradeObjectName: "Lab 3", PointsNumerator: 10, PointsDenominator: 10, DisplayedGrade: "100%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "4", GradeObjectName: "Lab 4", PointsNumerator: 10, PointsDenominator: 10, DisplayedGrade: "100%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "5", GradeObjectName: "Lab 5", PointsNumerator: 10, PointsDenominator: 10, DisplayedGrade: "100%" },
-        { GradeObjectType: 1, GradeObjectIdentifier: "6", GradeObjectName: "Final Exam", PointsNumerator: 80, PointsDenominator: 100, WeightedDenominator: 80, DisplayedGrade: "80%" },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "1",
+          GradeObjectName: "Lab 1",
+          PointsNumerator: 2,
+          PointsDenominator: 10,
+          DisplayedGrade: "20%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "2",
+          GradeObjectName: "Lab 2",
+          PointsNumerator: 10,
+          PointsDenominator: 10,
+          DisplayedGrade: "100%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "3",
+          GradeObjectName: "Lab 3",
+          PointsNumerator: 10,
+          PointsDenominator: 10,
+          DisplayedGrade: "100%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "4",
+          GradeObjectName: "Lab 4",
+          PointsNumerator: 10,
+          PointsDenominator: 10,
+          DisplayedGrade: "100%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "5",
+          GradeObjectName: "Lab 5",
+          PointsNumerator: 10,
+          PointsDenominator: 10,
+          DisplayedGrade: "100%",
+        },
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "6",
+          GradeObjectName: "Final Exam",
+          PointsNumerator: 80,
+          PointsDenominator: 100,
+          WeightedDenominator: 80,
+          DisplayedGrade: "80%",
+        },
       ],
       gradebook,
     });
 
     expect(payload.grading?.categories[0]?.dropLowest).toBe(1);
-    const grades = evaluateCourseGrades({ ...course, grading: payload.grading }, payload.assessments, 80);
+    const grades = evaluateCourseGrades(
+      { ...course, grading: payload.grading },
+      payload.assessments,
+      80,
+    );
     expect(grades.summary.complete).toBe(true);
     expect(grades.droppedAssessmentIds).toEqual(["asmt_bs_811_grade_1"]);
     // Labs: 100% * 20% = 20; Final: 80% * 80% = 64 -> 84%
@@ -375,14 +556,27 @@ describe("Brightspace D2L parser", () => {
   });
   it("never marks a same-named folder submitted from another folder's Work To Do item", () => {
     const course = enrollmentToCourse(
-      { orgId: "720", code: "CS 210", name: "Synthetic Systems", term: "Fall 2026", canAccess: true },
+      {
+        orgId: "720",
+        code: "CS 210",
+        name: "Synthetic Systems",
+        term: "Fall 2026",
+        canAccess: true,
+      },
       0,
       "carleton",
     );
     // Work To Do only lists the folder with a due date in its window; the resubmission folder
     // shares the name but is a different hand-in the student has not made.
     const completions = createCompletionLookup([
-      { orgId: "720", activity: "dropbox", name: "Lab Report", due: "2026-10-01T03:59:00.000Z", completedAt: "2026-09-30T20:00:00.000Z", exempt: false },
+      {
+        orgId: "720",
+        activity: "dropbox",
+        name: "Lab Report",
+        due: "2026-10-01T03:59:00.000Z",
+        completedAt: "2026-09-30T20:00:00.000Z",
+        exempt: false,
+      },
     ]);
     const payload = parseCourseBrightspacePayload({
       course,
@@ -396,16 +590,98 @@ describe("Brightspace D2L parser", () => {
       ],
       completions,
     });
-    const byId = (id: string) => payload.assessments.find((a) => a.id === `asmt_bs_720_drop_${id}`)!;
+    const byId = (id: string) =>
+      payload.assessments.find((a) => a.id === `asmt_bs_720_drop_${id}`)!;
     expect(byId("1")).toMatchObject({ state: "submitted", submissionTracked: true });
     expect(byId("2").state).toBe("upcoming");
     expect(byId("2").submissionTracked).toBeUndefined();
     expect(byId("3").submissionTracked).toBeUndefined();
   });
 
+  it("shows a quiz and its show-your-work dropbox as one item that takes the quiz grade", () => {
+    const course = enrollmentToCourse(
+      {
+        orgId: "740",
+        code: "MATH 1104",
+        name: "Synthetic Algebra",
+        term: "Fall 2026",
+        canAccess: true,
+      },
+      0,
+      "carleton",
+    );
+    const payload = parseCourseBrightspacePayload({
+      course,
+      universityId: "carleton",
+      timezone: "America/Toronto",
+      observedAt: "2026-10-14T18:00:00.000Z",
+      assignmentsRaw: [
+        {
+          Id: 11,
+          Name: "Assignment 1 - Submit your show your work PDF",
+          DueDate: "2026-10-09T03:59:00Z",
+        },
+        {
+          Id: 12,
+          Name: "Assignment 2 - Submit your show your work PDF",
+          DueDate: "2026-10-23T03:59:00Z",
+        },
+      ],
+      quizzesRaw: [
+        {
+          QuizId: 21,
+          Name: "Assignment 1 (Multiple Choice)",
+          IsActive: true,
+          DueDate: "2026-10-09T03:59:00Z",
+          GradeItemId: 900,
+        },
+        {
+          QuizId: 22,
+          Name: "Assignment 2 (Multiple Choice)",
+          IsActive: true,
+          DueDate: "2026-10-23T03:59:00Z",
+          GradeItemId: 901,
+        },
+      ],
+      gradesRaw: [
+        {
+          GradeObjectType: 1,
+          GradeObjectIdentifier: "900",
+          GradeObjectName: "Assignment 1",
+          PointsNumerator: 17,
+          PointsDenominator: 20,
+          DisplayedGrade: "85 %",
+        },
+      ],
+    });
+
+    expect(payload.assessments.map((a) => a.title)).toEqual(["Assignment 1", "Assignment 2"]);
+    expect(payload.assessments[0]).toMatchObject({
+      id: "asmt_bs_740_drop_11",
+      state: "graded",
+      score: 85,
+      sourceIds: ["src_bs_740_asmt_11", "src_bs_740_quiz_21", "src_bs_740_grade_900"],
+    });
+    expect(payload.assessments[1]).toMatchObject({
+      id: "asmt_bs_740_drop_12",
+      state: "upcoming",
+      score: null,
+    });
+    expect(payload.absorbed).toEqual([
+      { id: "asmt_bs_740_quiz_21", into: "asmt_bs_740_drop_11" },
+      { id: "asmt_bs_740_quiz_22", into: "asmt_bs_740_drop_12" },
+    ]);
+  });
+
   it("extracts availability windows for dropboxes and quizzes and structured announcements", () => {
     const course = enrollmentToCourse(
-      { orgId: "730", code: "CS 220", name: "Synthetic Algorithms", term: "Fall 2026", canAccess: true },
+      {
+        orgId: "730",
+        code: "CS 220",
+        name: "Synthetic Algorithms",
+        term: "Fall 2026",
+        canAccess: true,
+      },
       0,
       "carleton",
     );

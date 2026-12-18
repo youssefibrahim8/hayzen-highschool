@@ -98,14 +98,18 @@ export interface ModelSpec {
 
 export type ModelFactory = (spec: ModelSpec) => Promise<LanguageModel>;
 
-const nonEmpty = (v: string | undefined): string | undefined => (v && v.trim() ? v.trim() : undefined);
+const nonEmpty = (v: string | undefined): string | undefined =>
+  v && v.trim() ? v.trim() : undefined;
 
 export const createLanguageModel: ModelFactory = async (spec) => {
   const baseUrl = nonEmpty(spec.baseUrl);
   switch (spec.id) {
     case "chatgpt_oauth": {
       const { createOpenAI } = await import("@ai-sdk/openai");
-      const openai = createOpenAI({ apiKey: spec.apiKey ?? "", baseURL: "https://api.openai.com/v1" });
+      const openai = createOpenAI({
+        apiKey: spec.apiKey ?? "",
+        baseURL: "https://api.openai.com/v1",
+      });
       return openai.responses(spec.model);
     }
     case "ollama": {
@@ -187,7 +191,11 @@ export async function probeProvider(
   }
   if (res.status === 401 || res.status === 403) {
     if (spec.id === "chatgpt_oauth") {
-      return { ok: false, message: "ChatGPT denied model access. Sign in again in Settings.", models: [] };
+      return {
+        ok: false,
+        message: "ChatGPT denied model access. Sign in again in Settings.",
+        models: [],
+      };
     }
     return { ok: false, message: "The provider rejected the credentials." };
   }
@@ -205,7 +213,8 @@ export async function probeProvider(
       const label = typeof item.display_name === "string" ? item.display_name.trim() : "";
       choices.set(id, label || id);
     }
-    if (!choices.size) return { ok: false, message: "ChatGPT returned no available models.", models: [] };
+    if (!choices.size)
+      return { ok: false, message: "ChatGPT returned no available models.", models: [] };
     return {
       ok: true,
       message: "Connected to ChatGPT.",

@@ -70,7 +70,9 @@ export function Bisection({ b }: { b: Block<"bisection"> }) {
           </div>
         </>
       )}
-      <p className="text-xs text-fg-muted">Requires a continuous function on the selected interval.</p>
+      <p className="text-xs text-fg-muted">
+        Requires a continuous function on the selected interval.
+      </p>
     </div>
   );
 }
@@ -104,7 +106,8 @@ export function Plot({ b }: { b: Block<"plot"> }) {
     top = Math.max(0, ...ys);
   const bar = b.kind === "bar" || b.kind === "histogram";
   const width = bar ? 436 / data.length : 0;
-  const x = (n: number) => (low === high ? 268 : 50 + width / 2 + ((n - low) / (high - low)) * (436 - width));
+  const x = (n: number) =>
+    low === high ? 268 : 50 + width / 2 + ((n - low) / (high - low)) * (436 - width);
   const y = (n: number) => 210 - (184 * (n - bottom)) / (top - bottom || 1);
   const fmt = (n: number) => String(Number(n.toPrecision(4)));
   const shade = b.shade;
@@ -134,7 +137,9 @@ export function Plot({ b }: { b: Block<"plot"> }) {
             stroke="currentColor"
             strokeWidth="2.5"
             fill="none"
-            d={points.map((p, i) => (p ? (points[i - 1] ? "L" : "M") + x(p[0]) + " " + y(p[1]) : "")).join(" ")}
+            d={points
+              .map((p, i) => (p ? (points[i - 1] ? "L" : "M") + x(p[0]) + " " + y(p[1]) : ""))
+              .join(" ")}
           />
         )}
         {data.map(([u, v], i) => {
@@ -334,7 +339,9 @@ export function Figure({ b, url }: { b: Block<"figure">; url: string | null | un
       if (cancelled) return;
       const runs = await pageTextRuns(page);
       const raw = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(3, 1450 / Math.max(raw.width, raw.height)) });
+      const viewport = page.getViewport({
+        scale: Math.min(3, 1450 / Math.max(raw.width, raw.height)),
+      });
       const tmp = document.createElement("canvas");
       const w = (tmp.width = Math.ceil(viewport.width)),
         h = (tmp.height = Math.ceil(viewport.height));
@@ -351,7 +358,9 @@ export function Figure({ b, url }: { b: Block<"figure">; url: string | null | un
       const image = caption
         ? regions
             .filter((rect) => Math.abs(rect.bottom - caption.y * h) < h * 0.14)
-            .sort((a, b) => Math.abs(a.bottom - caption.y * h) - Math.abs(b.bottom - caption.y * h))[0]
+            .sort(
+              (a, b) => Math.abs(a.bottom - caption.y * h) - Math.abs(b.bottom - caption.y * h),
+            )[0]
         : regions.length === 1
           ? regions[0]
           : undefined;
@@ -401,7 +410,11 @@ export function Figure({ b, url }: { b: Block<"figure">; url: string | null | un
   if (!url) return null;
   return (
     <div className="space-y-2">
-      <canvas ref={canvas} className="max-h-[30rem] max-w-full" aria-label={b.caption ?? "Lecture page"} />
+      <canvas
+        ref={canvas}
+        className="max-h-[30rem] max-w-full"
+        aria-label={b.caption ?? "Lecture page"}
+      />
       <div className="flex gap-3 text-xs text-fg-muted">
         {status}
         <button onClick={() => expand(!whole)}>{whole ? "Focus figure" : "Full page"}</button>

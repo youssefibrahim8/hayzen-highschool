@@ -1,0 +1,22 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "iconPath": "apps/desktop/resources/icon.png",
+  "scripts": [
+    {
+      "name": "Setup",
+      "command": "pnpm install",
+      "icon": "configure",
+      "runOnWorktreeCreate": true
+    },
+    {
+      "name": "Dev",
+      "command": "pnpm dev",
+      "icon": "play"
+    },
+    {
+      "name": "Check",
+      "command": "pnpm check",
+      "icon": "test"
+    }
+  ]
+}

@@ -1,4 +1,12 @@
-import type { Announcement, Assessment, AssessmentKind, AssessmentState, Course, Source, SourceKind } from "@hayzen/contracts";
+import type {
+  Announcement,
+  Assessment,
+  AssessmentKind,
+  AssessmentState,
+  Course,
+  Source,
+  SourceKind,
+} from "@hayzen/contracts";
 import {
   brightspaceQuizzesListUrl,
   classifyMaterialCategory,
@@ -14,7 +22,29 @@ import {
   type MaterialCategory,
 } from "@hayzen/core";
 import { Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, Ban, ChevronRight, CircleCheck, Copy, ExternalLink, FolderOpen, Layers, Mail, MapPin, Megaphone, MessageSquareText, MoreHorizontal, Pencil, Plus, RotateCcw, Sparkles, Timer, Trash2, Undo2, User } from "lucide-react";
+import {
+  ArrowLeft,
+  Ban,
+  ChevronRight,
+  CircleCheck,
+  Copy,
+  ExternalLink,
+  FolderOpen,
+  Layers,
+  Mail,
+  MapPin,
+  Megaphone,
+  MessageSquareText,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Timer,
+  Trash2,
+  Undo2,
+  User,
+} from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { isManualAssessment } from "~/components/AddDialogs";
 import { EmptyNote, InlineError, PageHeader, Section, SourceChip } from "~/components/bits";
@@ -23,7 +53,23 @@ import { Slider } from "~/components/controls";
 import { Badge } from "~/components/ui/badge";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
-import { availabilityLabel, COURSE_COLOR, countdownLabel, cx, daysBetween, durationLabel, formatDay, MEETING_KIND_SHORT, parseScoreInput, pct, relativeTime, WEEK_ORDER, clockLabel, dueLabel, submittedLabel } from "~/lib/format";
+import {
+  availabilityLabel,
+  COURSE_COLOR,
+  countdownLabel,
+  cx,
+  daysBetween,
+  durationLabel,
+  formatDay,
+  MEETING_KIND_SHORT,
+  parseScoreInput,
+  pct,
+  relativeTime,
+  WEEK_ORDER,
+  clockLabel,
+  dueLabel,
+  submittedLabel,
+} from "~/lib/format";
 import { openExternal } from "~/lib/external";
 import { examCourse, findNextClass, minutesLabel } from "~/lib/schedule";
 import { errorMessage } from "~/rpc/client";
@@ -77,7 +123,11 @@ function NumberCell(props: {
   };
 
   if (props.disabled) {
-    return <span className="nums inline-block w-[4.25rem] px-1.5 text-right">{props.value === null ? "—" : `${props.value}%`}</span>;
+    return (
+      <span className="nums inline-block w-[4.25rem] px-1.5 text-right">
+        {props.value === null ? "—" : `${props.value}%`}
+      </span>
+    );
   }
   return (
     <span className="relative inline-flex items-center">
@@ -106,13 +156,21 @@ function NumberCell(props: {
 // ── Filter chips (material categories, assessment kinds) ─────────────────────
 function FilterChips<T extends string>(props: {
   readonly value: T;
-  readonly options: ReadonlyArray<{ readonly value: T; readonly label: string; readonly count: number }>;
+  readonly options: ReadonlyArray<{
+    readonly value: T;
+    readonly label: string;
+    readonly count: number;
+  }>;
   readonly onChange: (value: T) => void;
   readonly label: string;
   readonly className?: string;
 }) {
   return (
-    <div role="group" aria-label={props.label} className={cx("flex flex-wrap gap-1", props.className)}>
+    <div
+      role="group"
+      aria-label={props.label}
+      className={cx("flex flex-wrap gap-1", props.className)}
+    >
       {props.options.map((o) => {
         const active = props.value === o.value;
         return (
@@ -123,7 +181,9 @@ function FilterChips<T extends string>(props: {
             onClick={() => props.onChange(o.value)}
             className={cx(
               "inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.72rem] font-semibold transition-colors",
-              active ? "bg-brand-soft text-brand-ink" : "text-fg-subtle hover:bg-hover hover:text-fg",
+              active
+                ? "bg-brand-soft text-brand-ink"
+                : "text-fg-subtle hover:bg-hover hover:text-fg",
             )}
           >
             {o.label}
@@ -143,7 +203,13 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
     const previous = a.state;
     try {
       await mutate("assessment.update", { id: a.id, state });
-      toast({ message, action: { label: "Undo", run: () => mutate("assessment.update", { id: a.id, state: previous }) } });
+      toast({
+        message,
+        action: {
+          label: "Undo",
+          run: () => mutate("assessment.update", { id: a.id, state: previous }),
+        },
+      });
     } catch (e) {
       toast({ message: errorMessage(e), tone: "error" });
     }
@@ -166,7 +232,11 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
             });
             // Create starts every item fresh; put back the score and status the student had entered.
             if (a.score !== null || a.state !== "upcoming") {
-              await mutate("assessment.update", { id: restored.id, state: a.state, ...(a.score !== null ? { score: a.score } : {}) });
+              await mutate("assessment.update", {
+                id: restored.id,
+                state: a.state,
+                ...(a.score !== null ? { score: a.score } : {}),
+              });
             }
           },
         },
@@ -237,27 +307,47 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
 function LmsUpdates({ course }: { readonly course: Course }) {
   const u = course.lmsUpdates;
   const unattemptedQuizzes = u?.unattemptedQuizzes ?? 0;
-  if (!u || (u.unreadFeedback === 0 && u.unreadDiscussions === 0 && unattemptedQuizzes === 0)) return null;
+  if (!u || (u.unreadFeedback === 0 && u.unreadDiscussions === 0 && unattemptedQuizzes === 0))
+    return null;
   const origin = getUniversity(course.universityId).brightspaceOrigin;
   const org = course.brightspaceOrgId ? encodeURIComponent(course.brightspaceOrgId) : null;
-  const feedbackUrl = org ? `${origin}/d2l/lms/dropbox/user/folders_list.d2l?ou=${org}` : `${origin}/d2l/home`;
+  const feedbackUrl = org
+    ? `${origin}/d2l/lms/dropbox/user/folders_list.d2l?ou=${org}`
+    : `${origin}/d2l/home`;
   const discussionsUrl = org ? `${origin}/d2l/le/${org}/discussions/List` : `${origin}/d2l/home`;
-  const quizzesUrl = course.brightspaceOrgId ? brightspaceQuizzesListUrl(origin, course.brightspaceOrgId) : `${origin}/d2l/home`;
+  const quizzesUrl = course.brightspaceOrgId
+    ? brightspaceQuizzesListUrl(origin, course.brightspaceOrgId)
+    : `${origin}/d2l/home`;
   const link = "inline-flex cursor-pointer items-center gap-1 text-brand-ink hover:underline";
   return (
     <>
       {u.unreadFeedback > 0 && (
-        <button type="button" className={link} onClick={() => openExternal(feedbackUrl)} title="Open assignment feedback on Brightspace">
+        <button
+          type="button"
+          className={link}
+          onClick={() => openExternal(feedbackUrl)}
+          title="Open assignment feedback on Brightspace"
+        >
           <MessageSquareText size={13} /> {u.unreadFeedback} new feedback
         </button>
       )}
       {u.unreadDiscussions > 0 && (
-        <button type="button" className={link} onClick={() => openExternal(discussionsUrl)} title="Open discussions on Brightspace">
+        <button
+          type="button"
+          className={link}
+          onClick={() => openExternal(discussionsUrl)}
+          title="Open discussions on Brightspace"
+        >
           {u.unreadDiscussions} unread {u.unreadDiscussions === 1 ? "post" : "posts"}
         </button>
       )}
       {unattemptedQuizzes > 0 && (
-        <button type="button" className={link} onClick={() => openExternal(quizzesUrl)} title="Open quizzes on Brightspace">
+        <button
+          type="button"
+          className={link}
+          onClick={() => openExternal(quizzesUrl)}
+          title="Open quizzes on Brightspace"
+        >
           {unattemptedQuizzes} unattempted {unattemptedQuizzes === 1 ? "quiz" : "quizzes"}
         </button>
       )}
@@ -270,7 +360,12 @@ function BrightspaceHomeLink({ course }: { readonly course: Course }) {
   if (!course.brightspaceOrgId) return null;
   const url = `${getUniversity(course.universityId).brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`;
   return (
-    <button type="button" className="inline-flex cursor-pointer items-center gap-1 hover:text-fg" onClick={() => openExternal(url)} title={`Open ${course.code} on Brightspace`}>
+    <button
+      type="button"
+      className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+      onClick={() => openExternal(url)}
+      title={`Open ${course.code} on Brightspace`}
+    >
       <ExternalLink size={13} /> Brightspace
     </button>
   );
@@ -288,7 +383,13 @@ function InstructorEmail({ email }: { readonly email: string }) {
       <a href={`mailto:${email}`} className="inline-flex items-center gap-1 hover:text-fg">
         <Mail size={13} /> {email}
       </a>
-      <button type="button" onClick={() => void copy()} aria-label={`Copy ${email}`} title="Copy email" className="grid size-5 cursor-pointer place-items-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg">
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={`Copy ${email}`}
+        title="Copy email"
+        className="grid size-5 cursor-pointer place-items-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
+      >
         <Copy size={11} />
       </button>
     </span>
@@ -296,7 +397,13 @@ function InstructorEmail({ email }: { readonly email: string }) {
 }
 
 /** Second line under an assessment: availability window, LMS hand-in time, category, notes, then instructor feedback. */
-function AssessmentDetails({ a, category }: { readonly a: Assessment; readonly category: string | undefined }) {
+function AssessmentDetails({
+  a,
+  category,
+}: {
+  readonly a: Assessment;
+  readonly category: string | undefined;
+}) {
   const { settings } = useHayzen();
   const now = useNow();
   const tz = a.due?.tz ?? settings?.timezone;
@@ -309,7 +416,9 @@ function AssessmentDetails({ a, category }: { readonly a: Assessment; readonly c
     <div className="pl-8 text-xs text-fg-subtle">
       {(submitted || avail || parts.length > 0) && (
         <div className="truncate" title={a.notes ?? avail?.label}>
-          {submitted && <span className={cx("nums", late ? "text-warn" : "text-ok")}>{submitted}</span>}
+          {submitted && (
+            <span className={cx("nums", late ? "text-warn" : "text-ok")}>{submitted}</span>
+          )}
           {submitted && (avail || parts.length > 0) ? " · " : ""}
           {avail && (
             <span
@@ -331,7 +440,11 @@ function AssessmentDetails({ a, category }: { readonly a: Assessment; readonly c
       )}
       {a.feedback && (
         <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-fg-muted" title={a.feedback}>
-          <MessageSquareText size={11} aria-hidden className="mr-1 inline -translate-y-px text-fg-subtle" />
+          <MessageSquareText
+            size={11}
+            aria-hidden
+            className="mr-1 inline -translate-y-px text-fg-subtle"
+          />
           {a.feedback}
         </p>
       )}
@@ -363,9 +476,15 @@ function AssessmentTable(props: {
   if (props.items.length === 0) return null;
   const open = !props.collapsible || (openOverride ?? props.defaultOpen ?? true);
 
-  const update = async (a: Assessment, patch: { weight?: number | null; score?: number | null }) => {
+  const update = async (
+    a: Assessment,
+    patch: { weight?: number | null; score?: number | null },
+  ) => {
     try {
-      const statePatch = patch.score !== undefined && patch.score !== null && a.state !== "graded" ? { state: "graded" as const } : {};
+      const statePatch =
+        patch.score !== undefined && patch.score !== null && a.state !== "graded"
+          ? { state: "graded" as const }
+          : {};
       await mutate("assessment.update", { id: a.id, ...patch, ...statePatch });
     } catch (e) {
       props.onError(errorMessage(e));
@@ -387,7 +506,9 @@ function AssessmentTable(props: {
           <tr className="border-b border-line text-left">
             <th className="eyebrow px-4 py-2.5 font-semibold">Assessment</th>
             <th className="eyebrow px-2 py-2.5 font-semibold">Due</th>
-            <th className="eyebrow px-2 py-2.5 text-right font-semibold">{props.categoryMode ? "Counts" : "Weight"}</th>
+            <th className="eyebrow px-2 py-2.5 text-right font-semibold">
+              {props.categoryMode ? "Counts" : "Weight"}
+            </th>
             <th className="eyebrow py-2.5 pl-2 pr-4 text-right font-semibold">Score</th>
           </tr>
         </thead>
@@ -397,9 +518,19 @@ function AssessmentTable(props: {
             const dropped = props.droppedIds.has(a.id);
             const urgency = classifyUrgency(a, now);
             const isMissed = a.state === "missed" || (a.score === null && urgency.missed);
-            const overdue = !isMissed && (a.state === "upcoming" || a.state === "missing") && a.score === null && urgency.status === "overdue";
+            const overdue =
+              !isMissed &&
+              (a.state === "upcoming" || a.state === "missing") &&
+              a.score === null &&
+              urgency.status === "overdue";
             return (
-              <tr key={a.id} className={cx("group border-b border-line last:border-b-0 hover:bg-hover", dropped && "opacity-60")}>
+              <tr
+                key={a.id}
+                className={cx(
+                  "group border-b border-line last:border-b-0 hover:bg-hover",
+                  dropped && "opacity-60",
+                )}
+              >
                 <td className="py-2 pl-4 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <AssessmentActions a={a} />
@@ -407,34 +538,84 @@ function AssessmentTable(props: {
                       type="button"
                       onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}
                       title="Edit"
-                      className={cx("min-w-0 cursor-pointer truncate text-left font-medium hover:text-brand-ink", dropped && "line-through decoration-muted-foreground/60")}
+                      className={cx(
+                        "min-w-0 cursor-pointer truncate text-left font-medium hover:text-brand-ink",
+                        dropped && "line-through decoration-muted-foreground/60",
+                      )}
                     >
                       {a.title}
                     </button>
-                    {dropped && <Badge variant="secondary" size="sm" title="Dropped under course drop-lowest rule">Dropped</Badge>}
-                    {isMissed && !dropped && <Badge variant="secondary" size="sm">Missed</Badge>}
-                    {a.state === "missing" && !isMissed && <Badge variant="error" size="sm">Missing</Badge>}
-                    {a.state === "excused" && <Badge variant="secondary" size="sm">Excused</Badge>}
-                    {a.sourceIds[0] && <SourceChip sourceId={a.sourceIds[0]} label="Source" className="ml-auto flex-none" />}
+                    {dropped && (
+                      <Badge
+                        variant="secondary"
+                        size="sm"
+                        title="Dropped under course drop-lowest rule"
+                      >
+                        Dropped
+                      </Badge>
+                    )}
+                    {isMissed && !dropped && (
+                      <Badge variant="secondary" size="sm">
+                        Missed
+                      </Badge>
+                    )}
+                    {a.state === "missing" && !isMissed && (
+                      <Badge variant="error" size="sm">
+                        Missing
+                      </Badge>
+                    )}
+                    {a.state === "excused" && (
+                      <Badge variant="secondary" size="sm">
+                        Excused
+                      </Badge>
+                    )}
+                    {a.sourceIds[0] && (
+                      <SourceChip
+                        sourceId={a.sourceIds[0]}
+                        label="Source"
+                        className="ml-auto flex-none"
+                      />
+                    )}
                   </div>
                   <AssessmentDetails a={a} category={cat?.name} />
                 </td>
-                <td className={cx("nums whitespace-nowrap px-2 py-2", overdue ? "font-medium text-bad" : "text-fg-subtle")}>
+                <td
+                  className={cx(
+                    "nums whitespace-nowrap px-2 py-2",
+                    overdue ? "font-medium text-bad" : "text-fg-subtle",
+                  )}
+                >
                   {overdue && "Overdue · "}
                   {a.due ? dueLabel(a.due, now, a.due.tz) : "No date yet"}
                 </td>
                 <td className="px-2 py-2 text-right">
                   {props.categoryMode ? (
-                    <span className="nums text-fg-muted" title={cat ? `${cat.name}: ${cat.weight}% of the course` : undefined}>
+                    <span
+                      className="nums text-fg-muted"
+                      title={cat ? `${cat.name}: ${cat.weight}% of the course` : undefined}
+                    >
                       {cat ? pct(props.effectiveWeights[a.id] ?? 0) : "—"}
                     </span>
                   ) : (
-                    <NumberCell value={a.weight} max={100} label={`Weight of ${a.title}`} onCommit={(weight) => update(a, { weight })} />
+                    <NumberCell
+                      value={a.weight}
+                      max={100}
+                      label={`Weight of ${a.title}`}
+                      onCommit={(weight) => update(a, { weight })}
+                    />
                   )}
                 </td>
                 <td className="py-2 pl-2 pr-4 text-right">
-                  <NumberCell value={a.score} max={150} label={`Score on ${a.title}`} onCommit={(score) => update(a, { score })} placeholder="add" />
-                  {a.displayedGrade && a.score === null && <div className="text-xs text-fg-subtle">{a.displayedGrade}</div>}
+                  <NumberCell
+                    value={a.score}
+                    max={150}
+                    label={`Score on ${a.title}`}
+                    onCommit={(score) => update(a, { score })}
+                    placeholder="add"
+                  />
+                  {a.displayedGrade && a.score === null && (
+                    <div className="text-xs text-fg-subtle">{a.displayedGrade}</div>
+                  )}
                 </td>
               </tr>
             );
@@ -452,7 +633,10 @@ function AssessmentTable(props: {
     );
   }
   return (
-    <Collapsible open={open} render={<section className={cx("transition-[margin]", open ? "mb-7" : "mb-4")} />}>
+    <Collapsible
+      open={open}
+      render={<section className={cx("transition-[margin]", open ? "mb-7" : "mb-4")} />}
+    >
       <div className="mb-2 flex items-center justify-between gap-4">
         <button
           type="button"
@@ -460,7 +644,14 @@ function AssessmentTable(props: {
           onClick={() => setOpenOverride(!open)}
           className="-ml-1 flex cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-[0.8125rem] font-semibold text-fg outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/70"
         >
-          <ChevronRight size={13} aria-hidden className={cx("text-fg-subtle transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
+          <ChevronRight
+            size={13}
+            aria-hidden
+            className={cx(
+              "text-fg-subtle transition-transform duration-150 motion-reduce:transition-none",
+              open && "rotate-90",
+            )}
+          />
           {props.title}
         </button>
         <div className="text-xs text-fg-muted">{aside}</div>
@@ -471,7 +662,13 @@ function AssessmentTable(props: {
 }
 
 // ── Live deterministic grade simulator (runs @hayzen/core on the client) ─────
-function Simulator({ course, items }: { readonly course: Course; readonly items: ReadonlyArray<Assessment> }) {
+function Simulator({
+  course,
+  items,
+}: {
+  readonly course: Course;
+  readonly items: ReadonlyArray<Assessment>;
+}) {
   const now = useNow();
   const [target, setTarget] = useState(80);
   const [whatIf, setWhatIf] = useState<Record<string, string>>({});
@@ -485,28 +682,64 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
     return out;
   }, [whatIf]);
 
-  const result = useMemo(() => evaluateCourseGrades(course, items, target, scenario), [course, items, target, scenario]);
+  const result = useMemo(
+    () => evaluateCourseGrades(course, items, target, scenario),
+    [course, items, target, scenario],
+  );
   const sim = result.simulation;
-  const open = result.planInputs ?? items.filter((a) => a.score === null && a.state !== "excused" && a.state !== "missed" && !classifyUrgency(a, now).missed);
+  const open =
+    result.planInputs ??
+    items.filter(
+      (a) =>
+        a.score === null &&
+        a.state !== "excused" &&
+        a.state !== "missed" &&
+        !classifyUrgency(a, now).missed,
+    );
   const letter = universityLetterGrade(target, course.universityId);
   const letters = getUniversity(course.universityId).letterGrades;
   const hasWhatIf = Object.keys(scenario).length > 0;
 
   let headline: { text: string; tone: "ink" | "brick" | "ok" | "quiet"; sub: string };
   if (!sim.complete) {
-    headline = { text: "Can't project yet", tone: "quiet", sub: "The grading scheme isn't complete enough to calculate honestly." };
+    headline = {
+      text: "Can't project yet",
+      tone: "quiet",
+      sub: "The grading scheme isn't complete enough to calculate honestly.",
+    };
   } else if (result.examBlocked) {
-    headline = { text: "Minimum missed", tone: "brick", sub: "A required course minimum cannot be met with these scores." };
+    headline = {
+      text: "Minimum missed",
+      tone: "brick",
+      sub: "A required course minimum cannot be met with these scores.",
+    };
   } else if (sim.requiredOnOpen === null) {
-    headline = sim.projectedFinal !== null
-      ? { text: pct(sim.projectedFinal), tone: "ink", sub: `Projected final · ${universityLetterGrade(sim.projectedFinal, course.universityId, true)}` }
-      : { text: "—", tone: "quiet", sub: "Nothing left to project." };
+    headline =
+      sim.projectedFinal !== null
+        ? {
+            text: pct(sim.projectedFinal),
+            tone: "ink",
+            sub: `Projected final · ${universityLetterGrade(sim.projectedFinal, course.universityId, true)}`,
+          }
+        : { text: "—", tone: "quiet", sub: "Nothing left to project." };
   } else if (sim.requiredOnOpen > 100) {
-    headline = { text: "Out of reach", tone: "brick", sub: `Even 100% on everything left won't reach ${pct(target, 0)}.` };
+    headline = {
+      text: "Out of reach",
+      tone: "brick",
+      sub: `Even 100% on everything left won't reach ${pct(target, 0)}.`,
+    };
   } else if (sim.requiredOnOpen <= 0) {
-    headline = { text: "Secured", tone: "ok", sub: `You reach ${pct(target, 0)} even with 0% on what's left.` };
+    headline = {
+      text: "Secured",
+      tone: "ok",
+      sub: `You reach ${pct(target, 0)} even with 0% on what's left.`,
+    };
   } else {
-    headline = { text: pct(sim.requiredOnOpen, 2), tone: "ink", sub: `average needed on ${hasWhatIf ? "the rest" : "everything left"}` };
+    headline = {
+      text: pct(sim.requiredOnOpen, 2),
+      tone: "ink",
+      sub: `average needed on ${hasWhatIf ? "the rest" : "everything left"}`,
+    };
   }
 
   return (
@@ -530,7 +763,10 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
               key={l}
               type="button"
               onClick={() => setTarget(min)}
-              className={cx("nums rounded-md px-1.5 py-0.5 text-[0.72rem] font-semibold transition-colors", target === min ? "bg-brand-soft text-brand-ink" : "text-fg-subtle hover:bg-hover")}
+              className={cx(
+                "nums rounded-md px-1.5 py-0.5 text-[0.72rem] font-semibold transition-colors",
+                target === min ? "bg-brand-soft text-brand-ink" : "text-fg-subtle hover:bg-hover",
+              )}
             >
               {l}
             </button>
@@ -555,13 +791,20 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
             Possible final: {pct(sim.minimumPossible)} – {pct(sim.maximumPossible)}
           </p>
         )}
-        {sim.heaviestOpen && sim.requiredOnOpen !== null && sim.requiredOnOpen > 0 && sim.requiredOnOpen <= 100 && (
-          <p className="mt-1 text-[0.8rem] text-fg-subtle">Biggest lever: {sim.heaviestOpen.title}</p>
-        )}
+        {sim.heaviestOpen &&
+          sim.requiredOnOpen !== null &&
+          sim.requiredOnOpen > 0 &&
+          sim.requiredOnOpen <= 100 && (
+            <p className="mt-1 text-[0.8rem] text-fg-subtle">
+              Biggest lever: {sim.heaviestOpen.title}
+            </p>
+          )}
       </div>
 
       {result.examBlocked && (
-        <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-[0.8rem] text-bad">A required minimum is unmet in this scenario.</p>
+        <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-[0.8rem] text-bad">
+          A required minimum is unmet in this scenario.
+        </p>
       )}
 
       {open.length > 0 && (
@@ -578,7 +821,9 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
             {open.map((a) => (
               <li key={a.id} className="flex items-center gap-2 py-1.5">
                 <span className="min-w-0 flex-1 truncate text-[0.84rem]">{a.title}</span>
-                <span className="nums text-xs text-fg-subtle">{pct(result.effectiveWeights[a.id] ?? 0)}</span>
+                <span className="nums text-xs text-fg-subtle">
+                  {pct(result.effectiveWeights[a.id] ?? 0)}
+                </span>
                 <span className="relative inline-flex items-center">
                   <input
                     className="cell-input border-line-strong pr-4"
@@ -588,7 +833,9 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
                     value={whatIf[a.id] ?? ""}
                     onChange={(e) => setWhatIf((w) => ({ ...w, [a.id]: e.target.value }))}
                   />
-                  <span className="pointer-events-none absolute right-1.5 text-xs text-fg-subtle">%</span>
+                  <span className="pointer-events-none absolute right-1.5 text-xs text-fg-subtle">
+                    %
+                  </span>
                 </span>
               </li>
             ))}
@@ -596,13 +843,17 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
         </div>
       )}
 
-      {(result.notes.length > 0 || (course.syllabus?.plan ? [] : course.grading?.categories ?? []).some((c) => c.dropLowest > 0)) && (
+      {(result.notes.length > 0 ||
+        (course.syllabus?.plan ? [] : (course.grading?.categories ?? [])).some(
+          (c) => c.dropLowest > 0,
+        )) && (
         <ul className="mt-4 space-y-1.5 border-t border-line pt-3 text-[0.78rem] text-fg-subtle">
-          {(course.syllabus?.plan ? [] : course.grading?.categories ?? [])
+          {(course.syllabus?.plan ? [] : (course.grading?.categories ?? []))
             .filter((c) => c.dropLowest > 0)
             .map((c) => (
               <li key={c.id}>
-                {c.name}: lowest {c.dropLowest === 1 ? "score is" : `${c.dropLowest} scores are`} dropped.
+                {c.name}: lowest {c.dropLowest === 1 ? "score is" : `${c.dropLowest} scores are`}{" "}
+                dropped.
               </li>
             ))}
           {result.notes.map((n) => (
@@ -610,7 +861,9 @@ function Simulator({ course, items }: { readonly course: Course; readonly items:
           ))}
         </ul>
       )}
-      <p className="mt-3 text-[0.72rem] text-fg-subtle">Calculated on this computer from your course's confirmed weights. Nothing here is saved.</p>
+      <p className="mt-3 text-[0.72rem] text-fg-subtle">
+        Calculated on this computer from your course's confirmed weights. Nothing here is saved.
+      </p>
     </div>
   );
 }
@@ -631,17 +884,32 @@ function MaterialsSection({ course }: { readonly course: Course }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<MaterialCategory | "all">("all");
   const [mode, setMode] = useMaterialGroupMode();
-  const list = useMemo(() => materials.filter((m) => m.courseId === course.id), [materials, course.id]);
-  const categoryOf = useMemo(() => new Map(list.map((m) => [m.id, classifyMaterialCategory(m)])), [list]);
+  const list = useMemo(
+    () => materials.filter((m) => m.courseId === course.id),
+    [materials, course.id],
+  );
+  const categoryOf = useMemo(
+    () => new Map(list.map((m) => [m.id, classifyMaterialCategory(m)])),
+    [list],
+  );
   const categoryOptions = useMemo(() => {
     const counts = new Map<MaterialCategory, number>();
     for (const c of categoryOf.values()) counts.set(c, (counts.get(c) ?? 0) + 1);
-    return MATERIAL_CATEGORY_ORDER.filter((c) => counts.has(c)).map((c) => ({ value: c, label: CATEGORY_CHIP_LABEL[c], count: counts.get(c) ?? 0 }));
+    return MATERIAL_CATEGORY_ORDER.filter((c) => counts.has(c)).map((c) => ({
+      value: c,
+      label: CATEGORY_CHIP_LABEL[c],
+      count: counts.get(c) ?? 0,
+    }));
   }, [categoryOf]);
-  const activeCategory = category !== "all" && categoryOptions.some((o) => o.value === category) ? category : "all";
+  const activeCategory =
+    category !== "all" && categoryOptions.some((o) => o.value === category) ? category : "all";
   const filtering = query.trim() !== "" || activeCategory !== "all";
   const groups = useMemo(() => {
-    const filtered = list.filter((m) => materialMatches(m, query) && (activeCategory === "all" || categoryOf.get(m.id) === activeCategory));
+    const filtered = list.filter(
+      (m) =>
+        materialMatches(m, query) &&
+        (activeCategory === "all" || categoryOf.get(m.id) === activeCategory),
+    );
     return organizeCourseMaterials(filtered, { mode, courseCode: course.code });
   }, [list, query, activeCategory, categoryOf, mode, course.code]);
   const openState = useGroupOpenState(defaultGroupOpen(groups.length), filtering);
@@ -655,17 +923,28 @@ function MaterialsSection({ course }: { readonly course: Course }) {
       className="!mb-0"
       aside={
         <span className="flex items-center gap-1">
-          <Button size="xs" variant="ghost" onClick={() => openFlashcardsTab(course.id)} title={`Review ${course.code} flashcards`}>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => openFlashcardsTab(course.id)}
+            title={`Review ${course.code} flashcards`}
+          >
             <Layers /> Flashcards
           </Button>
           <ImportButton courseId={course.id} label="Import" onError={setError} />
         </span>
       }
     >
-      {error && <p className="mb-2 rounded-md bg-error-surface px-2.5 py-1.5 text-xs text-destructive-foreground">{error}</p>}
+      {error && (
+        <p className="mb-2 rounded-md bg-error-surface px-2.5 py-1.5 text-xs text-destructive-foreground">
+          {error}
+        </p>
+      )}
       {list.length === 0 ? (
         <p className="rounded-[10px] border border-dashed border-line-strong px-3.5 py-3 text-[0.75rem] text-fg-muted">
-          {materialsLoaded ? `Lecture slides and notes for ${course.code} appear here after a sync. Drop files onto this page to add your own.` : "Loading materials…"}
+          {materialsLoaded
+            ? `Lecture slides and notes for ${course.code} appear here after a sync. Drop files onto this page to add your own.`
+            : "Loading materials…"}
         </p>
       ) : !organized ? (
         <div className="card p-1">
@@ -681,7 +960,12 @@ function MaterialsSection({ course }: { readonly course: Course }) {
             mode={mode}
             onMode={setMode}
             allOpen={groups.length > 2 ? allOpen : undefined}
-            onToggleAll={() => openState.setAll(groups.map((g) => g.id), !allOpen)}
+            onToggleAll={() =>
+              openState.setAll(
+                groups.map((g) => g.id),
+                !allOpen,
+              )
+            }
           />
           {categoryOptions.length > 1 && (
             <FilterChips
@@ -708,7 +992,15 @@ function MaterialsSection({ course }: { readonly course: Course }) {
                 </button>
               </p>
             ) : (
-              groups.map((g, i) => <MaterialFolder key={g.id} group={g} mode={mode} open={openState.isOpen(g.id, i)} onToggle={() => openState.toggle(g.id, i)} />)
+              groups.map((g, i) => (
+                <MaterialFolder
+                  key={g.id}
+                  group={g}
+                  mode={mode}
+                  open={openState.isOpen(g.id, i)}
+                  onToggle={() => openState.toggle(g.id, i)}
+                />
+              ))
             )}
           </div>
         </div>
@@ -717,14 +1009,34 @@ function MaterialsSection({ course }: { readonly course: Course }) {
   );
 }
 
-const SOURCE_GROUPS: ReadonlyArray<{ readonly id: string; readonly label: string; readonly kinds: ReadonlyArray<SourceKind> }> = [
-  { id: "official", label: "Syllabus & Official", kinds: ["syllabus", "brightspace_file", "banner_schedule", "banner_exam", "banner_status", "banner_holds", "uachieve_audit"] },
+const SOURCE_GROUPS: ReadonlyArray<{
+  readonly id: string;
+  readonly label: string;
+  readonly kinds: ReadonlyArray<SourceKind>;
+}> = [
+  {
+    id: "official",
+    label: "Syllabus & Official",
+    kinds: [
+      "syllabus",
+      "brightspace_file",
+      "banner_schedule",
+      "banner_exam",
+      "banner_status",
+      "banner_holds",
+      "uachieve_audit",
+    ],
+  },
   { id: "announcements", label: "Announcements", kinds: ["brightspace_announcement"] },
 ];
 const SOURCE_PREVIEW = 4;
 
 /** Recent course announcements from Brightspace, clicking opens the full text in the Evidence drawer. */
-function AnnouncementsSection({ announcements }: { readonly announcements: ReadonlyArray<Announcement> }) {
+function AnnouncementsSection({
+  announcements,
+}: {
+  readonly announcements: ReadonlyArray<Announcement>;
+}) {
   const now = useNow();
   const { openEvidence } = useUi();
   const [showAll, setShowAll] = useState(false);
@@ -808,15 +1120,27 @@ function AnnouncementsSection({ announcements }: { readonly announcements: Reado
 function SourcesSection({ sources }: { readonly sources: ReadonlyArray<Source> }) {
   const [showAll, setShowAll] = useState(false);
   const groups = useMemo(() => {
-    const out = SOURCE_GROUPS.map((g) => ({ id: g.id, label: g.label, items: sources.filter((s) => g.kinds.includes(s.kind)) }));
-    out.push({ id: "other", label: "Gradebook & Other", items: sources.filter((s) => !SOURCE_GROUPS.some((g) => g.kinds.includes(s.kind))) });
+    const out = SOURCE_GROUPS.map((g) => ({
+      id: g.id,
+      label: g.label,
+      items: sources.filter((s) => g.kinds.includes(s.kind)),
+    }));
+    out.push({
+      id: "other",
+      label: "Gradebook & Other",
+      items: sources.filter((s) => !SOURCE_GROUPS.some((g) => g.kinds.includes(s.kind))),
+    });
     return out.filter((g) => g.items.length > 0);
   }, [sources]);
   const openState = useGroupOpenState((_id, index) => index === 0, showAll);
   const grouped = sources.length > 5;
 
   return (
-    <Section title="Sources" className="!mb-0" aside={grouped ? <span className="nums">{sources.length}</span> : undefined}>
+    <Section
+      title="Sources"
+      className="!mb-0"
+      aside={grouped ? <span className="nums">{sources.length}</span> : undefined}
+    >
       {!grouped ? (
         <ul className="space-y-1.5">
           {sources.map((src) => (
@@ -838,7 +1162,14 @@ function SourcesSection({ sources }: { readonly sources: ReadonlyArray<Source> }
                   onClick={() => openState.toggle(g.id, i)}
                   className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1 text-left text-[0.75rem] font-medium text-fg-muted outline-none transition-colors hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-ring/70"
                 >
-                  <ChevronRight size={12} aria-hidden className={cx("flex-none text-fg-subtle transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
+                  <ChevronRight
+                    size={12}
+                    aria-hidden
+                    className={cx(
+                      "flex-none text-fg-subtle transition-transform duration-150 motion-reduce:transition-none",
+                      open && "rotate-90",
+                    )}
+                  />
                   <span className="min-w-0 flex-1 truncate">{g.label}</span>
                   <span className="nums text-fg-subtle">{g.items.length}</span>
                 </button>
@@ -851,7 +1182,11 @@ function SourcesSection({ sources }: { readonly sources: ReadonlyArray<Source> }
                     ))}
                     {g.items.length > shown.length && (
                       <li>
-                        <button type="button" onClick={() => setShowAll(true)} className="cursor-pointer px-1 text-[0.72rem] text-fg-subtle hover:text-fg">
+                        <button
+                          type="button"
+                          onClick={() => setShowAll(true)}
+                          className="cursor-pointer px-1 text-[0.72rem] text-fg-subtle hover:text-fg"
+                        >
                           +{g.items.length - shown.length} more
                         </button>
                       </li>
@@ -885,6 +1220,10 @@ const KIND_PLURAL: Readonly<Record<AssessmentKind, string>> = {
 
 export default function CourseDetailPage() {
   const { courseId } = useParams({ from: "/courses/$courseId" });
+  return <CourseDetail key={courseId} courseId={courseId} />;
+}
+
+function CourseDetail({ courseId }: { readonly courseId: string }) {
   const semester = useSemester();
   const now = useNow();
   const { settings } = useHayzen();
@@ -894,44 +1233,86 @@ export default function CourseDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<AssessmentKind | "all">("all");
   const course = semester.courses.find((c) => c.id === courseId);
-  const items = useMemo(() => semester.assessments.filter((a) => a.courseId === courseId), [semester.assessments, courseId]);
-  const grades = useMemo(() => (course ? evaluateCourseGrades(course, items) : null), [course, items]);
+  const items = useMemo(
+    () => semester.assessments.filter((a) => a.courseId === courseId),
+    [semester.assessments, courseId],
+  );
+  const grades = useMemo(
+    () => (course ? evaluateCourseGrades(course, items) : null),
+    [course, items],
+  );
   const kindOptions = useMemo(() => {
     const counts = new Map<AssessmentKind, number>();
     for (const a of items) counts.set(a.kind, (counts.get(a.kind) ?? 0) + 1);
-    return KIND_ORDER.filter((k) => counts.has(k)).map((k) => ({ value: k, label: KIND_PLURAL[k], count: counts.get(k) ?? 0 }));
+    return KIND_ORDER.filter((k) => counts.has(k)).map((k) => ({
+      value: k,
+      label: KIND_PLURAL[k],
+      count: counts.get(k) ?? 0,
+    }));
   }, [items]);
 
   if (!course || !grades) {
     return (
       <div className="enter">
         <PageHeader title="Course not found" />
-        <EmptyNote action={<Link to="/courses" className={buttonVariants({ size: "sm", variant: "outline" })}>All courses</Link>}>This course isn't in your semester anymore.</EmptyNote>
+        <EmptyNote
+          action={
+            <Link to="/courses" className={buttonVariants({ size: "sm", variant: "outline" })}>
+              All courses
+            </Link>
+          }
+        >
+          This course isn't in your semester anymore.
+        </EmptyNote>
       </div>
     );
   }
 
   const showKindFilter = items.length > 6 && kindOptions.length > 1;
-  const activeKind = showKindFilter && kindFilter !== "all" && kindOptions.some((o) => o.value === kindFilter) ? kindFilter : "all";
+  const activeKind =
+    showKindFilter && kindFilter !== "all" && kindOptions.some((o) => o.value === kindFilter)
+      ? kindFilter
+      : "all";
   const visible = activeKind === "all" ? items : items.filter((a) => a.kind === activeKind);
   const bySort = (a: Assessment, b: Assessment) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due);
   const isMissedNow = (a: Assessment) => classifyUrgency(a, now, tz).missed;
   const graded = visible.filter((a) => a.score !== null || a.state === "graded").sort(bySort);
-  const upcoming = visible.filter((a) => a.score === null && (a.state === "upcoming" || a.state === "missing") && !isMissedNow(a)).sort(bySort);
+  const upcoming = visible
+    .filter(
+      (a) =>
+        a.score === null && (a.state === "upcoming" || a.state === "missing") && !isMissedNow(a),
+    )
+    .sort(bySort);
   const submitted = visible.filter((a) => a.score === null && a.state === "submitted").sort(bySort);
-  const missed = visible.filter((a) => a.score === null && (a.state === "missed" || ((a.state === "upcoming" || a.state === "missing") && isMissedNow(a)))).sort(bySort);
+  const missed = visible
+    .filter(
+      (a) =>
+        a.score === null &&
+        (a.state === "missed" ||
+          ((a.state === "upcoming" || a.state === "missing") && isMissedNow(a))),
+    )
+    .sort(bySort);
   const excused = visible.filter((a) => a.score === null && a.state === "excused");
   const droppedIds = new Set<string>(grades.droppedAssessmentIds);
   // Plain mean of the scores shown (dropped ones excluded): a quick read, not the weighted course grade.
-  const gradedScores = graded.flatMap((a) => (a.score === null || droppedIds.has(a.id) ? [] : [a.score]));
-  const gradedAverage = gradedScores.length > 0 ? gradedScores.reduce((sum, v) => sum + v, 0) / gradedScores.length : null;
+  const gradedScores = graded.flatMap((a) =>
+    a.score === null || droppedIds.has(a.id) ? [] : [a.score],
+  );
+  const gradedAverage =
+    gradedScores.length > 0
+      ? gradedScores.reduce((sum, v) => sum + v, 0) / gradedScores.length
+      : null;
   const sources = semester.sources.filter((s) => s.courseId === course.id);
   const announcements = (semester.announcements ?? [])
     .filter((a) => a.courseId === course.id && !a.dismissed)
     .sort((a, b) => Date.parse(b.postedAt) - Date.parse(a.postedAt));
   const meetings = semester.meetings
     .filter((m) => m.courseId === course.id)
-    .sort((a, b) => WEEK_ORDER.indexOf(a.day) - WEEK_ORDER.indexOf(b.day) || a.startTime.localeCompare(b.startTime));
+    .sort(
+      (a, b) =>
+        WEEK_ORDER.indexOf(a.day) - WEEK_ORDER.indexOf(b.day) ||
+        a.startTime.localeCompare(b.startTime),
+    );
   const nextClass = meetings.length > 0 ? findNextClass({ ...semester, meetings }, now, tz) : null;
   const nextClassLabel = !nextClass
     ? null
@@ -945,18 +1326,29 @@ export default function CourseDetailPage() {
     .filter((e) => examCourse(semester, e)?.id === course.id)
     .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
 
-  const tableProps = { course, effectiveWeights: grades.effectiveWeights, droppedIds, categoryMode: grades.categoryMode, onError: setError };
+  const tableProps = {
+    course,
+    effectiveWeights: grades.effectiveWeights,
+    droppedIds,
+    categoryMode: grades.categoryMode,
+    onError: setError,
+  };
 
   return (
     <div className="enter">
-      <Link to="/courses" className="mb-3 inline-flex items-center gap-1 text-[0.75rem] text-fg-subtle hover:text-fg">
+      <Link
+        to="/courses"
+        className="mb-3 inline-flex items-center gap-1 text-[0.75rem] text-fg-subtle hover:text-fg"
+      >
         <ArrowLeft size={14} /> Courses
       </Link>
       <PageHeader
         title={course.name}
         note={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className={cx("chip font-mono", COURSE_COLOR[course.color].chip)}>{course.code}</span>
+            <span className={cx("chip font-mono", COURSE_COLOR[course.color].chip)}>
+              {course.code}
+            </span>
             {course.instructor && <span>{course.instructor}</span>}
             {course.email && <InstructorEmail email={course.email} />}
             <BrightspaceHomeLink course={course} />
@@ -965,31 +1357,49 @@ export default function CourseDetailPage() {
         }
         actions={
           <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => setAddDialog({ kind: "assessment", courseId: course.id })}>
-            <Plus /> Assessment
-          </Button>
-          <Button size="icon-sm" variant="ghost" aria-label={`Edit ${course.code}`} title="Name, colour and instructor" onClick={() => setAddDialog({ kind: "course", courseId: course.id })}>
-            <Pencil />
-          </Button>
-          <Link
-            to="/ask"
-            search={{ q: `Give me a status report on ${course.code}: where I stand, what's next, and what I need on the rest.`, send: true }}
-            className={buttonVariants({ size: "sm", variant: "outline" })}
-            draggable
-            onDragStart={(e) => setDragContext(e, courseContextItem(course))}
-          >
-            <Sparkles size={13} /> Ask about {course.code}
-          </Link>
-          </div>
-          {s.currentPercent !== null ? (
-            <div className="text-right">
-              <div className="nums text-[1.6rem] font-semibold leading-none">
-                {pct(s.currentPercent)} <span className="text-[1rem] text-fg-muted">{universityLetterGrade(s.currentPercent, course.universityId)}</span>
-              </div>
-              <div className="nums text-xs text-fg-subtle">standing on {pct(s.gradedWeight, 0)} of the course graded</div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setAddDialog({ kind: "assessment", courseId: course.id })}
+              >
+                <Plus /> Assessment
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={`Edit ${course.code}`}
+                title="Name, colour and instructor"
+                onClick={() => setAddDialog({ kind: "course", courseId: course.id })}
+              >
+                <Pencil />
+              </Button>
+              <Link
+                to="/ask"
+                search={{
+                  q: `Give me a status report on ${course.code}: where I stand, what's next, and what I need on the rest.`,
+                  send: true,
+                }}
+                className={buttonVariants({ size: "sm", variant: "outline" })}
+                draggable
+                onDragStart={(e) => setDragContext(e, courseContextItem(course))}
+              >
+                <Sparkles size={13} /> Ask about {course.code}
+              </Link>
             </div>
-          ) : null}
+            {s.currentPercent !== null ? (
+              <div className="text-right">
+                <div className="nums text-[1.6rem] font-semibold leading-none">
+                  {pct(s.currentPercent)}{" "}
+                  <span className="text-[1rem] text-fg-muted">
+                    {universityLetterGrade(s.currentPercent, course.universityId)}
+                  </span>
+                </div>
+                <div className="nums text-xs text-fg-subtle">
+                  standing on {pct(s.gradedWeight, 0)} of the course graded
+                </div>
+              </div>
+            ) : null}
           </div>
         }
       />
@@ -1000,7 +1410,11 @@ export default function CourseDetailPage() {
           {items.length === 0 && (
             <EmptyNote
               action={
-                <Button size="sm" variant="outline" onClick={() => setAddDialog({ kind: "assessment", courseId: course.id })}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAddDialog({ kind: "assessment", courseId: course.id })}
+                >
                   <Plus /> Assessment
                 </Button>
               }
@@ -1024,13 +1438,33 @@ export default function CourseDetailPage() {
             items={graded}
             collapsible
             defaultOpen={graded.length <= 8}
-            badge={gradedAverage !== null ? <span className="nums text-fg-subtle" title="Plain average of these scores">avg {pct(gradedAverage)}</span> : undefined}
+            badge={
+              gradedAverage !== null ? (
+                <span className="nums text-fg-subtle" title="Plain average of these scores">
+                  avg {pct(gradedAverage)}
+                </span>
+              ) : undefined
+            }
             {...tableProps}
           />
-          <AssessmentTable title="Past / Missed" items={missed} collapsible defaultOpen={missed.length <= 3} {...tableProps} />
-          <AssessmentTable title="Excused" items={excused} collapsible defaultOpen={excused.length <= 3} {...tableProps} />          {!grades.categoryMode && Math.abs(s.totalWeight - 100) > 0.01 && items.length > 0 && (
+          <AssessmentTable
+            title="Past / Missed"
+            items={missed}
+            collapsible
+            defaultOpen={missed.length <= 3}
+            {...tableProps}
+          />
+          <AssessmentTable
+            title="Excused"
+            items={excused}
+            collapsible
+            defaultOpen={excused.length <= 3}
+            {...tableProps}
+          />{" "}
+          {!grades.categoryMode && Math.abs(s.totalWeight - 100) > 0.01 && items.length > 0 && (
             <p className="nums -mt-4 mb-8 text-[0.82rem] text-warn">
-              Weights add up to {pct(s.totalWeight)}, not 100%. Fix them above so projections can be trusted.
+              Weights add up to {pct(s.totalWeight)}, not 100%. Fix them above so projections can be
+              trusted.
             </p>
           )}
         </div>
@@ -1047,15 +1481,28 @@ export default function CourseDetailPage() {
                     <li key={e.id} className={cx("card px-3.5 py-2.5", days < 0 && "opacity-50")}>
                       <div className="flex items-center gap-2">
                         <span className="text-[0.8125rem] font-semibold">{e.examType} exam</span>
-                        {days >= 0 && <span className={cx("chip ml-auto", days <= 7 ? "bg-warn-soft text-warn" : "bg-surface-2 text-fg-muted")}>{countdownLabel(days)}</span>}
+                        {days >= 0 && (
+                          <span
+                            className={cx(
+                              "chip ml-auto",
+                              days <= 7 ? "bg-warn-soft text-warn" : "bg-surface-2 text-fg-muted",
+                            )}
+                          >
+                            {countdownLabel(days)}
+                          </span>
+                        )}
                       </div>
                       <p className="nums mt-1 text-[0.75rem] text-fg-muted">
-                        {formatDay(e.date, { weekday: "short", month: "short", day: "numeric" })} · {clockLabel(e.startTime)}–{clockLabel(e.endTime)}
-                        {durationLabel(e.durationMinutes) ? ` · ${durationLabel(e.durationMinutes)}` : ""}
+                        {formatDay(e.date, { weekday: "short", month: "short", day: "numeric" })} ·{" "}
+                        {clockLabel(e.startTime)}–{clockLabel(e.endTime)}
+                        {durationLabel(e.durationMinutes)
+                          ? ` · ${durationLabel(e.durationMinutes)}`
+                          : ""}
                       </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[0.75rem]">
                         <span className="inline-flex items-center gap-1 font-medium">
-                          <MapPin size={11} className="text-fg-subtle" /> {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
+                          <MapPin size={11} className="text-fg-subtle" />{" "}
+                          {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
                         </span>
                         {e.rows && <span className="nums text-fg-subtle">Rows {e.rows}</span>}
                       </p>
@@ -1066,7 +1513,15 @@ export default function CourseDetailPage() {
             </Section>
           )}
           {meetings.length > 0 && (
-            <Section title="Class meetings" className="!mb-0" aside={nextClassLabel ? <span className="nums font-medium text-brand-ink">{nextClassLabel}</span> : undefined}>
+            <Section
+              title="Class meetings"
+              className="!mb-0"
+              aside={
+                nextClassLabel ? (
+                  <span className="nums font-medium text-brand-ink">{nextClassLabel}</span>
+                ) : undefined
+              }
+            >
               <ul className="card divided overflow-hidden text-[0.75rem]">
                 {meetings.map((m) => (
                   <li key={m.id} className="flex items-start gap-2.5 px-3.5 py-2">
@@ -1076,7 +1531,9 @@ export default function CourseDetailPage() {
                         <span className="text-fg">
                           {clockLabel(m.startTime)}–{clockLabel(m.endTime)}
                         </span>
-                        <span className="chip bg-surface-2 font-mono text-fg-muted">{MEETING_KIND_SHORT[m.kind]}</span>
+                        <span className="chip bg-surface-2 font-mono text-fg-muted">
+                          {MEETING_KIND_SHORT[m.kind]}
+                        </span>
                         {m.section && <span className="text-fg-subtle">Sec {m.section}</span>}
                       </div>
                       <div className="mt-0.5 flex flex-wrap gap-x-2.5 text-fg-subtle">

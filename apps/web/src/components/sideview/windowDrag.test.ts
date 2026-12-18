@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { clampRect, dragRect, MIN_WINDOW_H, MIN_WINDOW_W, snapRect, snapTargetAt } from "./windowDrag";
+import {
+  clampRect,
+  dragRect,
+  MIN_WINDOW_H,
+  MIN_WINDOW_W,
+  snapRect,
+  snapTargetAt,
+} from "./windowDrag";
 
 // The work area right of a 240px sidebar and under a 48px top bar, on a 1440 x 900 window.
 const desk = { x: 240, y: 48, w: 1200, h: 852 };
@@ -47,7 +54,12 @@ describe("window geometry", () => {
     expect(dragRect("move", start, 30, -20)).toEqual({ x: 430, y: 80, w: 600, h: 700 });
     expect(dragRect("e", start, 50, 99)).toEqual({ x: 400, y: 100, w: 650, h: 700 });
     expect(dragRect("w", start, 50, 0)).toEqual({ x: 450, y: 100, w: 550, h: 700 });
-    expect(dragRect("se", start, -1000, -1000)).toEqual({ x: 400, y: 100, w: MIN_WINDOW_W, h: MIN_WINDOW_H });
+    expect(dragRect("se", start, -1000, -1000)).toEqual({
+      x: 400,
+      y: 100,
+      w: MIN_WINDOW_W,
+      h: MIN_WINDOW_H,
+    });
     // Shrinking from the left stops at the minimum without the right edge drifting.
     const sw = dragRect("sw", start, 1000, 0);
     expect(sw.w).toBe(MIN_WINDOW_W);
@@ -55,8 +67,18 @@ describe("window geometry", () => {
   });
 
   it("keeps a window wholly inside the work area: never under the sidebar or top bar, never off screen", () => {
-    expect(clampRect({ x: 100, y: 0, w: 600, h: 500 }, desk)).toEqual({ x: 240, y: 48, w: 600, h: 500 });
-    expect(clampRect({ x: 2000, y: 2000, w: 600, h: 500 }, desk)).toEqual({ x: 840, y: 400, w: 600, h: 500 });
+    expect(clampRect({ x: 100, y: 0, w: 600, h: 500 }, desk)).toEqual({
+      x: 240,
+      y: 48,
+      w: 600,
+      h: 500,
+    });
+    expect(clampRect({ x: 2000, y: 2000, w: 600, h: 500 }, desk)).toEqual({
+      x: 840,
+      y: 400,
+      w: 600,
+      h: 500,
+    });
     expect(clampRect({ x: 0, y: 0, w: 3000, h: 3000 }, desk)).toEqual(desk);
   });
 });

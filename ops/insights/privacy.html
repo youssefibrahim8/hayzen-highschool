@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Usage sharing | Hayzen</title>
+  <style>
+    html {
+      color-scheme: light dark;
+    }
+    body {
+      font: 17px/1.6 system-ui;
+      max-width: 40rem;
+      margin: 6vh auto;
+      padding: 1.4rem;
+    }
+    h1,
+    h2 {
+      line-height: 1.2;
+    }
+    h2 {
+      margin-top: 1.6em;
+      font-size: 1.3em;
+    }
+  </style>
+  <a href="https://hayzen.ca">Hayzen</a>
+  <h1>Usage sharing</h1>
+  <p>December 12, 2026</p>
+  <p>
+    Sharing is preselected in the desktop notice. Nothing is sent until you continue. You can turn
+    it off at any time and inspect queued reports in Settings → Privacy. Turning it off clears
+    pending reports and local reporting IDs. It cannot recall reports already received.
+  </p>
+  <h2>What Hayzen sends</h2>
+  <ul>
+    <li>
+      App version, operating system, companion use and a random installation ID that changes each
+      calendar month. These measure activity and repeat visits.
+    </li>
+    <li>
+      A supported university code after a successful real sync, with a separate random monthly ID
+      per university. Sync reports count outcomes and elapsed time. We use these numbers to
+      prioritize fixes and find university maintainers.
+    </li>
+    <li>
+      Provider, recognized model (other names become “custom”), reasoning effort, counts of turns,
+      app sessions and conversations per session, tool calls, stops, errors, limits, images,
+      reported tokens including cache, reasoning and image tokens, and response times. These help us
+      measure cost and reliability.
+    </li>
+    <li>
+      Startup time, memory use and error counts. Counter batches have one-time IDs for retry
+      protection.
+    </li>
+  </ul>
+  <p>
+    No prompts, answers, course names, grades, files, images, links, error messages, credentials,
+    names, email addresses, student numbers or chat IDs are included. Local history, university sync
+    and requests to your chosen AI provider work independently of this setting.
+  </p>
+  <h2>Who sees it</h2>
+  <p>
+    Hayzen operates the collector at analytics.hayzen.ca. Network providers including Cloudflare and
+    our hosting provider process connection details such as IP addresses. The collector uses a
+    temporary rate limit in memory and does not store IP addresses in the reporting database.
+    Reports are pseudonymous. Unusual combinations or timing could still distinguish an
+    installation.
+  </p>
+  <p>
+    Only server operators can access detailed counts. The
+    <a href="/">public university list</a> shows the preceding month's totals for groups of 20 or
+    more, rounded down to tens. We do not sell reports or use them for advertising.
+  </p>
+  <h2>Retention</h2>
+  <p>
+    Cleanup runs hourly. Daily installation records are kept for 35 UTC dates, university IDs
+    through the current UTC month, retry IDs for three UTC dates, daily counters for 365 UTC dates
+    and monthly university totals for 12 completed months. Reports carry no account identifier that
+    lets us look up your history by name.
+  </p>
+  <p>
+    Set DO_NOT_TRACK=1 or HAYZEN_TELEMETRY_ENABLED=false before starting Hayzen to disable
+    reporting. For questions, use the contact options on <a href="https://hayzen.ca">hayzen.ca</a>.
+  </p>
+</html>

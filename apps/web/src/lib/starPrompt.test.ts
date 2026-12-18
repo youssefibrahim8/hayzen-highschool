@@ -3,7 +3,10 @@ import { ANSWERS_BEFORE_ASKING, countAnswer, markAsked } from "./starPrompt";
 
 function memoryStorage() {
   const data = new Map<string, string>();
-  return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  return {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+  };
 }
 
 const broken = {

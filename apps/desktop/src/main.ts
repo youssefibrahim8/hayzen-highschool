@@ -2,7 +2,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, net, Notification, protocol, shell, type IpcMainInvokeEvent } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  net,
+  Notification,
+  protocol,
+  shell,
+  type IpcMainInvokeEvent,
+} from "electron";
 import {
   NOTIFICATION_ROUTE_PATTERN,
   PROTOCOL_VERSION,
@@ -38,7 +49,16 @@ const bootStartMs = performance.now();
 const userDataOverride = process.env.HAYZEN_USER_DATA_DIR;
 app.setPath(
   "userData",
-  userDataOverride && isAbsolute(userDataOverride) ? userDataOverride : join(app.getPath("appData"), "@hayzen", "desktop"),
+  userDataOverride && isAbsolute(userDataOverride)
+    ? userDataOverride
+    : join(app.getPath("appData"), "@hayzen", "desktop"),
+);
+
+// Trim unused Chromium background subsystems (spare idle renderer, BFCache DOM snapshots,
+// Cast discovery, Chrome cloud hints/translate) without affecting GPU rendering, SSO, or media.
+app.commandLine.appendSwitch(
+  "disable-features",
+  "SpareRendererForSitePerProcess,BackForwardCache,MediaRouter,OptimizationHints,Translate",
 );
 
 // Register stable app://hayzen origin before app.whenReady() so WS Origin checks are strict
@@ -103,7 +123,8 @@ let serverInstance: HayzenServerInstance | null = null;
 // Windows attributes toasts to the AppUserModelId; installers register "ca.hayzen.desktop" (the
 // electron-builder appId) on the Start Menu shortcut. Dev runs use the exe path so toasts still show.
 // Same idea as t3code apps/desktop/src/app/DesktopAppIdentity.ts.
-if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? "ca.hayzen.desktop" : process.execPath);
+if (process.platform === "win32")
+  app.setAppUserModelId(app.isPackaged ? "ca.hayzen.desktop" : process.execPath);
 
 /**
  * Notifications still on screen. Electron drops click handlers of a garbage-collected
@@ -206,6 +227,8 @@ function registerAppProtocol(): void {
       if (ext === ".html") {
         headers["content-security-policy"] =
           "default-src 'self' app://hayzen; script-src 'self' app://hayzen; style-src 'self' 'unsafe-inline' app://hayzen; font-src 'self' app://hayzen; img-src 'self' data: blob: http://127.0.0.1:* app://hayzen; frame-src 'self' blob: http://127.0.0.1:*; object-src 'self' blob: http://127.0.0.1:*; connect-src ws://127.0.0.1:* http://127.0.0.1:*;";
+      } else if (request.url.includes("/assets/")) {
+        headers["cache-control"] = "public, max-age=31536000, immutable";
       }
       return new Response(res.body, {
         status: 200,
@@ -315,7 +338,8 @@ async function createMainWindow(): Promise<BrowserWindow> {
     win.show();
     if (process.env.HAYZEN_BENCHMARK_EXIT === "1") {
       setTimeout(async () => {
-        const result = await win.webContents.executeJavaScript(`
+        const result = await win.webContents
+          .executeJavaScript(`
           new Promise(resolve => {
             const deadline = Date.now() + 15_000;
             function check() {
@@ -327,7 +351,8 @@ async function createMainWindow(): Promise<BrowserWindow> {
             }
             check();
           })
-        `).catch(() => "renderer failed");
+        `)
+          .catch(() => "renderer failed");
         if (result !== "ready") {
           console.error(`Hayzen did not reach setup or the workspace (${result}).`);
           app.exit(1);
@@ -338,9 +363,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
         if (capturePath && !win.isDestroyed()) {
           const route = process.env.HAYZEN_CAPTURE_ROUTE;
           if (route) {
-            await win.webContents.executeJavaScript(
-              `location.hash = ${JSON.stringify(route)};`,
-            );
+            await win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(route)};`);
             await new Promise((r) => setTimeout(r, 900));
           }
           const image = await win.webContents.capturePage();
@@ -411,7 +434,9 @@ if (!gotLock) {
       win.webContents.on("did-start-navigation", (_event, _url, inplace, main) => {
         if (main && !inplace && mainWindow === win) studyBrowser.reset();
       });
-      win.once("closed", () => { if (!mainWindow || win === mainWindow) studyBrowser.reset(); });
+      win.once("closed", () => {
+        if (!mainWindow || win === mainWindow) studyBrowser.reset();
+      });
     });
     const allowedOrigins = ["app://hayzen"];
     if (isDev) {
@@ -430,6 +455,7 @@ if (!gotLock) {
       const lanEnabled =
         process.env.HAYZEN_ALLOW_LAN === "1" || existsSync(join(dataDir, "lan-pairing.enabled"));
       return createServer({
+        analyticsVersion: app.isPackaged ? app.getVersion() : undefined,
         lanEnabled,
         researchBrowser: studyBrowser.research,
         dataDir,
@@ -445,25 +471,46 @@ if (!gotLock) {
         notifier: { show: showNotice },
         // A runtime env var wins (handy for local testing); otherwise use the client baked in at build.
         googleOAuthClient: resolveGoogleOAuthClient({
-          HAYZEN_GOOGLE_CLIENT_ID: process.env.HAYZEN_GOOGLE_CLIENT_ID || __HAYZEN_GOOGLE_CLIENT_ID__,
-          HAYZEN_GOOGLE_CLIENT_SECRET: process.env.HAYZEN_GOOGLE_CLIENT_SECRET || __HAYZEN_GOOGLE_CLIENT_SECRET__,
+          HAYZEN_GOOGLE_CLIENT_ID:
+            process.env.HAYZEN_GOOGLE_CLIENT_ID || __HAYZEN_GOOGLE_CLIENT_ID__,
+          HAYZEN_GOOGLE_CLIENT_SECRET:
+            process.env.HAYZEN_GOOGLE_CLIENT_SECRET || __HAYZEN_GOOGLE_CLIENT_SECRET__,
         }),
         companionAppDir: resolve(resolveWebDistDir()),
       });
     };
-    serverInstance = await startServer();
+    let serverPromise: Promise<HayzenServerInstance> | null = null;
+    const launchServer = () => {
+      const p = startServer().then((srv) => {
+        serverInstance = srv;
+        return srv;
+      });
+      serverPromise = p;
+      return p;
+    };
+    const ensureServer = async (): Promise<HayzenServerInstance> => {
+      if (serverInstance) return serverInstance;
+      if (serverPromise) return await serverPromise;
+      throw new Error("Local server is temporarily unavailable.");
+    };
+
+    // Start the SQLite worker + WS server concurrently with BrowserWindow creation so Chromium
+    // loads HTML/CSS/JS while SQLite initializes instead of waiting serially.
+    const initialServer = launchServer();
 
     startUpdateController({
       dataDir,
       // Close SQLite and the RPC server before the installer replaces the app files.
       beforeInstall: async () => {
-        const srv = serverInstance;
+        const srv =
+          serverInstance ?? (serverPromise ? await serverPromise.catch(() => null) : null);
         serverInstance = null;
+        serverPromise = null;
         await srv?.close();
       },
       // The renderer re-runs bootstrap on reconnect, so a fresh server is picked up transparently.
       afterInstallFailed: async () => {
-        serverInstance ??= await startServer();
+        if (!serverInstance && !serverPromise) await launchServer();
       },
       openExternal: async (url) => {
         if (/^https:\/\//i.test(url)) await shell.openExternal(url);
@@ -482,14 +529,12 @@ if (!gotLock) {
       if (evt.sender !== mainWindow?.webContents) throw new Error("Unknown browser host");
       return studyBrowser.command(command);
     });
-    ipcMain.handle("hayzen:bootstrap", (evt): HayzenDesktopBootstrap => {
+    ipcMain.handle("hayzen:bootstrap", async (evt): Promise<HayzenDesktopBootstrap> => {
       assertTrustedSender(evt);
-      if (!serverInstance) {
-        throw new Error("Local server is temporarily unavailable.");
-      }
+      const srv = await ensureServer();
       return {
-        wsUrl: serverInstance.wsUrl,
-        token: serverInstance.token,
+        wsUrl: srv.wsUrl,
+        token: srv.token,
         protocolVersion: PROTOCOL_VERSION,
         platform: process.platform,
       };
@@ -497,9 +542,7 @@ if (!gotLock) {
 
     ipcMain.handle("hayzen:openBrightspace", async (evt, rawUniversityId?: unknown) => {
       assertTrustedSender(evt);
-      if (!serverInstance) {
-        throw new Error("Local server is temporarily unavailable.");
-      }
+      const srv = await ensureServer();
       let universityId: string;
       if (rawUniversityId !== undefined && rawUniversityId !== null) {
         const parsed = UniversityIdSchema.safeParse(rawUniversityId);
@@ -508,7 +551,7 @@ if (!gotLock) {
         }
         universityId = parsed.data;
       } else {
-        const settings = await serverInstance.store.getSettings();
+        const settings = await srv.store.getSettings();
         universityId = settings.universityId;
       }
       await bridge.openSignInWindow(universityId);
@@ -544,7 +587,8 @@ if (!gotLock) {
       };
     });
 
-    mainWindow = await createMainWindow();
+    const [win] = await Promise.all([createMainWindow(), initialServer.catch(() => null)]);
+    mainWindow = win;
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

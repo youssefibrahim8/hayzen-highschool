@@ -3,6 +3,9 @@ contact_links:
   - name: Add your university (Contributor Guide)
     url: https://github.com/omaribrahim6/hayzen/blob/main/CONTRIBUTING-UNIVERSITIES.md
     about: Step-by-step instructions to add a university manifest in under 40 lines.
+  - name: Troubleshooting and agent triage
+    url: https://github.com/omaribrahim6/hayzen/blob/main/docs/user/troubleshooting.md
+    about: Fixes for common problems, and how your coding agent can investigate and draft the report.
   - name: Discussions & Feature Ideas
     url: https://github.com/omaribrahim6/hayzen/discussions
     about: Propose new features, ask questions, or share study workflows.

@@ -28,13 +28,19 @@ interface Point {
   readonly y: number;
 }
 
-const inside = (p: Point, r: WindowRect) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const inside = (p: Point, r: WindowRect) =>
+  p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 
 /** The Side View takes the whole work area when maximized; then there's nothing beside it. */
-const besideSide = (side: WindowRect | null, desk: WindowRect) => (side && side.x - desk.x >= MIN_WINDOW_W ? side : null);
+const besideSide = (side: WindowRect | null, desk: WindowRect) =>
+  side && side.x - desk.x >= MIN_WINDOW_W ? side : null;
 
 /** Where a window dropped with the pointer at `p` goes. `side` is the open Side View, if any. */
-export function snapTargetAt(p: Point, desk: WindowRect, side: WindowRect | null): SnapTarget | null {
+export function snapTargetAt(
+  p: Point,
+  desk: WindowRect,
+  side: WindowRect | null,
+): SnapTarget | null {
   if (side && inside(p, side)) return "dock";
   if (p.x >= desk.x + desk.w - EDGE_RIGHT) return "dock";
   if (p.x <= desk.x + EDGE_LEFT) return "left";
@@ -47,7 +53,12 @@ export function snapTargetAt(p: Point, desk: WindowRect, side: WindowRect | null
  * open); the whole space left of an open Side View (or the left half when closed); or the full
  * work area when maximized / snapped to the top edge.
  */
-export function snapRect(target: SnapTarget, desk: WindowRect, side: WindowRect | null, sideWidth: number): WindowRect {
+export function snapRect(
+  target: SnapTarget,
+  desk: WindowRect,
+  side: WindowRect | null,
+  sideWidth: number,
+): WindowRect {
   if (target === "dock") {
     if (side) return side;
     const w = Math.min(sideWidth, desk.w);
@@ -91,13 +102,23 @@ export function deskRects(): { readonly desk: WindowRect; readonly side: WindowR
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
   };
-  const desk = box(document.querySelector("[data-desk]")) ?? { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
+  const desk = box(document.querySelector("[data-desk]")) ?? {
+    x: 0,
+    y: 0,
+    w: window.innerWidth,
+    h: window.innerHeight,
+  };
   return { desk, side: box(document.querySelector("[data-side-view]")) };
 }
 
 export interface WindowDragActions {
   readonly dockTab: (id: string) => void;
-  readonly setWindowRect: (id: string, rect: WindowRect, restore?: WindowRect, snapped?: Snapped) => void;
+  readonly setWindowRect: (
+    id: string,
+    rect: WindowRect,
+    restore?: WindowRect,
+    snapped?: Snapped,
+  ) => void;
 }
 
 export interface WindowDrag {
@@ -153,7 +174,11 @@ export function beginWindowDrag(input: {
     if (!restored && Math.hypot(last.x - from.x, last.y - from.y) > 4 && input.restore) {
       restored = true;
       const along = (from.x - start.x) / Math.max(1, start.w);
-      start = { ...input.restore, x: from.x - along * input.restore.w, y: from.y - Math.min(16, from.y - start.y) };
+      start = {
+        ...input.restore,
+        x: from.x - along * input.restore.w,
+        y: from.y - Math.min(16, from.y - start.y),
+      };
     }
     const { desk, side } = deskRects();
     const rect = clampRect(dragRect(mode, start, last.x - from.x, last.y - from.y), desk);
@@ -184,7 +209,8 @@ export function beginWindowDrag(input: {
     emit();
     if (!commit || !done) return;
     if (done.snap === "dock") actions.dockTab(id);
-    else if (done.snap && done.outline) actions.setWindowRect(id, done.outline, input.restore ?? input.start, done.snap);
+    else if (done.snap && done.outline)
+      actions.setWindowRect(id, done.outline, input.restore ?? input.start, done.snap);
     else if (!restored && input.snapped) return;
     else actions.setWindowRect(id, done.rect);
   };
@@ -200,6 +226,15 @@ export function beginWindowDrag(input: {
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onCancel);
   window.addEventListener("keydown", onKey);
-  document.documentElement.style.cursor = mode === "move" ? "grabbing" : mode === "s" ? "ns-resize" : mode === "se" ? "nwse-resize" : mode === "sw" ? "nesw-resize" : "ew-resize";
+  document.documentElement.style.cursor =
+    mode === "move"
+      ? "grabbing"
+      : mode === "s"
+        ? "ns-resize"
+        : mode === "se"
+          ? "nwse-resize"
+          : mode === "sw"
+            ? "nesw-resize"
+            : "ew-resize";
   document.body.style.userSelect = "none";
 }

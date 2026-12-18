@@ -11,7 +11,8 @@
 type Json = unknown;
 type JsonObject = Record<string, Json>;
 
-const isObj = (v: Json): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
+const isObj = (v: Json): v is JsonObject =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 const isNullSchema = (v: Json) => isObj(v) && v.type === "null" && Object.keys(v).length === 1;
 
@@ -29,7 +30,9 @@ const isNonStringEnum = (key: string, v: Json) =>
 
 const tagOf = (branch: JsonObject, key: string): Json => {
   const prop = isObj(branch.properties) ? branch.properties[key] : undefined;
-  return isObj(prop) && Array.isArray(prop.enum) && prop.enum.length === 1 ? prop.enum[0] : undefined;
+  return isObj(prop) && Array.isArray(prop.enum) && prop.enum.length === 1
+    ? prop.enum[0]
+    : undefined;
 };
 
 /** Flattens a discriminated union of objects into one object with a single tag enum. */
@@ -80,6 +83,13 @@ function compact(schema: Json, optional: boolean): Json {
   for (const [key, value] of Object.entries(schema)) {
     if (key === "$schema") continue;
     if (key === "additionalProperties" && value === true) continue;
+    if (
+      key === "propertyNames" &&
+      isObj(value) &&
+      value.type === "string" &&
+      Object.keys(value).length === 1
+    )
+      continue;
     if (Object.hasOwn(SAFE_INTEGER_BOUNDS, key) && SAFE_INTEGER_BOUNDS[key] === value) continue;
     if (isNonStringEnum(key, value)) continue;
     result[key] =

@@ -10,7 +10,12 @@ const rootDir = resolve(desktopDir, "../..");
 // 1. Build Electron main/preload/sqlite-worker
 const run = (cmd, args, cwd, env = process.env) =>
   new Promise((res, rej) => {
-    const child = spawn(cmd, args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
+    const child = spawn(cmd, args, {
+      cwd,
+      env,
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
     child.on("exit", (code) => (code === 0 ? res() : rej(new Error(`${cmd} exited ${code}`))));
   });
 

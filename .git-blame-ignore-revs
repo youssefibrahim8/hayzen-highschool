@@ -1,0 +1,5 @@
+# Formatting-only history that git blame skips. GitHub reads this file; locally run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# build: add oxlint and oxfmt, format the repo, and check both in CI (#21)
+77cb47d83d990ceb002570a1e1ae3ec4086161de

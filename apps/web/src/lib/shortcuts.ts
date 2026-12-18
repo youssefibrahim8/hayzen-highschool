@@ -1,5 +1,9 @@
 /** Ctrl/⌘ + digit jumps straight to a page, in sidebar order. */
-export const NAV_SHORTCUTS: ReadonlyArray<{ readonly key: string; readonly to: string; readonly label: string }> = [
+export const NAV_SHORTCUTS: ReadonlyArray<{
+  readonly key: string;
+  readonly to: string;
+  readonly label: string;
+}> = [
   { key: "1", to: "/", label: "Today" },
   { key: "2", to: "/study", label: "Study" },
   { key: "3", to: "/ask", label: "Ask" },

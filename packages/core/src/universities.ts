@@ -146,7 +146,6 @@ const UOTTAWA_GRADE_POINTS: Readonly<Record<string, number>> = {
   F: 0,
 };
 
-
 /**
  * Ontario achievement-level chart for secondary marks (percent → level), as used on Ontario
  * report cards and rubrics. Below 50% is "R" (credit not yet earned).
@@ -175,7 +174,9 @@ const ONTARIO_SECONDARY_LEVELS: ReadonlyArray<readonly [string, number]> = [
  * login page with several buttons.
  * Boards not listed here either were not found under an obvious host name or don't use the VLE.
  */
-const ONTARIO_VLE_BOARDS: ReadonlyArray<readonly [id: string, name: string, shortName: string, signIn?: SchoolSignInProvider]> = [
+const ONTARIO_VLE_BOARDS: ReadonlyArray<
+  readonly [id: string, name: string, shortName: string, signIn?: SchoolSignInProvider]
+> = [
   ["adsb", "Algoma District School Board", "Algoma DSB", "microsoft"],
   ["alcdsb", "Algonquin and Lakeshore Catholic District School Board", "ALCDSB", "microsoft"],
   ["amdsb", "Avon Maitland District School Board", "Avon Maitland DSB", "microsoft"],
@@ -207,7 +208,12 @@ const ONTARIO_VLE_BOARDS: ReadonlyArray<readonly [id: string, name: string, shor
   ["ocsb", "Ottawa Catholic School Board", "OCSB"],
   ["ocdsb", "Ottawa-Carleton District School Board", "OCDSB", "microsoft"],
   ["pdsb", "Peel District School Board", "Peel DSB", "microsoft"],
-  ["pvnccdsb", "Peterborough Victoria Northumberland and Clarington Catholic District School Board", "PVNC Catholic", "microsoft"],
+  [
+    "pvnccdsb",
+    "Peterborough Victoria Northumberland and Clarington Catholic District School Board",
+    "PVNC Catholic",
+    "microsoft",
+  ],
   ["rdsb", "Rainbow District School Board", "Rainbow DSB"],
   ["rrdsb", "Rainy River District School Board", "Rainy River DSB", "microsoft"],
   ["rccdsb", "Renfrew County Catholic District School Board", "Renfrew County CDSB", "microsoft"],
@@ -290,109 +296,110 @@ const GOOGLE_CLASSROOM_ONLY: UniversityProfile = {
 const BUILTIN_UNIVERSITIES: Record<string, UniversityProfile> = Object.assign(
   Object.create(null) as Record<string, UniversityProfile>,
   {
-  carleton: {
-    id: "carleton",
-    name: "Carleton University",
-    shortName: "Carleton",
-    domain: "carleton.ca",
-    brightspaceOrigin: "https://brightspace.carleton.ca",
-    portalName: "Carleton Central",
-    portalUrl: "https://central.carleton.ca/",
-    gpaMaximum: 12,
-    courseExample: "COMP 3005",
-    ssoIdpHost: "cufed.carleton.ca",
-    letterGrades: [
-      ["A+", 90],
-      ["A", 85],
-      ["A-", 80],
-      ["B+", 77],
-      ["B", 73],
-      ["B-", 70],
-      ["C+", 67],
-      ["C", 63],
-      ["C-", 60],
-      ["D+", 57],
-      ["D", 53],
-      ["D-", 50],
-    ],
-    gradePoints: CARLETON_GRADE_POINTS,
-    lms: {
-      driver: "brightspace_d2l",
-      origin: "https://brightspace.carleton.ca",
-      ssoButtonPattern: "MyCarletonOne",
-      instructorRoleIds: [109],
+    carleton: {
+      id: "carleton",
+      name: "Carleton University",
+      shortName: "Carleton",
+      domain: "carleton.ca",
+      brightspaceOrigin: "https://brightspace.carleton.ca",
+      portalName: "Carleton Central",
+      portalUrl: "https://central.carleton.ca/",
+      gpaMaximum: 12,
+      courseExample: "COMP 3005",
+      ssoIdpHost: "cufed.carleton.ca",
+      letterGrades: [
+        ["A+", 90],
+        ["A", 85],
+        ["A-", 80],
+        ["B+", 77],
+        ["B", 73],
+        ["B-", 70],
+        ["C+", 67],
+        ["C", 63],
+        ["C-", 60],
+        ["D+", 57],
+        ["D", 53],
+        ["D-", 50],
+      ],
+      gradePoints: CARLETON_GRADE_POINTS,
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://brightspace.carleton.ca",
+        ssoButtonPattern: "MyCarletonOne",
+        instructorRoleIds: [109],
+      },
+      sis: {
+        driver: "ellucian_banner_ssb",
+        origin: "https://central.carleton.ca",
+        ssoEntryUrl: "https://ssoman.carleton.ca/ssomanager/c/SSB",
+        basePath: "/prod",
+        detailScheduleProc: "bwskfshd.P_CrseSchdDetl",
+        gradesTermProc: "bwskogrd.P_ViewTermGrde",
+        gradesViewProc: "bwskogrd.P_ViewGrde",
+        regStatusProc: "bwskrsta.P_RegsStatusDisp",
+        holdsProc: "bwskoacc.P_ViewHold",
+        examListProc: "pkg_exam_class_list.p_exam_list",
+      },
+      audit: {
+        driver: "uachieve_audit",
+        origin: "https://carleton.uachieve.com",
+        dashboardUrl: "https://carleton.uachieve.com/dashboard",
+        listPath: "/selfservice/audit/list.html",
+        createPath: "/selfservice/audit/create.html",
+      },
     },
-    sis: {
-      driver: "ellucian_banner_ssb",
-      origin: "https://central.carleton.ca",
-      ssoEntryUrl: "https://ssoman.carleton.ca/ssomanager/c/SSB",
-      basePath: "/prod",
-      detailScheduleProc: "bwskfshd.P_CrseSchdDetl",
-      gradesTermProc: "bwskogrd.P_ViewTermGrde",
-      gradesViewProc: "bwskogrd.P_ViewGrde",
-      regStatusProc: "bwskrsta.P_RegsStatusDisp",
-      holdsProc: "bwskoacc.P_ViewHold",
-      examListProc: "pkg_exam_class_list.p_exam_list",
-    },
-    audit: {
-      driver: "uachieve_audit",
-      origin: "https://carleton.uachieve.com",
-      dashboardUrl: "https://carleton.uachieve.com/dashboard",
-      listPath: "/selfservice/audit/list.html",
-      createPath: "/selfservice/audit/create.html",
+    uottawa: {
+      id: "uottawa",
+      name: "University of Ottawa",
+      shortName: "uOttawa",
+      domain: "uottawa.ca",
+      brightspaceOrigin: "https://uottawa.brightspace.com",
+      portalName: "uoCampus",
+      portalUrl: "https://uozone2.uottawa.ca/",
+      gpaMaximum: 10,
+      courseExample: "ITI 1120",
+      // Brightspace and uoCampus both sign in through the university's Microsoft Entra tenant.
+      ssoIdpHost: "login.microsoftonline.com",
+      letterGrades: [
+        ["A+", 90],
+        ["A", 85],
+        ["A-", 80],
+        ["B+", 75],
+        ["B", 70],
+        ["C+", 65],
+        ["C", 60],
+        ["D+", 55],
+        ["D", 50],
+        ["E", 40],
+      ],
+      gradePoints: UOTTAWA_GRADE_POINTS,
+      // EIN (failure/incomplete) and ABS (absent) count as 0 in the CGPA; E and F earn no credit.
+      // Checked against uoCampus's official cumulative GPA and passed units.
+      failingGrades: ["E", "F", "EIN", "ABS"],
+      zeroPointGrades: ["EIN", "ABS"],
+      lms: {
+        driver: "brightspace_d2l",
+        origin: "https://uottawa.brightspace.com",
+        // Students get 403 on every classlist route, so the instructor lookup stays off.
+      },
+      sis: {
+        driver: "peoplesoft_cs",
+        origin: "https://www.uocampus.uottawa.ca",
+        componentBase: "/psc/csprpr9www/EMPLOYEE/SA/c/",
+        studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
+        classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
+        examSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_EXAM_L.GBL",
+        courseHistory: "SA_LEARNER_SERVICES.SSS_MY_CRSEHIST.GBL",
+      },
+      audit: {
+        driver: "peoplesoft_cs",
+        origin: "https://www.uocampus.uottawa.ca",
+        componentBase: "/psc/csprpr9www/EMPLOYEE/SA/c/",
+        academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
+      },
     },
   },
-  uottawa: {
-    id: "uottawa",
-    name: "University of Ottawa",
-    shortName: "uOttawa",
-    domain: "uottawa.ca",
-    brightspaceOrigin: "https://uottawa.brightspace.com",
-    portalName: "uoCampus",
-    portalUrl: "https://uozone2.uottawa.ca/",
-    gpaMaximum: 10,
-    courseExample: "ITI 1120",
-    // Brightspace and uoCampus both sign in through the university's Microsoft Entra tenant.
-    ssoIdpHost: "login.microsoftonline.com",
-    letterGrades: [
-      ["A+", 90],
-      ["A", 85],
-      ["A-", 80],
-      ["B+", 75],
-      ["B", 70],
-      ["C+", 65],
-      ["C", 60],
-      ["D+", 55],
-      ["D", 50],
-      ["E", 40],
-    ],
-    gradePoints: UOTTAWA_GRADE_POINTS,
-    // EIN (failure/incomplete) and ABS (absent) count as 0 in the CGPA; E and F earn no credit.
-    // Checked against uoCampus's official cumulative GPA and passed units.
-    failingGrades: ["E", "F", "EIN", "ABS"],
-    zeroPointGrades: ["EIN", "ABS"],
-    lms: {
-      driver: "brightspace_d2l",
-      origin: "https://uottawa.brightspace.com",
-      // Students get 403 on every classlist route, so the instructor lookup stays off.
-    },
-    sis: {
-      driver: "peoplesoft_cs",
-      origin: "https://www.uocampus.uottawa.ca",
-      componentBase: "/psc/csprpr9www/EMPLOYEE/SA/c/",
-      studentCenter: "SA_LEARNER_SERVICES.SSS_STUDENT_CENTER.GBL",
-      classSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_LIST.GBL",
-      examSchedule: "SA_LEARNER_SERVICES.SSR_SSENRL_EXAM_L.GBL",
-      courseHistory: "SA_LEARNER_SERVICES.SSS_MY_CRSEHIST.GBL",
-    },
-    audit: {
-      driver: "peoplesoft_cs",
-      origin: "https://www.uocampus.uottawa.ca",
-      componentBase: "/psc/csprpr9www/EMPLOYEE/SA/c/",
-      academicRequirements: "SA_LEARNER_SERVICES.SAA_SS_DPR_ADB.GBL",
-    },
-  },
-});
+);
 
 for (const [id, name, shortName, signIn] of ONTARIO_VLE_BOARDS) {
   BUILTIN_UNIVERSITIES[id] = ontarioVleBoard(id, name, shortName, signIn);
@@ -431,7 +438,11 @@ function assertBareOrigin(value: string, field: string): void {
 
 /** PeopleSoft component names are appended to componentBase, so they must be a single plain segment. */
 function assertComponentName(value: unknown, field: string): void {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(value) || value.includes("..")) {
+  if (
+    typeof value !== "string" ||
+    !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(value) ||
+    value.includes("..")
+  ) {
     throw new Error(`${field} must be a PeopleSoft component name like MENU.COMPONENT.GBL`);
   }
 }
@@ -446,19 +457,22 @@ export function registerUniversity(profile: UniversityProfile): void {
   if (profile.lms) assertHttpsUrl(profile.lms.origin, "lms.origin");
   if (profile.sis) {
     assertHttpsUrl(profile.sis.origin, "sis.origin");
-    if (profile.sis.driver === "ellucian_banner_ssb") assertHttpsUrl(profile.sis.ssoEntryUrl, "sis.ssoEntryUrl");
+    if (profile.sis.driver === "ellucian_banner_ssb")
+      assertHttpsUrl(profile.sis.ssoEntryUrl, "sis.ssoEntryUrl");
     else {
       assertBareOrigin(profile.sis.origin, "sis.origin");
       assertComponentBase(profile.sis.componentBase, "sis.componentBase");
       assertComponentName(profile.sis.studentCenter, "sis.studentCenter");
       assertComponentName(profile.sis.classSchedule, "sis.classSchedule");
-      if (profile.sis.examSchedule !== undefined) assertComponentName(profile.sis.examSchedule, "sis.examSchedule");
+      if (profile.sis.examSchedule !== undefined)
+        assertComponentName(profile.sis.examSchedule, "sis.examSchedule");
       assertComponentName(profile.sis.courseHistory, "sis.courseHistory");
     }
   }
   if (profile.audit) {
     assertHttpsUrl(profile.audit.origin, "audit.origin");
-    if (profile.audit.driver === "uachieve_audit") assertHttpsUrl(profile.audit.dashboardUrl, "audit.dashboardUrl");
+    if (profile.audit.driver === "uachieve_audit")
+      assertHttpsUrl(profile.audit.dashboardUrl, "audit.dashboardUrl");
     else {
       assertBareOrigin(profile.audit.origin, "audit.origin");
       assertComponentBase(profile.audit.componentBase, "audit.componentBase");
@@ -468,13 +482,17 @@ export function registerUniversity(profile: UniversityProfile): void {
   BUILTIN_UNIVERSITIES[profile.id] = profile;
 }
 
-export const deferralGuides: Readonly<Record<string,string>> = {
+export const deferralGuides: Readonly<Record<string, string>> = {
   carleton: "https://carleton.ca/registrar/deferral/",
-  uottawa: "https://www.uottawa.ca/about-us/leadership-governance/policies-regulations/a-8-evaluation-student-learning",
+  uottawa:
+    "https://www.uottawa.ca/about-us/leadership-governance/policies-regulations/a-8-evaluation-student-learning",
 };
 
 export function getUniversity(id: UniversityId = "carleton"): UniversityProfile {
-  return (Object.hasOwn(BUILTIN_UNIVERSITIES, id) ? BUILTIN_UNIVERSITIES[id] : undefined) ?? BUILTIN_UNIVERSITIES.carleton!;
+  return (
+    (Object.hasOwn(BUILTIN_UNIVERSITIES, id) ? BUILTIN_UNIVERSITIES[id] : undefined) ??
+    BUILTIN_UNIVERSITIES.carleton!
+  );
 }
 
 export function listUniversitySummaries(): UniversityManifestSummary[] {
@@ -500,7 +518,10 @@ export function listUniversitySummaries(): UniversityManifestSummary[] {
       capabilities: {
         lms: Boolean(u.lms),
         timetable: Boolean(u.sis),
-        exams: Boolean(u.sis && (u.sis.driver === "ellucian_banner_ssb" ? u.sis.examListProc : u.sis.examSchedule)),
+        exams: Boolean(
+          u.sis &&
+          (u.sis.driver === "ellucian_banner_ssb" ? u.sis.examListProc : u.sis.examSchedule),
+        ),
         officialGrades: Boolean(u.sis),
         degreeAudit: Boolean(u.audit),
         singleSso: Boolean(u.ssoIdpHost && u.lms && u.sis),
@@ -555,7 +576,8 @@ export function auditEntryUrl(uni: UniversityProfile): string | null {
 /** True when the SIS sign-in window has reached an authenticated page of this university's SIS. */
 export function isSisHomeUrl(url: string, universityId: UniversityId): boolean {
   const uni = getUniversity(universityId);
-  if (uni.sis?.driver === "peoplesoft_cs") return isPeopleSoftHomeUrl(url, uni.sis.origin, uni.sis.componentBase);
+  if (uni.sis?.driver === "peoplesoft_cs")
+    return isPeopleSoftHomeUrl(url, uni.sis.origin, uni.sis.componentBase);
   return isBannerHomeUrl(url, universityId);
 }
 
@@ -584,7 +606,12 @@ export function isBannerHomeUrl(url: string, universityId: UniversityId): boolea
     const isAuthOrLogout =
       /logout|twbkwbis\.p_(?:www|val)login/i.test(parsed.pathname) ||
       /wsignout1\.0|(?:^|[?&])wa=wsignout/i.test(parsed.search);
-    return parsed.protocol === "https:" && parsed.origin === uni.sis.origin && inBasePath && !isAuthOrLogout;
+    return (
+      parsed.protocol === "https:" &&
+      parsed.origin === uni.sis.origin &&
+      inBasePath &&
+      !isAuthOrLogout
+    );
   } catch {
     return false;
   }

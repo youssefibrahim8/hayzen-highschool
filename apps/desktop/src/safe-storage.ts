@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { safeStorage } from "electron";
 import type { SecretStore } from "@hayzen/server";
@@ -35,10 +43,16 @@ export const electronSessionCookieCipher: SessionCookieCipher = {
 export function createElectronSafeStorage(dataDir: string): SecretStore {
   const filePath = join(dataDir, "secrets.enc.json");
   let writeChain: Promise<void> = Promise.resolve();
+  let cachedStore: EncryptedSecretFile | null = null;
+  const decryptedCache = new Map<string, string | null>();
 
   const readStore = (): EncryptedSecretFile => {
+    if (cachedStore) return cachedStore;
     const emptyEntries: Record<string, string> = Object.create(null) as Record<string, string>;
-    if (!existsSync(filePath)) return { encrypted: true, entries: emptyEntries };
+    if (!existsSync(filePath)) {
+      cachedStore = { encrypted: true, entries: emptyEntries };
+      return cachedStore;
+    }
     try {
       const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<EncryptedSecretFile>;
       if (parsed.entries && typeof parsed.entries === "object" && !Array.isArray(parsed.entries)) {
@@ -46,12 +60,14 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
           if (typeof v === "string") emptyEntries[k] = v;
         }
       }
-      return {
+      cachedStore = {
         encrypted: Boolean(parsed.encrypted),
         entries: emptyEntries,
       };
+      return cachedStore;
     } catch {
-      return { encrypted: true, entries: emptyEntries };
+      cachedStore = { encrypted: true, entries: emptyEntries };
+      return cachedStore;
     }
   };
 
@@ -66,6 +82,7 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
         // Windows ignores POSIX chmod
       }
       renameSync(tmp, filePath);
+      cachedStore = data;
     } catch (err) {
       rmSync(tmp, { force: true });
       throw err;
@@ -93,32 +110,37 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
 
     async get(key) {
       await writeChain;
+      if (decryptedCache.has(key)) return decryptedCache.get(key) ?? null;
       const store = readStore();
       const raw = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined;
-      if (!raw) return null;
+      if (!raw) {
+        decryptedCache.set(key, null);
+        return null;
+      }
 
+      let plain: string | null = null;
       if (raw.startsWith(ENC_PREFIX)) {
         if (!encryptionAvailable()) return null;
         try {
-          return safeStorage.decryptString(Buffer.from(raw.slice(ENC_PREFIX.length), "base64"));
+          plain = safeStorage.decryptString(Buffer.from(raw.slice(ENC_PREFIX.length), "base64"));
         } catch {
           return null;
         }
-      }
-      if (raw.startsWith(PLAIN_PREFIX)) {
-        return Buffer.from(raw.slice(PLAIN_PREFIX.length), "base64").toString("utf8");
-      }
-
-      // Legacy unprefixed entry: strictly obey store.encrypted and never return raw ciphertext as plaintext.
-      if (store.encrypted) {
+      } else if (raw.startsWith(PLAIN_PREFIX)) {
+        plain = Buffer.from(raw.slice(PLAIN_PREFIX.length), "base64").toString("utf8");
+      } else if (store.encrypted) {
+        // Legacy unprefixed entry: strictly obey store.encrypted and never return raw ciphertext as plaintext.
         if (!encryptionAvailable()) return null;
         try {
-          return safeStorage.decryptString(Buffer.from(raw, "base64"));
+          plain = safeStorage.decryptString(Buffer.from(raw, "base64"));
         } catch {
           return null;
         }
+      } else {
+        plain = Buffer.from(raw, "base64").toString("utf8");
       }
-      return Buffer.from(raw, "base64").toString("utf8");
+      decryptedCache.set(key, plain);
+      return plain;
     },
 
     async set(key, value) {
@@ -138,16 +160,21 @@ export function createElectronSafeStorage(dataDir: string): SecretStore {
           encrypted: store.encrypted,
           entries: nextEntries,
         });
+        decryptedCache.set(key, value);
       });
     },
 
     async delete(key) {
       await enqueueWrite(() => {
         const store = readStore();
-        if (!Object.hasOwn(store.entries, key)) return;
+        if (!Object.hasOwn(store.entries, key)) {
+          decryptedCache.delete(key);
+          return;
+        }
         const next = Object.assign(Object.create(null) as Record<string, string>, store.entries);
         delete next[key];
         writeStore({ encrypted: store.encrypted, entries: next });
+        decryptedCache.set(key, null);
       });
     },
   };

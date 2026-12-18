@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
 
 const isTextField = (el: Element | null): boolean =>
-  el instanceof HTMLElement && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
+  el instanceof HTMLElement &&
+  (el.isContentEditable ||
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "SELECT");
 
 /**
  * Lets iPadOS's own undo and redo (three-finger swipe or double tap, the Pencil palette's buttons,
@@ -12,7 +16,10 @@ const isTextField = (el: Element | null): boolean =>
  * matching edit; when the system undoes or redoes that edit, Hayzen undoes or redoes the ink.
  * Hardware-keyboard shortcuts are also caught directly, so they work whatever has focus.
  */
-export function useSystemUndo(onUndo: () => void, onRedo: () => void): { readonly record: () => void } {
+export function useSystemUndo(
+  onUndo: () => void,
+  onRedo: () => void,
+): { readonly record: () => void } {
   const handlers = useRef({ onUndo, onRedo });
   handlers.current = { onUndo, onRedo };
   const proxyRef = useRef<HTMLDivElement | null>(null);

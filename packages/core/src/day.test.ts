@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Assessment, AssessmentId, ClassMeeting, CourseId, MeetingId, SemesterView } from "@hayzen/contracts";
+import type {
+  Assessment,
+  AssessmentId,
+  ClassMeeting,
+  CourseId,
+  MeetingId,
+  SemesterView,
+} from "@hayzen/contracts";
 import { createDemoSemester } from "./demo.js";
 import { buildDayTimeline, weekdayOfDate } from "./day.js";
 
@@ -7,18 +14,48 @@ const TZ = "America/Toronto";
 // Wednesday, November 18, 2026, 9:40 local.
 const NOW = new Date("2026-11-18T14:40:00.000Z");
 
-function meeting(id: string, start: string, end: string, extra: Partial<ClassMeeting> = {}): ClassMeeting {
-  return { id: id as MeetingId, courseId: "c1" as CourseId, kind: "Lecture", day: "Wed", startTime: start, endTime: end, ...extra } as ClassMeeting;
+function meeting(
+  id: string,
+  start: string,
+  end: string,
+  extra: Partial<ClassMeeting> = {},
+): ClassMeeting {
+  return {
+    id: id as MeetingId,
+    courseId: "c1" as CourseId,
+    kind: "Lecture",
+    day: "Wed",
+    startTime: start,
+    endTime: end,
+    ...extra,
+  } as ClassMeeting;
 }
 
-function assessment(id: string, due: Assessment["due"], extra: Partial<Assessment> = {}): Assessment {
+function assessment(
+  id: string,
+  due: Assessment["due"],
+  extra: Partial<Assessment> = {},
+): Assessment {
   const base = createDemoSemester(NOW).assessments[0]!;
-  return { ...base, id: id as AssessmentId, courseId: "c1" as CourseId, due, score: null, state: "upcoming", ...extra };
+  return {
+    ...base,
+    id: id as AssessmentId,
+    courseId: "c1" as CourseId,
+    due,
+    score: null,
+    state: "upcoming",
+    ...extra,
+  };
 }
 
 function semester(meetings: ClassMeeting[], assessments: Assessment[] = []): SemesterView {
   const demo = createDemoSemester(NOW);
-  return { ...demo, courses: [{ ...demo.courses[0]!, id: "c1" as CourseId }], meetings, assessments };
+  return {
+    ...demo,
+    courses: [{ ...demo.courses[0]!, id: "c1" as CourseId }],
+    meetings,
+    assessments,
+  };
 }
 
 describe("weekdayOfDate", () => {
@@ -56,23 +93,45 @@ describe("buildDayTimeline", () => {
         assessment("a-date", { date: "2026-11-18", tz: TZ, dateOnly: true }),
         assessment("a-noon", { instant: "2026-11-18T17:00:00.000Z", tz: TZ, dateOnly: false }),
         assessment("a-other-day", { date: "2026-11-19", tz: TZ, dateOnly: true }),
-        assessment("a-done", { date: "2026-11-18", tz: TZ, dateOnly: true }, { state: "submitted" }),
+        assessment(
+          "a-done",
+          { date: "2026-11-18", tz: TZ, dateOnly: true },
+          { state: "submitted" },
+        ),
       ],
     );
     const day = buildDayTimeline(s, "2026-11-18", NOW, TZ);
-    expect(day.map((e) => (e.kind === "due" ? e.assessment.id : e.kind))).toEqual(["a-noon", "class", "a-date"]);
+    expect(day.map((e) => (e.kind === "due" ? e.assessment.id : e.kind))).toEqual([
+      "a-noon",
+      "class",
+      "a-date",
+    ]);
     expect(day[0]).toMatchObject({ kind: "due", atMin: 12 * 60 });
   });
 
   it("skips meetings outside their term dates or on other weekdays", () => {
-    const s = semester([meeting("old", "10:00", "11:00", { endDate: "2026-11-01" }), meeting("thu", "10:00", "11:00", { day: "Thu" })]);
+    const s = semester([
+      meeting("old", "10:00", "11:00", { endDate: "2026-11-01" }),
+      meeting("thu", "10:00", "11:00", { day: "Thu" }),
+    ]);
     expect(buildDayTimeline(s, "2026-11-18", NOW, TZ)).toEqual([]);
   });
 
   it("treats a future day's classes as all upcoming with every gap open", () => {
-    const s = semester([meeting("m1", "08:00", "09:00", { day: "Thu" }), meeting("m2", "12:00", "13:00", { day: "Thu" })]);
+    const s = semester([
+      meeting("m1", "08:00", "09:00", { day: "Thu" }),
+      meeting("m2", "12:00", "13:00", { day: "Thu" }),
+    ]);
     const day = buildDayTimeline(s, "2026-11-19", NOW, TZ);
-    expect(day.filter((e) => e.kind === "class").every((e) => e.kind === "class" && e.status === "upcoming")).toBe(true);
-    expect(day.find((e) => e.kind === "free")).toEqual({ kind: "free", startMin: 9 * 60, endMin: 12 * 60 });
+    expect(
+      day
+        .filter((e) => e.kind === "class")
+        .every((e) => e.kind === "class" && e.status === "upcoming"),
+    ).toBe(true);
+    expect(day.find((e) => e.kind === "free")).toEqual({
+      kind: "free",
+      startMin: 9 * 60,
+      endMin: 12 * 60,
+    });
   });
 });

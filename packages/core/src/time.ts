@@ -2,7 +2,25 @@ import type { ClockTime, DueAt, IsoDate, Weekday } from "@hayzen/contracts";
 
 export const DEFAULT_TIMEZONE = "America/Toronto";
 
-const WEEKDAYS: readonly Weekday[] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAY_BY_LOWER: Readonly<Record<string, Weekday>> = {
+  sun: "Sun",
+  mon: "Mon",
+  tue: "Tue",
+  wed: "Wed",
+  thu: "Thu",
+  fri: "Fri",
+  sat: "Sat",
+};
+const MAX_CACHED_FORMATTERS = 64;
+const safeTzCache = new Map<string, string>();
+const localPartsFormatters = new Map<string, Intl.DateTimeFormat>();
+const dueTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+const UTC_DAY_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "UTC",
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
 
 export interface LocalDateTimeParts {
   readonly date: IsoDate;
@@ -13,12 +31,51 @@ export interface LocalDateTimeParts {
 
 function safeTimezone(tz: string | undefined): string {
   const candidate = tz || DEFAULT_TIMEZONE;
+  const cached = safeTzCache.get(candidate);
+  if (cached !== undefined) return cached;
+  let resolved = DEFAULT_TIMEZONE;
   try {
     new Intl.DateTimeFormat("en-CA", { timeZone: candidate });
-    return candidate;
+    resolved = candidate;
   } catch {
-    return DEFAULT_TIMEZONE;
+    resolved = DEFAULT_TIMEZONE;
   }
+  if (safeTzCache.size < MAX_CACHED_FORMATTERS) safeTzCache.set(candidate, resolved);
+  return resolved;
+}
+
+function localPartsFormatter(safeTz: string): Intl.DateTimeFormat {
+  let fmt = localPartsFormatters.get(safeTz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: safeTz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      weekday: "short",
+      hourCycle: "h23",
+    });
+    if (localPartsFormatters.size < MAX_CACHED_FORMATTERS) localPartsFormatters.set(safeTz, fmt);
+  }
+  return fmt;
+}
+
+function dueTimeFormatter(safeTz: string, hour12: boolean): Intl.DateTimeFormat {
+  const key = `${safeTz}|${hour12 ? "12" : "24"}`;
+  let fmt = dueTimeFormatters.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: safeTz,
+      hour: hour12 ? "numeric" : "2-digit",
+      minute: "2-digit",
+      hour12,
+      ...(hour12 ? {} : { hourCycle: "h23" as const }),
+    });
+    if (dueTimeFormatters.size < MAX_CACHED_FORMATTERS) dueTimeFormatters.set(key, fmt);
+  }
+  return fmt;
 }
 
 function isValidCalendarDate(date: string): boolean {
@@ -36,28 +93,37 @@ function isValidCalendarDate(date: string): boolean {
 export function getLocalParts(instant: Date, tz = DEFAULT_TIMEZONE): LocalDateTimeParts {
   const safeTz = safeTimezone(tz);
   const safeDate = Number.isFinite(instant.getTime()) ? instant : new Date();
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: safeTz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    weekday: "short",
-    hourCycle: "h23",
-  });
-  const parts = formatter.formatToParts(safeDate);
-  const pick = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((p) => p.type === type)?.value ?? "";
-  const year = pick("year");
-  const month = pick("month");
-  const day = pick("day");
-  const rawHour = pick("hour");
+  const parts = localPartsFormatter(safeTz).formatToParts(safeDate);
+  let year = "";
+  let month = "";
+  let day = "";
+  let rawHour = "";
+  let minute = "";
+  let weekdayRaw = "";
+  for (const p of parts) {
+    switch (p.type) {
+      case "year":
+        year = p.value;
+        break;
+      case "month":
+        month = p.value;
+        break;
+      case "day":
+        day = p.value;
+        break;
+      case "hour":
+        rawHour = p.value;
+        break;
+      case "minute":
+        minute = p.value;
+        break;
+      case "weekday":
+        weekdayRaw = p.value;
+        break;
+    }
+  }
   const hour = rawHour === "24" ? "00" : rawHour;
-  const minute = pick("minute");
-  const weekdayRaw = pick("weekday").slice(0, 3);
-  const weekday = (WEEKDAYS.find((w) => w.toLowerCase() === weekdayRaw.toLowerCase()) ??
-    "Mon") as Weekday;
+  const weekday = WEEKDAY_BY_LOWER[weekdayRaw.slice(0, 3).toLowerCase()] ?? "Mon";
 
   return {
     date: `${year}-${month}-${day}`,
@@ -101,6 +167,8 @@ export function parseDueAt(raw: unknown, tz = DEFAULT_TIMEZONE): DueAt | undefin
     return { date: trimmed, tz: safeTz, dateOnly: true };
   }
   if (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed)) return undefined;
+  // Date.parse rolls "2026-02-30T…" into March; an impossible date is no deadline at all.
+  if (!isValidCalendarDate(trimmed.slice(0, 10))) return undefined;
   const ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) return undefined;
   const instant = new Date(ms);
@@ -183,24 +251,13 @@ export function formatDueLabel(
   } else {
     const [y, m, d] = targetDate.split("-").map(Number);
     const noonUtc = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 1, d ?? 1, 12));
-    dayPart = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "UTC",
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    }).format(noonUtc);
+    dayPart = UTC_DAY_FORMATTER.format(noonUtc);
   }
 
   if (due.dateOnly || !due.instant) return dayPart;
   const instantMs = Date.parse(due.instant);
   if (!Number.isFinite(instantMs)) return dayPart;
-  const timeStr = new Intl.DateTimeFormat("en-CA", {
-    timeZone: effectiveTz,
-    hour: opts.hour12 === false ? "2-digit" : "numeric",
-    minute: "2-digit",
-    hour12: opts.hour12 !== false,
-    ...(opts.hour12 === false ? { hourCycle: "h23" as const } : {}),
-  }).format(new Date(instantMs));
+  const timeStr = dueTimeFormatter(effectiveTz, opts.hour12 !== false).format(new Date(instantMs));
   return `${dayPart} · ${timeStr}`;
 }
 

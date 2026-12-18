@@ -11,6 +11,7 @@ Please **do not** report security vulnerabilities through public GitHub issues, 
 Instead, report them privately using **GitHub Security Advisories** ("Report a vulnerability" in the repository's **Security** tab).
 
 Include as much of the following as you can:
+
 - The boundary crossed (see [SECURITY.md](../SECURITY.md)).
 - Minimal reproduction steps or a failing test against a temp data directory (never against a live student account).
 - Affected commit SHA, OS, and Node/Electron version.

@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useState } from "react";
-import { acquirePdf } from "./pdfjs";
+import { acquirePdf, pdfLoadErrorMessage } from "./pdfjs";
 
 export type PdfDocumentState =
   | { readonly status: "loading"; readonly doc: null }
@@ -18,7 +18,7 @@ export function usePdfDocument(url: string | null): PdfDocumentState {
     held.promise.then(
       (doc) => alive && setState({ status: "ready", doc }),
       (err: unknown) =>
-        alive && setState({ status: "error", doc: null, message: err instanceof Error ? err.message : "This PDF couldn't be opened." }),
+        alive && setState({ status: "error", doc: null, message: pdfLoadErrorMessage(err) }),
     );
     return () => {
       alive = false;

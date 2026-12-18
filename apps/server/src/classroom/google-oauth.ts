@@ -34,7 +34,9 @@ export interface GoogleOAuthClient {
 }
 
 /** Reads the OAuth client this build ships with. Unset → Classroom shows "not available in this build". */
-export function resolveGoogleOAuthClient(env: NodeJS.ProcessEnv = process.env): GoogleOAuthClient | null {
+export function resolveGoogleOAuthClient(
+  env: NodeJS.ProcessEnv = process.env,
+): GoogleOAuthClient | null {
   const clientId = env.HAYZEN_GOOGLE_CLIENT_ID?.trim();
   if (!clientId || !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId)) return null;
   const clientSecret = env.HAYZEN_GOOGLE_CLIENT_SECRET?.trim();
@@ -99,7 +101,10 @@ function emailFromIdToken(idToken: string | undefined, nonce: string): string | 
   const part = idToken?.split(".")[1];
   if (!part) return null;
   try {
-    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<string, unknown>;
+    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
     if (claims.nonce !== undefined && claims.nonce !== nonce) return null;
     return typeof claims.email === "string" ? claims.email : null;
   } catch {
@@ -117,7 +122,9 @@ function parseCredentials(raw: string | null): ClassroomCredentials | null {
       refreshToken: typeof v.refreshToken === "string" ? v.refreshToken : null,
       expiresAt: v.expiresAt,
       email: typeof v.email === "string" ? v.email : null,
-      scopes: Array.isArray(v.scopes) ? v.scopes.filter((s): s is string => typeof s === "string") : [],
+      scopes: Array.isArray(v.scopes)
+        ? v.scopes.filter((s): s is string => typeof s === "string")
+        : [],
     };
   } catch {
     return null;
@@ -164,7 +171,8 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
     return deps.client;
   };
 
-  const readCredentials = async () => parseCredentials(await deps.secrets.get(CLASSROOM_SECRET_KEY));
+  const readCredentials = async () =>
+    parseCredentials(await deps.secrets.get(CLASSROOM_SECRET_KEY));
 
   async function tokenRequest(body: URLSearchParams, signal?: AbortSignal): Promise<TokenResponse> {
     let res: Response;
@@ -172,13 +180,19 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
       const timeout = AbortSignal.timeout(20_000);
       res = await fetchImpl(TOKEN_ENDPOINT, {
         method: "POST",
-        headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+        headers: {
+          accept: "application/json",
+          "content-type": "application/x-www-form-urlencoded",
+        },
         body: body.toString(),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     } catch {
       if (signal?.aborted) throw new HayzenRpcError("Conflict", "Google sign-in was cancelled.");
-      throw new HayzenRpcError("Unavailable", "Couldn't reach Google. Check your connection and try again.");
+      throw new HayzenRpcError(
+        "Unavailable",
+        "Couldn't reach Google. Check your connection and try again.",
+      );
     }
     const raw: unknown = await res.json().catch(() => null);
     if (!res.ok) {
@@ -186,9 +200,15 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
         raw && typeof raw === "object" && typeof (raw as { error?: unknown }).error === "string"
           ? (raw as { error: string }).error
           : `http_${res.status}`;
-      if (error === "invalid_grant") throw unauthorized("Your Google Classroom connection expired or was removed. Connect it again.");
+      if (error === "invalid_grant")
+        throw unauthorized(
+          "Your Google Classroom connection expired or was removed. Connect it again.",
+        );
       if (error === "invalid_client" || error === "unauthorized_client") {
-        throw new HayzenRpcError("Unavailable", "This build's Google sign-in setup was rejected by Google.");
+        throw new HayzenRpcError(
+          "Unavailable",
+          "This build's Google sign-in setup was rejected by Google.",
+        );
       }
       throw new HayzenRpcError("Unavailable", describeGoogleAuthError(error));
     }
@@ -238,7 +258,8 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
       callbackRes = res;
       settle.resolve(url);
     });
-    const onAbort = () => settle.reject(new HayzenRpcError("Conflict", "Google sign-in was cancelled."));
+    const onAbort = () =>
+      settle.reject(new HayzenRpcError("Conflict", "Google sign-in was cancelled."));
     const timer = setTimeout(
       () =>
         settle.reject(
@@ -251,7 +272,10 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
     );
     signal.addEventListener("abort", onAbort, { once: true });
 
-    let outcome: { ok: boolean; message: string } = { ok: false, message: "Return to Hayzen and try again." };
+    let outcome: { ok: boolean; message: string } = {
+      ok: false,
+      message: "Return to Hayzen and try again.",
+    };
     try {
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
@@ -297,7 +321,8 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
         }),
         signal,
       );
-      if (gen !== generation || signal.aborted) throw new HayzenRpcError("Conflict", "Google sign-in was cancelled.");
+      if (gen !== generation || signal.aborted)
+        throw new HayzenRpcError("Conflict", "Google sign-in was cancelled.");
       const scopes = (tokens.scope ?? "").split(/\s+/).filter(Boolean);
       const missing = REQUIRED_SCOPES.filter((s) => !scopes.includes(s));
       if (scopes.length > 0 && missing.length > 0) {
@@ -316,7 +341,8 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
       outcome = { ok: true, message: "You can close this tab and return to Hayzen." };
       return creds;
     } catch (err) {
-      if (err instanceof HayzenRpcError && err.code !== "Conflict") outcome = { ok: false, message: err.message };
+      if (err instanceof HayzenRpcError && err.code !== "Conflict")
+        outcome = { ok: false, message: err.message };
       throw err;
     } finally {
       clearTimeout(timer);
@@ -372,7 +398,8 @@ export function createGoogleClassroomAuth(deps: GoogleOAuthDeps): GoogleClassroo
         }),
       );
     } catch (err) {
-      if (err instanceof HayzenRpcError && err.code === "Unauthorized") await deps.secrets.delete(CLASSROOM_SECRET_KEY);
+      if (err instanceof HayzenRpcError && err.code === "Unauthorized")
+        await deps.secrets.delete(CLASSROOM_SECRET_KEY);
       throw err;
     }
     if (gen !== generation) throw unauthorized("Google Classroom was disconnected.");

@@ -12,9 +12,20 @@ import type {
   TaskId,
   ThemePack,
 } from "@hayzen/contracts";
-import { createDemoSemester, listUniversitySummaries, semesterCalendarFile, validateThemePack } from "@hayzen/core";
+import {
+  createDemoSemester,
+  listUniversitySummaries,
+  semesterCalendarFile,
+  validateThemePack,
+} from "@hayzen/core";
 import { DEFAULT_NOTIFICATION_PREFS } from "~/lib/notifications";
-import type { RpcTransport, StreamHandlers, StreamMethodName, TransportStatus, UnaryMethodName } from "./client";
+import type {
+  RpcTransport,
+  StreamHandlers,
+  StreamMethodName,
+  TransportStatus,
+  UnaryMethodName,
+} from "./client";
 import { OfflineStudyData } from "./offline-study";
 
 /** The look survives a reload in the preview: palette, installed theme packs and the one in use. */
@@ -33,8 +44,20 @@ export function readOfflineLook(raw: string | null): Partial<OfflineLook> {
           .map((r) => r.pack)
           .slice(0, THEME_PACK_MAX_INSTALLED)
       : [];
-    const themePackId = typeof v.themePackId === "string" && installedThemes.some((t) => t.id === v.themePackId) ? v.themePackId : null;
-    const stock = ["hayzen", "classic", "paper", "grove", "ocean", "ember", "iris", "rose"] as const;
+    const themePackId =
+      typeof v.themePackId === "string" && installedThemes.some((t) => t.id === v.themePackId)
+        ? v.themePackId
+        : null;
+    const stock = [
+      "hayzen",
+      "classic",
+      "paper",
+      "grove",
+      "ocean",
+      "ember",
+      "iris",
+      "rose",
+    ] as const;
     const themeId = stock.find((id) => id === v.themeId);
     return { installedThemes, themePackId, ...(themeId ? { themeId } : {}) };
   } catch {
@@ -68,6 +91,7 @@ export class OfflinePreviewTransport implements RpcTransport {
     timezone: "America/Toronto",
     universityId: "carleton",
     mcpEnabled: false,
+    shareUsage: null,
     onboardingCompletedAt: null,
     ...readOfflineLook(readStorage(OFFLINE_LOOK_KEY)),
   };
@@ -95,10 +119,17 @@ export class OfflinePreviewTransport implements RpcTransport {
   }
 
   private unavailable(what: string): never {
-    throw new HayzenRpcError("Unavailable", `${what} needs the Hayzen desktop app. This is an offline preview.`);
+    throw new HayzenRpcError(
+      "Unavailable",
+      `${what} needs the Hayzen desktop app. This is an offline preview.`,
+    );
   }
 
-  private resolve(change: Change, status: Change["status"], action: "approve" | "dismiss" | "undo") {
+  private resolve(
+    change: Change,
+    status: Change["status"],
+    action: "approve" | "dismiss" | "undo",
+  ) {
     const receiptId = this.id("rcpt") as ReceiptId;
     const updated: Change = { ...change, status, receiptId, resolvedAt: new Date().toISOString() };
     this.semester = {
@@ -131,7 +162,7 @@ export class OfflinePreviewTransport implements RpcTransport {
 
   private applyChangeField(change: Change, value: unknown): void {
     if (change.field === "syllabus") {
-      const course = this.semester.courses.find(c => c.id === change.entityId);
+      const course = this.semester.courses.find((c) => c.id === change.entityId);
       if (course) {
         if (value == null) delete course.syllabus;
         else course.syllabus = value as NonNullable<typeof course.syllabus>;
@@ -140,7 +171,14 @@ export class OfflinePreviewTransport implements RpcTransport {
     }
     if (change.entityType !== "assessment") return;
     const field = change.field;
-    if (field === "due" || field === "weight" || field === "score" || field === "title" || field === "state" || field === "notes") {
+    if (
+      field === "due" ||
+      field === "weight" ||
+      field === "score" ||
+      field === "title" ||
+      field === "state" ||
+      field === "notes"
+    ) {
       this.patchAssessment(change.entityId, { [field]: value } as Partial<Assessment>);
     }
   }
@@ -163,6 +201,8 @@ export class OfflinePreviewTransport implements RpcTransport {
         };
       case "semester.get":
         return this.semester;
+      case "analytics.preview":
+        return { available: false, enabled: false, pending: [] };
       case "settings.get":
         return this.settings;
       case "settings.update": {
@@ -175,7 +215,10 @@ export class OfflinePreviewTransport implements RpcTransport {
             : {}),
         };
         const { themeId, installedThemes, themePackId } = this.settings;
-        writeStorage(OFFLINE_LOOK_KEY, JSON.stringify({ themeId, installedThemes, themePackId } satisfies OfflineLook));
+        writeStorage(
+          OFFLINE_LOOK_KEY,
+          JSON.stringify({ themeId, installedThemes, themePackId } satisfies OfflineLook),
+        );
         return this.settings;
       }
       case "source.get": {
@@ -200,9 +243,16 @@ export class OfflinePreviewTransport implements RpcTransport {
         const t = this.semester.tasks.find((x) => x.id === p.id);
         if (!t) throw new HayzenRpcError("NotFound", "Task not found.");
         const done = typeof p.done === "boolean" ? p.done : !t.done;
-        const next: Task = { ...t, done, ...(done ? { completedAt: new Date().toISOString() } : {}) };
+        const next: Task = {
+          ...t,
+          done,
+          ...(done ? { completedAt: new Date().toISOString() } : {}),
+        };
         if (!done) delete (next as { completedAt?: string }).completedAt;
-        this.semester = { ...this.semester, tasks: this.semester.tasks.map((x) => (x.id === t.id ? next : x)) };
+        this.semester = {
+          ...this.semester,
+          tasks: this.semester.tasks.map((x) => (x.id === t.id ? next : x)),
+        };
         this.bump();
         return next;
       }
@@ -215,7 +265,10 @@ export class OfflinePreviewTransport implements RpcTransport {
           if (p[k] === null) delete next[k];
           else if (p[k] !== undefined) next[k] = p[k];
         }
-        this.semester = { ...this.semester, tasks: this.semester.tasks.map((x) => (x.id === t.id ? (next as Task) : x)) };
+        this.semester = {
+          ...this.semester,
+          tasks: this.semester.tasks.map((x) => (x.id === t.id ? (next as Task) : x)),
+        };
         this.bump();
         return next;
       }
@@ -223,20 +276,30 @@ export class OfflinePreviewTransport implements RpcTransport {
         const a = this.semester.assessments.find((x) => x.id === p.id);
         if (!a) return { deleted: false };
         if (a.brightspaceKey || a.sourceIds.length > 0) {
-          throw new HayzenRpcError("Invalid", "This assessment comes from your university and would return on the next sync. Mark it excused instead.");
+          throw new HayzenRpcError(
+            "Invalid",
+            "This assessment comes from your university and would return on the next sync. Mark it excused instead.",
+          );
         }
-        this.semester = { ...this.semester, assessments: this.semester.assessments.filter((x) => x.id !== a.id) };
+        this.semester = {
+          ...this.semester,
+          assessments: this.semester.assessments.filter((x) => x.id !== a.id),
+        };
         this.bump();
         return { deleted: true };
       }
       case "task.delete":
-        this.semester = { ...this.semester, tasks: this.semester.tasks.filter((x) => x.id !== p.id) };
+        this.semester = {
+          ...this.semester,
+          tasks: this.semester.tasks.filter((x) => x.id !== p.id),
+        };
         this.bump();
         return { deleted: true };
       case "assessment.update": {
         const { id, ...rest } = p;
         const patch: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(rest)) if (v !== undefined) patch[k] = v === null && k === "due" ? undefined : v;
+        for (const [k, v] of Object.entries(rest))
+          if (v !== undefined) patch[k] = v === null && k === "due" ? undefined : v;
         const next = this.patchAssessment(String(id), patch as Partial<Assessment>);
         this.bump();
         return next;
@@ -253,6 +316,9 @@ export class OfflinePreviewTransport implements RpcTransport {
           sourceIds: [],
           ...(p.due ? { due: p.due as NonNullable<Assessment["due"]> } : {}),
           ...(typeof p.notes === "string" && p.notes ? { notes: p.notes } : {}),
+          ...(p.categoryId
+            ? { categoryId: p.categoryId as NonNullable<Assessment["categoryId"]> }
+            : {}),
         };
         this.semester = { ...this.semester, assessments: [...this.semester.assessments, a] };
         this.bump();
@@ -260,7 +326,8 @@ export class OfflinePreviewTransport implements RpcTransport {
       }
       case "change.approve": {
         const c = this.semester.changes.find((x) => x.id === p.id);
-        if (!c || c.status !== "pending") throw new HayzenRpcError("Conflict", "That change is no longer pending.");
+        if (!c || c.status !== "pending")
+          throw new HayzenRpcError("Conflict", "That change is no longer pending.");
         const entity = this.semester.assessments.find((a) => a.id === c.entityId);
         if (entity) this.snapshots.set(c.id, structuredClone(entity));
         this.applyChangeField(c, c.newValue);
@@ -268,7 +335,8 @@ export class OfflinePreviewTransport implements RpcTransport {
       }
       case "change.dismiss": {
         const c = this.semester.changes.find((x) => x.id === p.id);
-        if (!c || c.status !== "pending") throw new HayzenRpcError("Conflict", "That change is no longer pending.");
+        if (!c || c.status !== "pending")
+          throw new HayzenRpcError("Conflict", "That change is no longer pending.");
         return this.resolve(c, "dismissed", "dismiss");
       }
       case "change.undo": {
@@ -328,12 +396,14 @@ export class OfflinePreviewTransport implements RpcTransport {
         // The preview never stores threads, so there is nothing to delete.
         return { deleted: false };
       case "brightspace.status":
-        return this.semester.connections[0] ?? {
-          provider: "brightspace",
-          universityId: this.settings.universityId,
-          state: "disconnected",
-          courseCount: 0,
-        };
+        return (
+          this.semester.connections[0] ?? {
+            provider: "brightspace",
+            universityId: this.settings.universityId,
+            state: "disconnected",
+            courseCount: 0,
+          }
+        );
       case "chat.threads.list":
         return [];
       case "mcp.status":
@@ -383,7 +453,10 @@ export class OfflinePreviewTransport implements RpcTransport {
         const { id: _id, ...rest } = p;
         const next = { ...c } as Record<string, unknown>;
         for (const [k, v] of Object.entries(rest)) if (v !== undefined) next[k] = v;
-        this.semester = { ...this.semester, courses: this.semester.courses.map((x) => (x.id === c.id ? (next as typeof c) : x)) };
+        this.semester = {
+          ...this.semester,
+          courses: this.semester.courses.map((x) => (x.id === c.id ? (next as typeof c) : x)),
+        };
         this.bump();
         return next;
       }
@@ -397,12 +470,19 @@ export class OfflinePreviewTransport implements RpcTransport {
     }
   }
 
-  stream<M extends StreamMethodName>(method: M, _input: RpcInput<M>, handlers: StreamHandlers<M>): () => void {
+  stream<M extends StreamMethodName>(
+    method: M,
+    _input: RpcInput<M>,
+    handlers: StreamHandlers<M>,
+  ): () => void {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
       handlers.onError?.(
-        new HayzenRpcError("Unavailable", `${method === "chat.send" ? "Ask Hayzen" : method} needs the Hayzen desktop app. This is an offline preview.`),
+        new HayzenRpcError(
+          "Unavailable",
+          `${method === "chat.send" ? "Ask Hayzen" : method} needs the Hayzen desktop app. This is an offline preview.`,
+        ),
       );
     });
     return () => {
@@ -410,9 +490,16 @@ export class OfflinePreviewTransport implements RpcTransport {
     };
   }
 
-  subscribe<M extends StreamMethodName>(method: M, input: RpcInput<M>, onEvent: (event: RpcOutput<M>) => void): () => void {
+  subscribe<M extends StreamMethodName>(
+    method: M,
+    input: RpcInput<M>,
+    onEvent: (event: RpcOutput<M>) => void,
+  ): () => void {
     if (method === "annotations.subscribe") {
-      return this.study.subscribe(input as RpcInput<"annotations.subscribe">, onEvent as (e: RpcOutput<"annotations.subscribe">) => void);
+      return this.study.subscribe(
+        input as RpcInput<"annotations.subscribe">,
+        onEvent as (e: RpcOutput<"annotations.subscribe">) => void,
+      );
     }
     if (method !== "semester.subscribe") return () => undefined;
     const l = onEvent as (e: RpcOutput<"semester.subscribe">) => void;

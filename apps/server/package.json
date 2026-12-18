@@ -1,16 +1,16 @@
 {
   "name": "@hayzen/server",
-  "version": "2.0.0-alpha.5",
+  "version": "2.0.0-alpha.8",
   "private": true,
+  "bin": {
+    "hayzen-server": "./dist/bin.js"
+  },
   "type": "module",
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     }
-  },
-  "bin": {
-    "hayzen-server": "./dist/bin.js"
   },
   "scripts": {
     "dev": "tsx src/bin.ts",

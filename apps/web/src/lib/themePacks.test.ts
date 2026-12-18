@@ -22,13 +22,22 @@ const custom: ThemePack = {
   hayzenTheme: 1,
   id: "my-theme",
   name: "My theme",
-  dark: { canvas: "#0b0b0c", card: "#141416", ink: "#f2f2f2", accent: "#9a8cff", onAccent: "#0c0826" },
+  dark: {
+    canvas: "#0b0b0c",
+    card: "#141416",
+    ink: "#f2f2f2",
+    accent: "#9a8cff",
+    onAccent: "#0c0826",
+  },
   effects: ["scanlines", "dot-grid", "film-grain"],
   radius: "none",
   font: { body: "mono", display: "comic" },
 };
 
-const empty = (): Pick<AppSettings, "installedThemes" | "themePackId"> => ({ installedThemes: [], themePackId: null });
+const empty = (): Pick<AppSettings, "installedThemes" | "themePackId"> => ({
+  installedThemes: [],
+  themePackId: null,
+});
 
 function fakeRoot(): ThemeRoot & { vars: Map<string, string> } {
   const vars = new Map<string, string>();
@@ -60,27 +69,44 @@ describe("gallery state", () => {
     const first = installThemePatch(empty(), custom);
     expect(first).toEqual({ installedThemes: [custom], themePackId: "my-theme" });
     const renamed = { ...custom, name: "Renamed" };
-    const second = installThemePatch({ installedThemes: first.installedThemes!, themePackId: null }, renamed);
+    const second = installThemePatch(
+      { installedThemes: first.installedThemes!, themePackId: null },
+      renamed,
+    );
     expect(second.installedThemes).toEqual([renamed]);
     expect(second.themePackId).toBe("my-theme");
   });
 
   it("refuses an invalid theme and a full list", () => {
-    expect(() => installThemePatch(empty(), { ...custom, dark: { ...custom.dark!, ink: "#111111" } })).toThrow(/needs 4.5:1/);
-    const full = Array.from({ length: THEME_PACK_MAX_INSTALLED }, (_, i) => ({ ...custom, id: `t-${i}` }));
-    expect(() => installThemePatch({ installedThemes: full, themePackId: null }, custom)).toThrow(/up to 32/);
+    expect(() =>
+      installThemePatch(empty(), { ...custom, dark: { ...custom.dark!, ink: "#111111" } }),
+    ).toThrow(/needs 4.5:1/);
+    const full = Array.from({ length: THEME_PACK_MAX_INSTALLED }, (_, i) => ({
+      ...custom,
+      id: `t-${i}`,
+    }));
+    expect(() => installThemePatch({ installedThemes: full, themePackId: null }, custom)).toThrow(
+      /up to 32/,
+    );
   });
 
   it("removing the theme in use goes back to the stock palette", () => {
-    expect(removeThemePatch({ installedThemes: [custom], themePackId: "my-theme" }, "my-theme")).toEqual({ installedThemes: [], themePackId: null });
-    expect(removeThemePatch({ installedThemes: [custom], themePackId: "other" }, "my-theme")).toEqual({ installedThemes: [] });
+    expect(
+      removeThemePatch({ installedThemes: [custom], themePackId: "my-theme" }, "my-theme"),
+    ).toEqual({ installedThemes: [], themePackId: null });
+    expect(
+      removeThemePatch({ installedThemes: [custom], themePackId: "other" }, "my-theme"),
+    ).toEqual({ installedThemes: [] });
     expect(stockPalettePatch("grove")).toEqual({ themeId: "grove", themePackId: null });
   });
 
   it("lists gallery themes then imported ones, marking installed and active", () => {
     const gallery = galleryThemes().slice(0, 2);
     const installedGallery = gallery[1]!;
-    const entries = galleryEntries({ installedThemes: [installedGallery, custom], themePackId: custom.id }, gallery);
+    const entries = galleryEntries(
+      { installedThemes: [installedGallery, custom], themePackId: custom.id },
+      gallery,
+    );
     expect(entries.map((e) => [e.pack.id, e.installed, e.active, e.imported])).toEqual([
       [gallery[0]!.id, false, false, false],
       [installedGallery.id, true, false, false],
@@ -89,9 +115,14 @@ describe("gallery state", () => {
   });
 
   it("only an installed, valid theme can be active", () => {
-    expect(activeThemePack({ installedThemes: [custom], themePackId: "my-theme" })?.id).toBe("my-theme");
+    expect(activeThemePack({ installedThemes: [custom], themePackId: "my-theme" })?.id).toBe(
+      "my-theme",
+    );
     expect(activeThemePack({ installedThemes: [], themePackId: "my-theme" })).toBeNull();
-    const tampered = { ...custom, dark: { ...custom.dark!, canvas: "url(https://evil.example/x.png)" } } as ThemePack;
+    const tampered = {
+      ...custom,
+      dark: { ...custom.dark!, canvas: "url(https://evil.example/x.png)" },
+    } as ThemePack;
     expect(activeThemePack({ installedThemes: [tampered], themePackId: "my-theme" })).toBeNull();
   });
 });
@@ -106,7 +137,7 @@ describe("files", () => {
   it("reads a file through the core validator and refuses oversized ones before reading", async () => {
     const ok = await readThemeFile(new Blob([JSON.stringify(custom)]));
     expect(ok.ok).toBe(true);
-    const bad = await readThemeFile(new Blob(["{\"hayzenTheme\":1,\"id\":\"x\",\"name\":\"<script>\"}"]));
+    const bad = await readThemeFile(new Blob(['{"hayzenTheme":1,"id":"x","name":"<script>"}']));
     expect(bad.ok).toBe(false);
     const huge = await readThemeFile(new Blob(["x".repeat(70_000)]));
     expect(huge).toEqual({ ok: false, errors: [expect.stringMatching(/at most 16 KB/)] });
@@ -148,7 +179,10 @@ describe("painting", () => {
 
   it("never paints an unvalidated pack", () => {
     const root = fakeRoot();
-    const evil = { ...custom, dark: { ...custom.dark!, card: "red; background: url(x)" } } as ThemePack;
+    const evil = {
+      ...custom,
+      dark: { ...custom.dark!, card: "red; background: url(x)" },
+    } as ThemePack;
     expect(paintThemePack(root, evil, "dark")).toBeNull();
     expect(root.vars.size).toBe(0);
     expect(root.dataset.themePack).toBeUndefined();
@@ -162,8 +196,16 @@ describe("offline preview look", () => {
       installedThemes: [custom, { ...custom, id: "bad", effects: ["javascript"] }],
       themePackId: "my-theme",
     });
-    expect(readOfflineLook(raw)).toEqual({ themeId: "ocean", installedThemes: [custom], themePackId: "my-theme" });
-    expect(readOfflineLook(JSON.stringify({ installedThemes: [], themePackId: "gone", themeId: "nope" }))).toEqual({ installedThemes: [], themePackId: null });
+    expect(readOfflineLook(raw)).toEqual({
+      themeId: "ocean",
+      installedThemes: [custom],
+      themePackId: "my-theme",
+    });
+    expect(
+      readOfflineLook(
+        JSON.stringify({ installedThemes: [], themePackId: "gone", themeId: "nope" }),
+      ),
+    ).toEqual({ installedThemes: [], themePackId: null });
     expect(readOfflineLook("{not json")).toEqual({});
     expect(readOfflineLook(null)).toEqual({});
   });

@@ -1,6 +1,7 @@
 import type { UniversityManifestSummary } from "@hayzen/contracts";
 
-export const isSecondary = (s: Pick<UniversityManifestSummary, "level"> | undefined): boolean => s?.level === "secondary";
+export const isSecondary = (s: Pick<UniversityManifestSummary, "level"> | undefined): boolean =>
+  s?.level === "secondary";
 
 /** Picker heading for a school: universities, then high schools by region, then the catch-all profiles. */
 export function schoolGroup(s: UniversityManifestSummary): string {
@@ -10,7 +11,9 @@ export function schoolGroup(s: UniversityManifestSummary): string {
 }
 
 /** Universities first, then high-school regions alphabetically, catch-alls last; names A→Z inside each. */
-export function sortSchools(list: ReadonlyArray<UniversityManifestSummary>): UniversityManifestSummary[] {
+export function sortSchools(
+  list: ReadonlyArray<UniversityManifestSummary>,
+): UniversityManifestSummary[] {
   const rank = (s: UniversityManifestSummary) => (!isSecondary(s) ? 0 : s.region ? 1 : 2);
   return [...list].sort(
     (a, b) =>

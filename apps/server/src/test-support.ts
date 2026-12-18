@@ -52,7 +52,9 @@ export interface TestServer {
   readonly close: () => Promise<void>;
 }
 
-export async function startTestServer(options: { readonly companionAppDir?: string } = {}): Promise<TestServer> {
+export async function startTestServer(
+  options: { readonly companionAppDir?: string } = {},
+): Promise<TestServer> {
   const dir = makeTempDir("hayzen-server-test-");
   const store = createSqliteSemesterStore({ dataDir: dir });
   const rpc = await startRpcServer({
@@ -78,7 +80,10 @@ export async function startTestServer(options: { readonly companionAppDir?: stri
 
 export interface RpcTestClient {
   readonly ws: WebSocket;
-  readonly call: (method: string, params?: unknown) => Promise<Extract<RpcServerFrame, { type: "response" }>>;
+  readonly call: (
+    method: string,
+    params?: unknown,
+  ) => Promise<Extract<RpcServerFrame, { type: "response" }>>;
   readonly events: Array<Extract<RpcServerFrame, { type: "event" }>>;
   readonly closed: Promise<number>;
   readonly close: () => void;
@@ -87,11 +92,19 @@ export interface RpcTestClient {
 /** Opens an authenticated `/rpc` socket; rejects with the HTTP status when the upgrade is refused. */
 export function connectRpc(wsUrl: string, token: string, origin?: string): Promise<RpcTestClient> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${wsUrl}?token=${encodeURIComponent(token)}`, origin ? { headers: { Origin: origin } } : {});
-    const waiting = new Map<string, (frame: Extract<RpcServerFrame, { type: "response" }>) => void>();
+    const ws = new WebSocket(
+      `${wsUrl}?token=${encodeURIComponent(token)}`,
+      origin ? { headers: { Origin: origin } } : {},
+    );
+    const waiting = new Map<
+      string,
+      (frame: Extract<RpcServerFrame, { type: "response" }>) => void
+    >();
     const events: Array<Extract<RpcServerFrame, { type: "event" }>> = [];
     let nextId = 1;
-    const closed = new Promise<number>((resolveClosed) => ws.once("close", (code) => resolveClosed(code)));
+    const closed = new Promise<number>((resolveClosed) =>
+      ws.once("close", (code) => resolveClosed(code)),
+    );
     ws.on("message", (data) => {
       const frame = JSON.parse(String(data)) as RpcServerFrame;
       if (frame.type === "response") {

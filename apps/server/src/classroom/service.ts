@@ -51,26 +51,48 @@ export interface ClassroomService {
 }
 
 /** Maps a Classroom API error body to a message a student (or maintainer) can act on. */
-export function describeClassroomApiError(status: number, body: unknown): { code: "Unauthorized" | "Unavailable"; message: string } {
-  const err = body && typeof body === "object" ? (body as { error?: { message?: unknown; status?: unknown } }).error : undefined;
+export function describeClassroomApiError(
+  status: number,
+  body: unknown,
+): { code: "Unauthorized" | "Unavailable"; message: string } {
+  const err =
+    body && typeof body === "object"
+      ? (body as { error?: { message?: unknown; status?: unknown } }).error
+      : undefined;
   const message = typeof err?.message === "string" ? err.message : "";
-  if (status === 401) return { code: "Unauthorized", message: "Your Google Classroom connection expired. Connect it again." };
+  if (status === 401)
+    return {
+      code: "Unauthorized",
+      message: "Your Google Classroom connection expired. Connect it again.",
+    };
   if (status === 403) {
     if (/ClassroomApiDisabled/i.test(message)) {
       return {
         code: "Unavailable",
-        message: "Your school has turned off Google Classroom access for apps. Ask your school, or add your work to Hayzen by hand.",
+        message:
+          "Your school has turned off Google Classroom access for apps. Ask your school, or add your work to Hayzen by hand.",
       };
     }
     if (/has not been used|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(message)) {
-      return { code: "Unavailable", message: "This build's Google project doesn't have the Classroom API turned on." };
+      return {
+        code: "Unavailable",
+        message: "This build's Google project doesn't have the Classroom API turned on.",
+      };
     }
     if (/insufficient|scope/i.test(message)) {
-      return { code: "Unauthorized", message: "Hayzen is missing a Classroom permission. Connect Google Classroom again and allow access." };
+      return {
+        code: "Unauthorized",
+        message:
+          "Hayzen is missing a Classroom permission. Connect Google Classroom again and allow access.",
+      };
     }
     return { code: "Unavailable", message: "Google Classroom refused access for this account." };
   }
-  if (status === 429) return { code: "Unavailable", message: "Google Classroom is rate-limiting requests. Try again in a few minutes." };
+  if (status === 429)
+    return {
+      code: "Unavailable",
+      message: "Google Classroom is rate-limiting requests. Try again in a few minutes.",
+    };
   return { code: "Unavailable", message: `Google Classroom returned HTTP ${status}.` };
 }
 
@@ -84,9 +106,15 @@ export function createClassroomService(deps: {
   const lock = new KeyedLock();
   const emit = deps.emitProgress ?? (() => undefined);
 
-  const currentConnection = async (): Promise<{ conn: Connection | undefined; universityId: UniversityId }> => {
+  const currentConnection = async (): Promise<{
+    conn: Connection | undefined;
+    universityId: UniversityId;
+  }> => {
     const [sem, settings] = await Promise.all([deps.store.getSemester(), deps.store.getSettings()]);
-    return { conn: sem.connections.find((c) => c.provider === "google_classroom"), universityId: settings.universityId };
+    return {
+      conn: sem.connections.find((c) => c.provider === "google_classroom"),
+      universityId: settings.universityId,
+    };
   };
 
   const status = async (): Promise<ClassroomStatus> => {
@@ -94,12 +122,22 @@ export function createClassroomService(deps: {
     const creds = await deps.auth.readCredentials();
     let connection: Connection;
     if (creds) {
-      connection = conn ?? { provider: "google_classroom", universityId, state: "connected", courseCount: 0 };
+      connection = conn ?? {
+        provider: "google_classroom",
+        universityId,
+        state: "connected",
+        courseCount: 0,
+      };
     } else if (conn && (conn.state === "connected" || conn.state === "syncing")) {
       // Tokens were revoked or expired for good (Google said invalid_grant): be honest about it.
       connection = { ...conn, state: "needs_reauth", error: "Connect Google Classroom again." };
     } else {
-      connection = conn ?? { provider: "google_classroom", universityId, state: "disconnected", courseCount: 0 };
+      connection = conn ?? {
+        provider: "google_classroom",
+        universityId,
+        state: "disconnected",
+        courseCount: 0,
+      };
     }
     return {
       connection,
@@ -113,12 +151,16 @@ export function createClassroomService(deps: {
     const { conn: prev, universityId } = await currentConnection();
     const settings = await deps.store.getSettings();
     const startedAt = new Date().toISOString();
-    await deps.store.saveConnection(markConnectionSyncing(prev, "google_classroom", universityId, startedAt));
+    await deps.store.saveConnection(
+      markConnectionSyncing(prev, "google_classroom", universityId, startedAt),
+    );
     let requests = 0;
 
     const get = async (path: string, optional = false): Promise<unknown> => {
-      if (signal?.aborted) throw new HayzenRpcError("Conflict", "Google Classroom sync was cancelled.");
-      if (++requests > REQUEST_LIMIT) throw new HayzenRpcError("Unavailable", "Google Classroom sync hit its request limit.");
+      if (signal?.aborted)
+        throw new HayzenRpcError("Conflict", "Google Classroom sync was cancelled.");
+      if (++requests > REQUEST_LIMIT)
+        throw new HayzenRpcError("Unavailable", "Google Classroom sync hit its request limit.");
       let forceRefresh = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const token = await deps.auth.getAccessToken({ forceRefresh });
@@ -130,8 +172,12 @@ export function createClassroomService(deps: {
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           });
         } catch {
-          if (signal?.aborted) throw new HayzenRpcError("Conflict", "Google Classroom sync was cancelled.");
-          throw new HayzenRpcError("Unavailable", "Couldn't reach Google Classroom. Check your connection.");
+          if (signal?.aborted)
+            throw new HayzenRpcError("Conflict", "Google Classroom sync was cancelled.");
+          throw new HayzenRpcError(
+            "Unavailable",
+            "Couldn't reach Google Classroom. Check your connection.",
+          );
         }
         if (res.ok) return res.json();
         const body: unknown = await res.json().catch(() => null);
@@ -161,7 +207,10 @@ export function createClassroomService(deps: {
       const seen = new Set<string>();
       for (let p = 0; p < maxPages; p++) {
         const sep = basePath.includes("?") ? "&" : "?";
-        const raw = await get(`${basePath}${token ? `${sep}pageToken=${encodeURIComponent(token)}` : ""}`, optional);
+        const raw = await get(
+          `${basePath}${token ? `${sep}pageToken=${encodeURIComponent(token)}` : ""}`,
+          optional,
+        );
         if (raw === null) break;
         const page = parse(raw);
         out.push(...page.items);
@@ -173,16 +222,35 @@ export function createClassroomService(deps: {
     };
 
     try {
-      emit({ platform: "google_classroom", phase: "discovering", message: "Finding your Google Classroom classes…", done: 0, total: 1 });
+      emit({
+        platform: "google_classroom",
+        phase: "discovering",
+        message: "Finding your Google Classroom classes…",
+        done: 0,
+        total: 1,
+      });
       const allCourses = (
-        await paged<ClassroomCourse>("courses?studentId=me&courseStates=ACTIVE&pageSize=100", parseClassroomCourses)
+        await paged<ClassroomCourse>(
+          "courses?studentId=me&courseStates=ACTIVE&pageSize=100",
+          parseClassroomCourses,
+        )
       )
-        .sort((a, b) => (b.updateTime ?? b.creationTime ?? "").localeCompare(a.updateTime ?? a.creationTime ?? ""))
+        .sort((a, b) =>
+          (b.updateTime ?? b.creationTime ?? "").localeCompare(
+            a.updateTime ?? a.creationTime ?? "",
+          ),
+        )
         .slice(0, MAX_CANDIDATE_COURSES);
 
       const workByCourse = new Map<string, ClassroomCourseWork[]>();
       await mapWithConcurrency(allCourses, 2, async (c, i) => {
-        emit({ platform: "google_classroom", phase: "fetching", message: `Reading ${c.name}…`, done: i, total: allCourses.length });
+        emit({
+          platform: "google_classroom",
+          phase: "fetching",
+          message: `Reading ${c.name}…`,
+          done: i,
+          total: allCourses.length,
+        });
         const work = await paged<ClassroomCourseWork>(
           `courses/${encodeURIComponent(c.id)}/courseWork?courseWorkStates=PUBLISHED&pageSize=100`,
           parseClassroomCourseWork,
@@ -196,7 +264,13 @@ export function createClassroomService(deps: {
       const submissionsByCourse = new Map<string, ClassroomSubmission[]>();
       const announcementsByCourse = new Map<string, ClassroomAnnouncement[]>();
       await mapWithConcurrency(selected, 2, async (c, i) => {
-        emit({ platform: "google_classroom", phase: "fetching", message: `Reading your work in ${c.name}…`, done: i, total: selected.length });
+        emit({
+          platform: "google_classroom",
+          phase: "fetching",
+          message: `Reading your work in ${c.name}…`,
+          done: i,
+          total: selected.length,
+        });
         const id = encodeURIComponent(c.id);
         submissionsByCourse.set(
           c.id,
@@ -217,7 +291,13 @@ export function createClassroomService(deps: {
         );
       });
 
-      emit({ platform: "google_classroom", phase: "reconciling", message: "Saving Google Classroom…", done: selected.length, total: selected.length });
+      emit({
+        platform: "google_classroom",
+        phase: "reconciling",
+        message: "Saving Google Classroom…",
+        done: selected.length,
+        total: selected.length,
+      });
       const built = buildClassroomSync({
         courses: selected,
         workByCourse,
@@ -248,7 +328,12 @@ export function createClassroomService(deps: {
         total: 1,
       });
       return {
-        connection: conn ?? { provider: "google_classroom", universityId, state: "connected", courseCount: saved.coursesSynced },
+        connection: conn ?? {
+          provider: "google_classroom",
+          universityId,
+          state: "connected",
+          courseCount: saved.coursesSynced,
+        },
         coursesSynced: saved.coursesSynced,
         changesProposed: saved.changesProposed,
       };
@@ -263,13 +348,25 @@ export function createClassroomService(deps: {
         error: message.slice(0, 500),
       });
       if (next) await deps.store.saveConnection(next).catch(() => undefined);
-      emit({ platform: "google_classroom", phase: reauth ? "needs_reauth" : "error", message, done: 0, total: 1 });
+      emit({
+        platform: "google_classroom",
+        phase: reauth ? "needs_reauth" : "error",
+        message,
+        done: 0,
+        total: 1,
+      });
       throw err;
     } finally {
       const { conn } = await currentConnection().catch(() => ({ conn: undefined }));
       if (conn?.state === "syncing") {
         await deps.store
-          .saveConnection(finalizeInterruptedConnection(conn, new Date().toISOString(), "Google Classroom sync was interrupted."))
+          .saveConnection(
+            finalizeInterruptedConnection(
+              conn,
+              new Date().toISOString(),
+              "Google Classroom sync was interrupted.",
+            ),
+          )
           .catch(() => undefined);
       }
     }
@@ -297,8 +394,18 @@ export function createClassroomService(deps: {
         const cancelled = err instanceof HayzenRpcError && err.code === "Conflict";
         await deps.store.saveConnection(
           cancelled
-            ? { provider: "google_classroom", universityId, state: prev?.state === "connected" ? "connected" : "disconnected", courseCount: prev?.courseCount ?? 0, ...(prev?.lastSuccessAt ? { lastSuccessAt: prev.lastSuccessAt } : {}) }
-            : transitionConnection(prev, "google_classroom", universityId, { kind: "error", attemptAt: new Date().toISOString(), error: message.slice(0, 500) })!,
+            ? {
+                provider: "google_classroom",
+                universityId,
+                state: prev?.state === "connected" ? "connected" : "disconnected",
+                courseCount: prev?.courseCount ?? 0,
+                ...(prev?.lastSuccessAt ? { lastSuccessAt: prev.lastSuccessAt } : {}),
+              }
+            : transitionConnection(prev, "google_classroom", universityId, {
+                kind: "error",
+                attemptAt: new Date().toISOString(),
+                error: message.slice(0, 500),
+              })!,
         );
         throw err;
       }

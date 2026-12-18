@@ -1,4 +1,5 @@
 import { StudyRecordSchema } from "./study.js";
+import { AnalyticsPreview } from "./telemetry.js";
 import { z } from "zod";
 import {
   AiProviderIdSchema,
@@ -23,6 +24,7 @@ import {
   ConnectionSchema,
   CourseColorSchema,
   CourseGradingRulesSchema,
+  CategoryIdSchema,
   CourseIdSchema,
   CourseSchema,
   DueAtSchema,
@@ -65,12 +67,7 @@ import {
   NormalizedRectSchema,
 } from "./materials.js";
 import { AppSettingsPatchSchema, AppSettingsSchema, McpStatusSchema } from "./settings.js";
-import {
-  HayzenRpcError,
-  PROTOCOL_VERSION,
-  type RpcError,
-  type RpcErrorCode,
-} from "./protocol.js";
+import { HayzenRpcError, PROTOCOL_VERSION, type RpcError, type RpcErrorCode } from "./protocol.js";
 
 export { HayzenRpcError, PROTOCOL_VERSION, type RpcError, type RpcErrorCode };
 
@@ -178,6 +175,7 @@ export const RPC_METHODS = {
       score: z.number().min(0).max(150).nullable().optional(),
       state: AssessmentStateSchema.optional(),
       notes: z.string().max(4000).optional(),
+      categoryId: CategoryIdSchema.optional(),
     }),
     output: AssessmentSchema,
   }),
@@ -198,6 +196,7 @@ export const RPC_METHODS = {
       due: DueAtSchema.optional(),
       weight: z.number().min(0).max(100).nullable().default(null),
       notes: z.string().max(4000).optional(),
+      categoryId: CategoryIdSchema.optional(),
     }),
     output: AssessmentSchema,
   }),
@@ -498,6 +497,12 @@ export const RPC_METHODS = {
   }),
 
   // Settings & Data Management
+  "analytics.preview": defineMethod({
+    name: "analytics.preview",
+    kind: "unary",
+    input: z.object({}),
+    output: AnalyticsPreview,
+  }),
   "settings.get": defineMethod({
     name: "settings.get",
     kind: "unary",
@@ -533,7 +538,11 @@ export const RPC_METHODS = {
     kind: "unary",
     input: EmptyInput,
     /** RFC 5545 text; stable UIDs, so importing it again updates the same events. */
-    output: z.object({ filename: z.string().min(1).max(120), ics: z.string(), eventCount: z.number().int().min(0) }),
+    output: z.object({
+      filename: z.string().min(1).max(120),
+      ics: z.string(),
+      eventCount: z.number().int().min(0),
+    }),
   }),
   "notifications.test": defineMethod({
     name: "notifications.test",
@@ -591,13 +600,16 @@ export const RPC_METHODS = {
         .min(1)
         .max(300)
         .refine(
-          (v) => !/[\\/\u0000-\u001f\u007f]/.test(v) && !v.includes(".."),
+          (v) => !/[\\/\p{Cc}]/u.test(v) && !v.includes(".."),
           "fileName must not contain path separators, '..', or control characters",
         ),
       mimeType: z.string().min(1).max(160),
       modulePath: z.string().max(300).optional(),
       /** Base64 encoded binary content (PDF, image, etc.) or UTF-8 text when isBase64 is false. */
-      content: z.string().min(1).max(30 * 1024 * 1024),
+      content: z
+        .string()
+        .min(1)
+        .max(30 * 1024 * 1024),
       isBase64: z.boolean().default(true),
     }),
     output: CourseMaterialSchema,
@@ -712,12 +724,14 @@ export const RPC_METHODS = {
   "annotations.list": defineMethod({
     name: "annotations.list",
     kind: "unary",
-    input: z.object({
-      materialId: MaterialIdSchema.optional(),
-      courseId: CourseIdSchema.optional(),
-      tag: AnnotationTagSchema.optional(),
-      layer: AnnotationLayerSchema.optional(),
-    }).default({}),
+    input: z
+      .object({
+        materialId: MaterialIdSchema.optional(),
+        courseId: CourseIdSchema.optional(),
+        tag: AnnotationTagSchema.optional(),
+        layer: AnnotationLayerSchema.optional(),
+      })
+      .default({}),
     output: z.array(MaterialAnnotationSchema),
   }),
   "annotations.upsert": defineMethod({
@@ -755,35 +769,44 @@ export const RPC_METHODS = {
   "annotations.subscribe": defineMethod({
     name: "annotations.subscribe",
     kind: "stream",
-    input: z.object({
-      materialId: MaterialIdSchema.optional(),
-      sinceSeq: z.number().int().min(0).optional(),
-    }).default({}),
+    input: z
+      .object({
+        materialId: MaterialIdSchema.optional(),
+        sinceSeq: z.number().int().min(0).optional(),
+      })
+      .default({}),
     output: AnnotationOpSchema,
   }),
   "flashcards.list": defineMethod({
     name: "flashcards.list",
     kind: "unary",
-    input: z.object({
-      courseId: CourseIdSchema.optional(),
-      materialId: MaterialIdSchema.optional(),
-      dueOnly: z.boolean().optional(),
-    }).default({}),
+    input: z
+      .object({
+        courseId: CourseIdSchema.optional(),
+        materialId: MaterialIdSchema.optional(),
+        dueOnly: z.boolean().optional(),
+      })
+      .default({}),
     output: z.array(FlashcardSchema),
   }),
   "flashcards.create": defineMethod({
     name: "flashcards.create",
     kind: "unary",
     input: z.object({
-      cards: z.array(z.object({
-        courseId: CourseIdSchema.optional(),
-        materialId: MaterialIdSchema.optional(),
-        pageNumber: z.number().int().min(1).optional(),
-        annotationId: AnnotationIdSchema.optional(),
-        front: z.string().min(1).max(2000),
-        back: z.string().min(1).max(4000),
-        tags: z.array(z.string().max(60)).max(30).optional(),
-      })).min(1).max(40),
+      cards: z
+        .array(
+          z.object({
+            courseId: CourseIdSchema.optional(),
+            materialId: MaterialIdSchema.optional(),
+            pageNumber: z.number().int().min(1).optional(),
+            annotationId: AnnotationIdSchema.optional(),
+            front: z.string().min(1).max(2000),
+            back: z.string().min(1).max(4000),
+            tags: z.array(z.string().max(60)).max(30).optional(),
+          }),
+        )
+        .min(1)
+        .max(40),
     }),
     output: z.array(FlashcardSchema),
   }),
@@ -904,8 +927,12 @@ export interface DesktopUpdateActionResult {
 }
 
 export interface HayzenDesktopBridge {
-  readonly browser?: (command: import("./browser.js").BrowserCommand) => Promise<import("./browser.js").BrowserState | undefined>;
-  readonly onBrowser?: (listener: (state: import("./browser.js").BrowserState) => void) => () => void;
+  readonly browser?: (
+    command: import("./browser.js").BrowserCommand,
+  ) => Promise<import("./browser.js").BrowserState | undefined>;
+  readonly onBrowser?: (
+    listener: (state: import("./browser.js").BrowserState) => void,
+  ) => () => void;
   readonly bootstrap: () => Promise<HayzenDesktopBootstrap>;
   readonly openBrightspace: (universityId?: string) => Promise<void>;
   readonly openExternal: (url: string) => Promise<void>;

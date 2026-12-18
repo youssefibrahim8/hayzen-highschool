@@ -41,18 +41,29 @@ export function Nav() {
         <ul className="hidden items-center gap-1 md:flex">
           {LINKS.map((l) => (
             <li key={l.href}>
-              <a href={l.href} className="rounded-lg px-3.5 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+              <a
+                href={l.href}
+                className="rounded-lg px-3.5 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+              >
                 {l.label}
               </a>
             </li>
           ))}
         </ul>
         <div className="flex items-center gap-2">
-          <a href={REPO_URL} target="_blank" rel="noreferrer" className="hidden h-9 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline-flex">
+          <a
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="hidden h-9 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
+          >
             <Github className="size-4" aria-hidden />
             GitHub
           </a>
-          <a href="#download" className="inline-flex h-9 items-center rounded-lg bg-foreground px-4 text-sm font-semibold text-background transition-colors hover:bg-white">
+          <a
+            href="#download"
+            className="inline-flex h-9 items-center rounded-lg bg-foreground px-4 text-sm font-semibold text-background transition-colors hover:bg-white"
+          >
             Download
           </a>
           <button
@@ -69,11 +80,21 @@ export function Nav() {
       {open && (
         <div className="mx-auto mt-2 max-w-6xl rounded-2xl border-[1.5px] border-border bg-black/95 p-3 backdrop-blur-xl md:hidden">
           {LINKS.map((l) => (
-            <a key={l.href} href={l.href} onClick={() => setOpen(false)} className="block rounded-xl px-4 py-3 text-[15px] text-foreground/90 hover:bg-white/5">
+            <a
+              key={l.href}
+              href={l.href}
+              onClick={() => setOpen(false)}
+              className="block rounded-xl px-4 py-3 text-[15px] text-foreground/90 hover:bg-white/5"
+            >
               {l.label}
             </a>
           ))}
-          <a href={REPO_URL} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl px-4 py-3 text-[15px] text-foreground/90 hover:bg-white/5">
+          <a
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-2 rounded-xl px-4 py-3 text-[15px] text-foreground/90 hover:bg-white/5"
+          >
             <Github className="size-4" aria-hidden /> GitHub
           </a>
         </div>

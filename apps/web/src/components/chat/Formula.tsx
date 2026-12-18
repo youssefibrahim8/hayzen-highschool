@@ -20,5 +20,7 @@ export default function Formula({ text, display }: { text: string; display: bool
       node.textContent = text;
     }
   }, [text, display]);
-  return <span dir="ltr" ref={ref} className={display ? "block max-w-full overflow-x-auto py-1" : ""} />;
+  return (
+    <span dir="ltr" ref={ref} className={display ? "block max-w-full overflow-x-auto py-1" : ""} />
+  );
 }

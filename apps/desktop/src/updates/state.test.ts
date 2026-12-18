@@ -22,7 +22,12 @@ import {
 
 const AT = "2026-12-06T12:00:00.000Z";
 const base = () =>
-  createInitialState({ currentVersion: "2.0.0", channel: "stable", disabledReason: null, manualInstall: false });
+  createInitialState({
+    currentVersion: "2.0.0",
+    channel: "stable",
+    disabledReason: null,
+    manualInstall: false,
+  });
 
 describe("channels", () => {
   it("treats only workflow nightly versions as nightly builds", () => {
@@ -39,7 +44,14 @@ describe("channels", () => {
 });
 
 describe("getDisabledReason", () => {
-  const ok = { isPackaged: true, hasFeedConfig: true, disabledByEnv: false, platform: "win32" as const, isAppImage: false, isDeb: false };
+  const ok = {
+    isPackaged: true,
+    hasFeedConfig: true,
+    disabledByEnv: false,
+    platform: "win32" as const,
+    isAppImage: false,
+    isDeb: false,
+  };
 
   it("enables packaged builds with a feed", () => {
     expect(getDisabledReason(ok)).toBeNull();
@@ -55,7 +67,12 @@ describe("getDisabledReason", () => {
   });
 
   it("starts disabled with the reason as the message", () => {
-    const s = createInitialState({ currentVersion: "2.0.0", channel: "stable", disabledReason: "nope", manualInstall: false });
+    const s = createInitialState({
+      currentVersion: "2.0.0",
+      channel: "stable",
+      disabledReason: "nope",
+      manualInstall: false,
+    });
     expect(s).toMatchObject({ enabled: false, status: "disabled", message: "nope" });
   });
 });
@@ -77,23 +94,46 @@ describe("transitions", () => {
   it("keeps a finished download when a later check offers the same version", () => {
     const downloaded = onDownloadComplete(onUpdateAvailable(base(), "2.0.1", null, AT), "2.0.1");
     expect(onUpdateAvailable(downloaded, "2.0.1", null, AT).status).toBe("downloaded");
-    expect(onUpdateAvailable(downloaded, "2.0.2", null, AT)).toMatchObject({ status: "available", downloadedVersion: null });
+    expect(onUpdateAvailable(downloaded, "2.0.2", null, AT)).toMatchObject({
+      status: "available",
+      downloadedVersion: null,
+    });
   });
 
   it("returns to the offer after a failed download so the student can retry", () => {
-    const s = onDownloadFailure(onDownloadStart(onUpdateAvailable(base(), "2.0.1", null, AT)), "Download failed: x");
-    expect(s).toMatchObject({ status: "available", errorContext: "download", canRetry: true, downloadPercent: null });
+    const s = onDownloadFailure(
+      onDownloadStart(onUpdateAvailable(base(), "2.0.1", null, AT)),
+      "Download failed: x",
+    );
+    expect(s).toMatchObject({
+      status: "available",
+      errorContext: "download",
+      canRetry: true,
+      downloadPercent: null,
+    });
   });
 
   it("records check and install failures with their context", () => {
-    expect(onCheckFailure(base(), "offline", AT)).toMatchObject({ status: "error", errorContext: "check", canRetry: true });
+    expect(onCheckFailure(base(), "offline", AT)).toMatchObject({
+      status: "error",
+      errorContext: "check",
+      canRetry: true,
+    });
     const downloaded = onDownloadComplete(base(), "2.0.1");
-    expect(onInstallFailure(downloaded, "boom")).toMatchObject({ status: "downloaded", errorContext: "install" });
+    expect(onInstallFailure(downloaded, "boom")).toMatchObject({
+      status: "downloaded",
+      errorContext: "install",
+    });
   });
 
   it("clears offers when the track changes or nothing is newer", () => {
     const offered = onUpdateAvailable(base(), "2.0.1", "u", AT);
-    expect(onChannelChange(offered, "nightly")).toMatchObject({ channel: "nightly", status: "idle", availableVersion: null, releaseUrl: null });
+    expect(onChannelChange(offered, "nightly")).toMatchObject({
+      channel: "nightly",
+      status: "idle",
+      availableVersion: null,
+      releaseUrl: null,
+    });
     expect(onNoUpdate(offered, AT)).toMatchObject({ status: "up-to-date", availableVersion: null });
   });
 
@@ -108,10 +148,13 @@ describe("transitions", () => {
 
 describe("feed + messages", () => {
   it("reads the GitHub feed from app-update.yml", () => {
-    const yml = "owner: omaribrahim6\nrepo: hayzen\nprovider: github\nreleaseType: release\nchannel: latest\n";
+    const yml =
+      "owner: omaribrahim6\nrepo: hayzen\nprovider: github\nreleaseType: release\nchannel: latest\n";
     const feed = parseGithubFeed(yml);
     expect(feed).toEqual({ owner: "omaribrahim6", repo: "hayzen" });
-    expect(releaseUrlFor(feed, "2.0.1")).toBe("https://github.com/omaribrahim6/hayzen/releases/tag/v2.0.1");
+    expect(releaseUrlFor(feed, "2.0.1")).toBe(
+      "https://github.com/omaribrahim6/hayzen/releases/tag/v2.0.1",
+    );
   });
 
   it("rejects non-GitHub or malformed feeds", () => {
@@ -123,7 +166,9 @@ describe("feed + messages", () => {
 
   it("strips URLs, credentials and extra lines from updater errors", () => {
     const msg = redactMessage(
-      new Error("HttpError: 404 at https://api.github.com/repos/x?token=abc Authorization: Bearer abc123\nstack…"),
+      new Error(
+        "HttpError: 404 at https://api.github.com/repos/x?token=abc Authorization: Bearer abc123\nstack…",
+      ),
     );
     expect(msg).not.toMatch(/github\.com|abc123|stack/);
     expect(msg).toContain("[url]");

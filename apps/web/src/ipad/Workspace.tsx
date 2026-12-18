@@ -1,9 +1,34 @@
-import type { ChatContextItem, Course, CourseId, CourseMaterial, DeskView, MaterialAnnotation, MaterialId, NoteFolder, NotebookPaper, SemesterView } from "@hayzen/contracts";
+import type {
+  ChatContextItem,
+  Course,
+  CourseId,
+  CourseMaterial,
+  DeskView,
+  MaterialAnnotation,
+  MaterialId,
+  NoteFolder,
+  NotebookPaper,
+  SemesterView,
+} from "@hayzen/contracts";
 import { buildDayTimeline, getLocalParts, selectToday } from "@hayzen/core";
-import { CalendarDays, Columns2, LassoSelect, MonitorDown, PanelLeft, Sparkles } from "lucide-react";
+import {
+  CalendarDays,
+  Columns2,
+  LassoSelect,
+  MonitorDown,
+  PanelLeft,
+  Sparkles,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
-import { isLassoSelection, lassoBounds, renderLassoImage, selectionContextItem, textInLasso, type LassoPoint } from "~/lib/lasso";
+import {
+  isLassoSelection,
+  lassoBounds,
+  renderLassoImage,
+  selectionContextItem,
+  textInLasso,
+  type LassoPoint,
+} from "~/lib/lasso";
 import { acquirePdf, pageTextRuns } from "~/pdf/pdfjs";
 import { errorMessage, type LiveRpcClient, type TransportStatus } from "~/rpc/client";
 import { AnnotationSync, useAnnotations, usePendingCount } from "./annotations";
@@ -11,7 +36,13 @@ import { HayzenMark } from "~/components/HayzenMark";
 import { AskPanel } from "./AskPanel";
 import { CalendarSheet } from "./CalendarSheet";
 import { DeskHome } from "./DeskHome";
-import { classBar, classMaterials, todaysNotebookTitle, useClock, type ClassBar } from "./classMode";
+import {
+  classBar,
+  classMaterials,
+  todaysNotebookTitle,
+  useClock,
+  type ClassBar,
+} from "./classMode";
 import { useInkActions } from "./inkActions";
 import { useSystemUndo } from "./systemUndo";
 import { DEFAULT_TOOL, type Tool } from "./InkSurface";
@@ -21,7 +52,16 @@ import { MaterialDocument, NotebookDocument, Notice, type WritingProps } from ".
 import { NoteSheet, type NoteDraft } from "./NoteSheet";
 import type { PageStackHandle } from "./PageStack";
 import { pen } from "./palm";
-import { clampRatio, closePane, EmptyPane, PaneBar, PaneFrame, SplitDivider, toggleSplit, type Side } from "./Panes";
+import {
+  clampRatio,
+  closePane,
+  EmptyPane,
+  PaneBar,
+  PaneFrame,
+  SplitDivider,
+  toggleSplit,
+  type Side,
+} from "./Panes";
 import { TodayList } from "./TodayList";
 import { Toolbar, ToolButton } from "./Toolbar";
 
@@ -92,10 +132,17 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     return transport.subscribe("semester.subscribe", {}, () => void reload());
   }, [transport, reload]);
   const replaceMaterial = (fresh: CourseMaterial) =>
-    setMaterials((list) => (list.some((x) => x.id === fresh.id) ? list.map((x) => (x.id === fresh.id ? fresh : x)) : [fresh, ...list]));
+    setMaterials((list) =>
+      list.some((x) => x.id === fresh.id)
+        ? list.map((x) => (x.id === fresh.id ? fresh : x))
+        : [fresh, ...list],
+    );
 
   // ── What's open: one document, or a lecture and your notes side by side ──
-  const [ids, setIds] = useState<Readonly<Record<Side, string | null>>>(() => ({ left: readPref(OPEN_KEY), right: readPref(RIGHT_KEY) }));
+  const [ids, setIds] = useState<Readonly<Record<Side, string | null>>>(() => ({
+    left: readPref(OPEN_KEY),
+    right: readPref(RIGHT_KEY),
+  }));
   const [split, setSplitState] = useState(() => readPref(SPLIT_KEY) === "1");
   const [focus, setFocus] = useState<Side>("left");
   const [ratio, setRatioState] = useState(() => clampRatio(Number(readPref(RATIO_KEY)) || 0.5));
@@ -117,7 +164,10 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   const courseOf = (m: CourseMaterial | null) => courses.find((c) => c.id === m?.courseId);
 
   const stacks = useRef<Record<Side, PageStackHandle | null>>({ left: null, right: null });
-  const positions = useRef<Record<Side, { page: number; offset: number }>>({ left: { page: 1, offset: 0 }, right: { page: 1, offset: 0 } });
+  const positions = useRef<Record<Side, { page: number; offset: number }>>({
+    left: { page: 1, offset: 0 },
+    right: { page: 1, offset: 0 },
+  });
 
   const show = (side: Side, id: string | null, page = 1) => {
     setIds((prev) => ({ ...prev, [side]: id }));
@@ -155,9 +205,13 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     writePref(SPLIT_KEY, next.split ? "1" : "0");
     setFocus(next.focus);
   };
-  const setSplit = (on: boolean) => applyPanes(toggleSplit({ left: ids.left, right: ids.right, split, focus }, on));
+  const setSplit = (on: boolean) =>
+    applyPanes(toggleSplit({ left: ids.left, right: ids.right, split, focus }, on));
   const closeSide = (side: Side) =>
-    applyPanes(closePane({ left: ids.left, right: ids.right, split, focus }, side), side === "left" ? positions.current.right.page : undefined);
+    applyPanes(
+      closePane({ left: ids.left, right: ids.right, split, focus }, side),
+      side === "left" ? positions.current.right.page : undefined,
+    );
   const setRatio = (r: number) => {
     setRatioState(r);
     writePref(RATIO_KEY, r.toFixed(3));
@@ -175,7 +229,15 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       const panes = SIDES.flatMap((side) => {
         const id = openRef.current[side];
         const at = positions.current[side];
-        return id ? [{ materialId: id as MaterialId, pageNumber: at.page, offset: Math.round(at.offset * 1000) / 1000 }] : [];
+        return id
+          ? [
+              {
+                materialId: id as MaterialId,
+                pageNumber: at.page,
+                offset: Math.round(at.offset * 1000) / 1000,
+              },
+            ]
+          : [];
       });
       if (panes.length > 0) void transport.call("desk.update", { panes }).catch(() => undefined);
     }, ANNOUNCE_MS);
@@ -189,7 +251,8 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
 
   const track = useMemo(() => {
     const make = (side: Side) => ({
-      onVisiblePage: (page: number) => setPages((prev) => (prev[side] === page ? prev : { ...prev, [side]: page })),
+      onVisiblePage: (page: number) =>
+        setPages((prev) => (prev[side] === page ? prev : { ...prev, [side]: page })),
       onPosition: (page: number, offset: number) => {
         positions.current[side] = { page, offset };
         announce();
@@ -203,25 +266,58 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
 
   // …and hear what the computer has open, for "Open from computer".
   const [desk, setDesk] = useState<DeskView | null>(null);
-  useEffect(() => transport.subscribe("desk.subscribe", {}, (view) => view.deviceId === "desktop" && setDesk(view)), [transport]);
+  useEffect(
+    () =>
+      transport.subscribe(
+        "desk.subscribe",
+        {},
+        (view) => view.deviceId === "desktop" && setDesk(view),
+      ),
+    [transport],
+  );
   const deskPane = desk?.panes[0];
-  const deskDoc = deskPane ? materials.find((m) => m.id === deskPane.materialId && isWritable(m)) : undefined;
+  const deskDoc = deskPane
+    ? materials.find((m) => m.id === deskPane.materialId && isWritable(m))
+    : undefined;
   // Already on screen on either side? Then there's nothing to bring over.
-  const deskIsHere = Boolean(deskDoc && deskPane && (split ? SIDES : (["left"] as const)).some((side) => docs[side]?.id === deskDoc.id && pages[side] === deskPane.pageNumber));
+  const deskIsHere = Boolean(
+    deskDoc &&
+    deskPane &&
+    (split ? SIDES : (["left"] as const)).some(
+      (side) => docs[side]?.id === deskDoc.id && pages[side] === deskPane.pageNumber,
+    ),
+  );
 
   // ── Notebooks and folders ──
   const [sheet, setSheet] = useState<NoteDraft | null>(null);
   // `undefined` is a real choice here: the library's "No class" section.
   const newNotebook = (courseId: CourseId | undefined, folderId?: NoteFolder["id"]) =>
-    setSheet({ kind: "notebook", title: `${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })} notes`, courseId, folderId, paper: "lined" });
+    setSheet({
+      kind: "notebook",
+      title: `${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })} notes`,
+      courseId,
+      folderId,
+      paper: "lined",
+    });
   const saveDraft = async (d: NoteDraft) => {
     if (d.kind === "folder") {
-      const saved = await transport.call("folders.save", { ...(d.id ? { id: d.id } : {}), name: d.name, ...(d.courseId ? { courseId: d.courseId } : {}) });
+      const saved = await transport.call("folders.save", {
+        ...(d.id ? { id: d.id } : {}),
+        name: d.name,
+        ...(d.courseId ? { courseId: d.courseId } : {}),
+      });
       setFolders((list) => [saved, ...list.filter((f) => f.id !== saved.id)]);
       return;
     }
     if (d.id) {
-      replaceMaterial(await transport.call("notebooks.update", { id: d.id, title: d.title, courseId: d.courseId ?? null, folderId: d.folderId ?? null }));
+      replaceMaterial(
+        await transport.call("notebooks.update", {
+          id: d.id,
+          title: d.title,
+          courseId: d.courseId ?? null,
+          folderId: d.folderId ?? null,
+        }),
+      );
       return;
     }
     const created = await transport.call("notebooks.create", {
@@ -249,7 +345,9 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     setActionError(null);
     const notebookPages = [...(notebook.notebook?.pages ?? []), { paper }];
     try {
-      replaceMaterial(await transport.call("notebooks.update", { id: notebook.id, pages: notebookPages }));
+      replaceMaterial(
+        await transport.call("notebooks.update", { id: notebook.id, pages: notebookPages }),
+      );
       requestAnimationFrame(() => stacks.current[side]?.scrollToPage(notebookPages.length));
     } catch (err) {
       setActionError(`Couldn't add a page: ${errorMessage(err)}`);
@@ -259,14 +357,27 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   // ── Class mode: the class on now, and its lecture beside today's notes in one tap ──
   const now = useClock();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const bar = useMemo(() => (semester ? classBar(selectToday(semester, now, tz).nextClass, getLocalParts(now, tz).minutesOfDay) : null), [semester, now, tz]);
+  const bar = useMemo(
+    () =>
+      semester
+        ? classBar(selectToday(semester, now, tz).nextClass, getLocalParts(now, tz).minutesOfDay)
+        : null,
+    [semester, now, tz],
+  );
   const local = getLocalParts(now, tz);
-  const today = useMemo(() => (semester ? buildDayTimeline(semester, local.date, now, tz) : []), [semester, local.date, now, tz]);
+  const today = useMemo(
+    () => (semester ? buildDayTimeline(semester, local.date, now, tz) : []),
+    [semester, local.date, now, tz],
+  );
   const barCourse = bar?.class.course;
-  const barPair = barCourse ? classMaterials(materials, barCourse.id, todaysNotebookTitle(now)) : null;
+  const barPair = barCourse
+    ? classMaterials(materials, barCourse.id, todaysNotebookTitle(now))
+    : null;
   const barOpen = Boolean(
     barPair?.notebook &&
-      (barPair.lecture ? ids.left === barPair.lecture.id && split && ids.right === barPair.notebook.id : ids.left === barPair.notebook.id),
+    (barPair.lecture
+      ? ids.left === barPair.lecture.id && split && ids.right === barPair.notebook.id
+      : ids.left === barPair.notebook.id),
   );
   const openClass = async () => {
     if (!barCourse || !barPair) return;
@@ -274,7 +385,11 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     try {
       let notebook = barPair.notebook;
       if (!notebook) {
-        notebook = await transport.call("notebooks.create", { title: todaysNotebookTitle(now), paper: "lined", courseId: barCourse.id });
+        notebook = await transport.call("notebooks.create", {
+          title: todaysNotebookTitle(now),
+          paper: "lined",
+          courseId: barCourse.id,
+        });
         replaceMaterial(notebook);
       }
       if (!barPair.lecture) {
@@ -315,14 +430,27 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   const [askOpen, setAskOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [selection, setSelection] = useState<ChatContextItem | null>(null);
-  const lasso = async (side: Side, m: CourseMaterial, page: number, points: ReadonlyArray<LassoPoint>) => {
+  const lasso = async (
+    side: Side,
+    m: CourseMaterial,
+    page: number,
+    points: ReadonlyArray<LassoPoint>,
+  ) => {
     const scope = split ? document.querySelector(`[data-pane="${side}"]`) : document;
     const pageEl = scope?.querySelector<HTMLElement>(`[data-stack-page="${page}"]`);
     const aspect = pageEl ? pageEl.offsetHeight / Math.max(1, pageEl.offsetWidth) : 11 / 8.5;
     if (!isLassoSelection(points, aspect)) return;
     const box = lassoBounds(points);
-    const source = pageEl?.querySelector<HTMLCanvasElement>("canvas[data-pdf-canvas]") ?? pageEl?.querySelector("img") ?? null;
-    const image = renderLassoImage({ source, annotations: annotations[side].filter((a) => a.pageNumber === page), box, aspect });
+    const source =
+      pageEl?.querySelector<HTMLCanvasElement>("canvas[data-pdf-canvas]") ??
+      pageEl?.querySelector("img") ??
+      null;
+    const image = renderLassoImage({
+      source,
+      annotations: annotations[side].filter((a) => a.pageNumber === page),
+      box,
+      aspect,
+    });
     let text = "";
     if (m.mimeType === "application/pdf" && m.sha256) {
       const pdf = acquirePdf(transport.fileUrl(m.sha256) ?? "");
@@ -334,7 +462,9 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         pdf.release();
       }
     }
-    setSelection(selectionContextItem({ material: m, course: courseOf(m), pageNumber: page, text, image }));
+    setSelection(
+      selectionContextItem({ material: m, course: courseOf(m), pageNumber: page, text, image }),
+    );
     setAskOpen(true);
   };
 
@@ -345,17 +475,32 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       annotations: annotations[side],
       tool,
       fingerDraws,
-      onStroke: (n, s) => (s.tool.kind === "lasso" ? void lasso(side, m, n, s.points) : ink.stroke(m, n, s)),
+      onStroke: (n, s) =>
+        s.tool.kind === "lasso" ? void lasso(side, m, n, s.points) : ink.stroke(m, n, s),
       onErase: ink.erase,
       ...track[side],
       // Read once on mount, so a pane that remounts (split toggled) comes back where you were.
       initialPage: positions.current[side].page,
     };
     if (m.sourceKind === "notebook" && m.notebook) {
-      return <NotebookDocument key={m.id} pages={m.notebook.pages} onAddPage={(paper) => void addPage(side, m, paper)} {...writing} />;
+      return (
+        <NotebookDocument
+          key={m.id}
+          pages={m.notebook.pages}
+          onAddPage={(paper) => void addPage(side, m, paper)}
+          {...writing}
+        />
+      );
     }
     const fileUrl = m.sha256 ? transport.fileUrl(m.sha256) : null;
-    if (!isWritable(m) || !fileUrl) return <Notice>{needsDownload(m) ? "This file isn't downloaded yet." : "Open this file on your computer."}</Notice>;
+    if (!isWritable(m) || !fileUrl)
+      return (
+        <Notice>
+          {needsDownload(m)
+            ? "This file isn't downloaded yet."
+            : "Open this file on your computer."}
+        </Notice>
+      );
     return <MaterialDocument key={m.id} material={m} fileUrl={fileUrl} {...writing} />;
   };
 
@@ -364,8 +509,19 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     const rightCourse = courseOf(docs.left);
     body = (
       <div ref={splitRef} className="relative flex min-h-0 flex-1">
-        <PaneFrame side="left" onFocus={() => setFocus("left")} style={{ width: `${ratio * 100}%` }} className="flex-none">
-          <PaneBar material={docs.left} course={courseOf(docs.left)} page={pages.left} focused={focus === "left"} onClose={() => closeSide("left")} />
+        <PaneFrame
+          side="left"
+          onFocus={() => setFocus("left")}
+          style={{ width: `${ratio * 100}%` }}
+          className="flex-none"
+        >
+          <PaneBar
+            material={docs.left}
+            course={courseOf(docs.left)}
+            page={pages.left}
+            focused={focus === "left"}
+            onClose={() => closeSide("left")}
+          />
           {docs.left ? (
             renderDoc("left")
           ) : (
@@ -387,7 +543,13 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         </PaneFrame>
         <SplitDivider container={splitRef} ratio={ratio} onRatio={setRatio} />
         <PaneFrame side="right" onFocus={() => setFocus("right")} className="flex-1">
-          <PaneBar material={docs.right} course={courseOf(docs.right)} page={pages.right} focused={focus === "right"} onClose={() => closeSide("right")} />
+          <PaneBar
+            material={docs.right}
+            course={courseOf(docs.right)}
+            page={pages.right}
+            focused={focus === "right"}
+            onClose={() => closeSide("right")}
+          />
           {docs.right ? (
             renderDoc("right")
           ) : (
@@ -395,7 +557,12 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
               course={rightCourse}
               heading={docs.left?.sourceKind === "notebook" ? "Open on this side" : undefined}
               notebooks={materials
-                .filter((m) => m.sourceKind === "notebook" && m.courseId === docs.left?.courseId && m.id !== docs.left?.id)
+                .filter(
+                  (m) =>
+                    m.sourceKind === "notebook" &&
+                    m.courseId === docs.left?.courseId &&
+                    m.id !== docs.left?.id,
+                )
                 .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))}
               onOpen={(m) => void open(m, 1, "right")}
               onNew={() => {
@@ -414,7 +581,13 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   } else if (docs.left) {
     body = (
       <div className="flex min-h-0 flex-1 flex-col">
-        <PaneBar material={docs.left} course={courseOf(docs.left)} page={pages.left} focused onClose={() => show("left", null)} />
+        <PaneBar
+          material={docs.left}
+          course={courseOf(docs.left)}
+          page={pages.left}
+          focused
+          onClose={() => show("left", null)}
+        />
         {renderDoc("left")}
       </div>
     );
@@ -441,10 +614,28 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         <div className="flex h-[52px] items-center gap-1.5 px-2.5">
           <HayzenMark className="mr-1.5 ml-1 h-[19px] w-[22px] text-foreground" />
           <span className="relative flex-none">
-            <ToolButton icon={PanelLeft} label={changes.length > 0 ? `Library, today and ${changes.length} changes to approve` : "Library, today and calendar"} onClick={() => setLibraryOpen(true)} />
-            {changes.length > 0 && <span aria-hidden className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-foreground ring-2 ring-card" />}
+            <ToolButton
+              icon={PanelLeft}
+              label={
+                changes.length > 0
+                  ? `Library, today and ${changes.length} changes to approve`
+                  : "Library, today and calendar"
+              }
+              onClick={() => setLibraryOpen(true)}
+            />
+            {changes.length > 0 && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-foreground ring-2 ring-card"
+              />
+            )}
           </span>
-          <ToolButton icon={Columns2} label={split ? "Show one side" : "Lecture and notes side by side"} active={split} onClick={() => setSplit(!split)} />
+          <ToolButton
+            icon={Columns2}
+            label={split ? "Show one side" : "Lecture and notes side by side"}
+            active={split}
+            onClick={() => setSplit(!split)}
+          />
           {bar && <ClassStrip bar={bar} />}
           <div className="flex min-w-0 flex-1 justify-center-safe px-4">
             {writingOpen && (
@@ -472,7 +663,14 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
                 canRedo={ink.canRedo}
                 onUndo={ink.undo}
                 onRedo={ink.redo}
-                extraTools={<ToolButton icon={LassoSelect} label="Lasso: circle anything to ask about it" active={tool.kind === "lasso"} onClick={() => setTool({ kind: "lasso" })} />}
+                extraTools={
+                  <ToolButton
+                    icon={LassoSelect}
+                    label="Lasso: circle anything to ask about it"
+                    active={tool.kind === "lasso"}
+                    onClick={() => setTool({ kind: "lasso" })}
+                  />
+                }
               />
             )}
           </div>
@@ -493,15 +691,25 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
               onClick={() => void openClass()}
               className="h-9 flex-none cursor-pointer rounded-[10px] border-[1.5px] border-(--button-edge) bg-(--surface-raised) px-3 text-[0.8rem] font-bold"
             >
-              <span className="max-lg:hidden">{barPair?.lecture ? "Open lecture and notes" : "Open today's notes"}</span>
+              <span className="max-lg:hidden">
+                {barPair?.lecture ? "Open lecture and notes" : "Open today's notes"}
+              </span>
               <span className="lg:hidden">Open class</span>
             </button>
           )}
-          <ToolButton icon={Sparkles} label="Ask Hayzen" active={askOpen} onClick={() => setAskOpen(!askOpen)} />
+          <ToolButton
+            icon={Sparkles}
+            label="Ask Hayzen"
+            active={askOpen}
+            onClick={() => setAskOpen(!askOpen)}
+          />
           <ConnectionDot status={status} pending={pending} />
         </div>
         {actionError && (
-          <p className="border-t border-border/70 bg-error-surface px-4 py-1.5 text-xs text-destructive-foreground" role="alert">
+          <p
+            className="border-t border-border/70 bg-error-surface px-4 py-1.5 text-xs text-destructive-foreground"
+            role="alert"
+          >
             {actionError}
           </p>
         )}
@@ -532,20 +740,49 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
                   >
                     <CalendarDays className="size-4.5 text-muted-foreground" /> Calendar
                   </button>
-                  <TodayList transport={transport} semester={semester} today={today} nowMin={local.minutesOfDay} changes={changes} />
+                  <TodayList
+                    transport={transport}
+                    semester={semester}
+                    today={today}
+                    nowMin={local.minutesOfDay}
+                    changes={changes}
+                  />
                 </div>
               )
             }
             onNewNotebook={(courseId, folderId) => newNotebook(courseId, folderId)}
             onNewFolder={(courseId) => setSheet({ kind: "folder", name: "", courseId })}
-            onEditNotebook={(m) => setSheet({ kind: "notebook", id: m.id, title: m.title, courseId: m.courseId, folderId: m.folderId, paper: "lined" })}
-            onEditFolder={(f) => setSheet({ kind: "folder", id: f.id, name: f.name, courseId: f.courseId })}
+            onEditNotebook={(m) =>
+              setSheet({
+                kind: "notebook",
+                id: m.id,
+                title: m.title,
+                courseId: m.courseId,
+                folderId: m.folderId,
+                paper: "lined",
+              })
+            }
+            onEditFolder={(f) =>
+              setSheet({ kind: "folder", id: f.id, name: f.name, courseId: f.courseId })
+            }
           />
-          <button type="button" aria-label="Close library" className="flex-1 cursor-default bg-black/25" onClick={() => setLibraryOpen(false)} />
+          <button
+            type="button"
+            aria-label="Close library"
+            className="flex-1 cursor-default bg-black/25"
+            onClick={() => setLibraryOpen(false)}
+          />
         </div>
       )}
 
-      {calendarOpen && semester && <CalendarSheet semester={semester} now={now} tz={tz} onClose={() => setCalendarOpen(false)} />}
+      {calendarOpen && semester && (
+        <CalendarSheet
+          semester={semester}
+          now={now}
+          tz={tz}
+          onClose={() => setCalendarOpen(false)}
+        />
+      )}
 
       {askOpen && (
         <AskPanel
@@ -563,7 +800,16 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         />
       )}
 
-      {sheet && <NoteSheet draft={sheet} courses={courses} folders={folders} onSave={saveDraft} onDelete={deleteDraft} onClose={() => setSheet(null)} />}
+      {sheet && (
+        <NoteSheet
+          draft={sheet}
+          courses={courses}
+          folders={folders}
+          onSave={saveDraft}
+          onDelete={deleteDraft}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </div>
   );
 }
@@ -573,20 +819,33 @@ function ClassStrip({ bar }: { readonly bar: ClassBar }) {
   const { meeting, course } = bar.class;
   const color = course ? COURSE_COLOR[course.color] : null;
   return (
-    <div className="ml-1.5 flex min-w-0 flex-none items-center gap-2 text-[0.8rem] whitespace-nowrap" title={meeting.location ?? undefined}>
+    <div
+      className="ml-1.5 flex min-w-0 flex-none items-center gap-2 text-[0.8rem] whitespace-nowrap"
+      title={meeting.location ?? undefined}
+    >
       <span aria-hidden className={cx("h-4 w-1 flex-none rounded-full", color?.bar)} />
       <span className={cx("font-mono font-bold", color?.text)}>{course?.code}</span>
-      {meeting.location && <span className="text-muted-foreground max-xl:hidden">{meeting.location} ·</span>}
+      {meeting.location && (
+        <span className="text-muted-foreground max-xl:hidden">{meeting.location} ·</span>
+      )}
       {bar.kind === "now" ? (
         <span className="font-semibold tabular-nums">{bar.minutesLeft} min left</span>
       ) : (
-        <span className="text-muted-foreground">{bar.startsIn <= 0 ? "starting now" : `in ${bar.startsIn} min`}</span>
+        <span className="text-muted-foreground">
+          {bar.startsIn <= 0 ? "starting now" : `in ${bar.startsIn} min`}
+        </span>
       )}
     </div>
   );
 }
 
-function ConnectionDot({ status, pending }: { readonly status: TransportStatus; readonly pending: number }) {
+function ConnectionDot({
+  status,
+  pending,
+}: {
+  readonly status: TransportStatus;
+  readonly pending: number;
+}) {
   const online = status.kind === "open";
   const label = online
     ? pending > 0
@@ -594,9 +853,21 @@ function ConnectionDot({ status, pending }: { readonly status: TransportStatus; 
       : "Synced with your computer"
     : `Not connected to your computer${pending > 0 ? ` · ${pending} waiting` : ""}`;
   return (
-    <span className="flex flex-none items-center gap-1.5 px-2 text-xs text-muted-foreground" title={label} role="status" aria-label={label}>
-      <span className={cx("size-2 rounded-full", online ? (pending > 0 ? "bg-amber-400" : "bg-emerald-500") : "bg-red-500")} />
-      {!online && <span className="max-lg:hidden">{pending > 0 ? `Offline · ${pending}` : "Offline"}</span>}
+    <span
+      className="flex flex-none items-center gap-1.5 px-2 text-xs text-muted-foreground"
+      title={label}
+      role="status"
+      aria-label={label}
+    >
+      <span
+        className={cx(
+          "size-2 rounded-full",
+          online ? (pending > 0 ? "bg-amber-400" : "bg-emerald-500") : "bg-red-500",
+        )}
+      />
+      {!online && (
+        <span className="max-lg:hidden">{pending > 0 ? `Offline · ${pending}` : "Offline"}</span>
+      )}
     </span>
   );
 }

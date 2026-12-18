@@ -1,4 +1,10 @@
-import type { ChatContextItem, Course, CourseMaterial, MaterialAnnotation, NormalizedRect } from "@hayzen/contracts";
+import type {
+  ChatContextItem,
+  Course,
+  CourseMaterial,
+  MaterialAnnotation,
+  NormalizedRect,
+} from "@hayzen/contracts";
 import { drawAnnotations } from "~/ipad/ink";
 import type { PdfTextRun } from "~/pdf/pdfjs";
 
@@ -22,7 +28,12 @@ export function lassoBounds(points: ReadonlyArray<LassoPoint>): NormalizedRect {
   const pad = 0.006;
   x0 = Math.max(0, x0 - pad);
   y0 = Math.max(0, y0 - pad);
-  return { x: x0, y: y0, w: Math.max(0, Math.min(1, x1 + pad) - x0), h: Math.max(0, Math.min(1, y1 + pad) - y0) };
+  return {
+    x: x0,
+    y: y0,
+    w: Math.max(0, Math.min(1, x1 + pad) - x0),
+    h: Math.max(0, Math.min(1, y1 + pad) - y0),
+  };
 }
 
 /** A real selection, not a tap or a stray flick. */
@@ -36,13 +47,17 @@ export function pointInPolygon([x, y]: LassoPoint, polygon: ReadonlyArray<LassoP
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i]!;
     const [xj, yj] = polygon[j]!;
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || Number.EPSILON) + xi) inside = !inside;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || Number.EPSILON) + xi)
+      inside = !inside;
   }
   return inside;
 }
 
 /** The printed words whose middle falls inside the lasso, in reading order. */
-export function textInLasso(runs: ReadonlyArray<PdfTextRun>, polygon: ReadonlyArray<LassoPoint>): string {
+export function textInLasso(
+  runs: ReadonlyArray<PdfTextRun>,
+  polygon: ReadonlyArray<LassoPoint>,
+): string {
   return runs
     .filter((r) => pointInPolygon([r.x + r.w / 2, r.y + r.h / 2], polygon))
     .map((r) => r.text)

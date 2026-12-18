@@ -1,7 +1,12 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DesktopNotice } from "@hayzen/contracts";
-import { EMPTY_NOTIFICATION_LEDGER, parseNotificationLedger, planNotifications, type NotificationLedger } from "@hayzen/core";
+import {
+  EMPTY_NOTIFICATION_LEDGER,
+  parseNotificationLedger,
+  planNotifications,
+  type NotificationLedger,
+} from "@hayzen/core";
 import type { SemesterStore } from "../interfaces.js";
 
 /**
@@ -78,6 +83,9 @@ export function createNotificationScheduler(opts: {
     }
   };
 
+  let cachedSemester: Awaited<ReturnType<SemesterStore["getSemester"]>> | null = null;
+  let semesterDirty = true;
+
   const runCheck = async (): Promise<number> => {
     const settings = await opts.store.getSettings();
     if (!settings.reminders) {
@@ -88,8 +96,16 @@ export function createNotificationScheduler(opts: {
     if (wasEnabled === false) current = { ...current, knownCourses: [] };
     wasEnabled = true;
     // Demo data never notifies: those deadlines and grades aren't the student's.
-    if ((await opts.store.getOrigin()) !== "real") return 0;
-    const semester = await opts.store.getSemester();
+    if ((await opts.store.getOrigin()) !== "real") {
+      cachedSemester = null;
+      semesterDirty = true;
+      return 0;
+    }
+    if (opts.autoStart === false || semesterDirty || !cachedSemester) {
+      cachedSemester = await opts.store.getSemester();
+      semesterDirty = false;
+    }
+    const semester = cachedSemester;
     const { notices, ledger: next } = planNotifications({
       semester,
       prefs: settings.notifications,
@@ -130,6 +146,7 @@ export function createNotificationScheduler(opts: {
     tick.unref?.();
     timers.push(first, tick);
     unsubscribe = opts.store.subscribe(() => {
+      semesterDirty = true;
       clearTimeout(debounce);
       debounce = setTimeout(() => void check(), AFTER_CHANGE_MS);
       debounce.unref?.();
@@ -152,6 +169,8 @@ export function createNotificationScheduler(opts: {
       }
     },
     reset: () => {
+      cachedSemester = null;
+      semesterDirty = true;
       ledger = EMPTY_NOTIFICATION_LEDGER;
       savedJson = JSON.stringify(ledger);
       wasEnabled = null;

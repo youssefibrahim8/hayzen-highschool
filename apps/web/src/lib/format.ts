@@ -1,4 +1,11 @@
-import type { Assessment, ClassMeeting, CourseColor, DueAt, IsoDate, Weekday } from "@hayzen/contracts";
+import type {
+  Assessment,
+  ClassMeeting,
+  CourseColor,
+  DueAt,
+  IsoDate,
+  Weekday,
+} from "@hayzen/contracts";
 import {
   DEFAULT_TIMEZONE,
   describeAvailabilityWindow,
@@ -40,28 +47,65 @@ export function availabilityLabel(
   return info ? { ...info, label: sameMeridiem(info.label) } : null;
 }
 
+const submittedFmtCache = new Map<string, Intl.DateTimeFormat>();
+const dayFmtCache = new Map<string, Intl.DateTimeFormat>();
+
 /** "Submitted Sep 21, 3:04 PM" from the LMS submission time, with "· late" after the due time. */
-export function submittedLabel(a: Pick<Assessment, "submittedAt" | "due">, tz = DEFAULT_TIMEZONE): string | null {
+export function submittedLabel(
+  a: Pick<Assessment, "submittedAt" | "due">,
+  tz = DEFAULT_TIMEZONE,
+): string | null {
   if (!a.submittedAt) return null;
   const at = Date.parse(a.submittedAt);
   if (!Number.isFinite(at)) return null;
-  const when = new Intl.DateTimeFormat("en-CA", { timeZone: tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12 }).format(at);
+  const key = `${tz}|${hour12 ? "12" : "24"}`;
+  let fmt = submittedFmtCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12,
+    });
+    if (submittedFmtCache.size < 32) submittedFmtCache.set(key, fmt);
+  }
+  const when = fmt.format(at);
   return `Submitted ${sameMeridiem(when)}${isSubmittedLate(a) ? " · late" : ""}`;
 }
 
 // ── Course colours: static class strings so Tailwind can see them ─────────────
-export const COURSE_COLOR: Readonly<Record<CourseColor, { readonly chip: string; readonly bar: string; readonly soft: string; readonly text: string }>> = {
+export const COURSE_COLOR: Readonly<
+  Record<
+    CourseColor,
+    { readonly chip: string; readonly bar: string; readonly soft: string; readonly text: string }
+  >
+> = {
   moss: { chip: "bg-moss-soft text-moss", bar: "bg-moss", soft: "bg-moss-soft", text: "text-moss" },
   plum: { chip: "bg-plum-soft text-plum", bar: "bg-plum", soft: "bg-plum-soft", text: "text-plum" },
-  denim: { chip: "bg-denim-soft text-denim", bar: "bg-denim", soft: "bg-denim-soft", text: "text-denim" },
-  ochre: { chip: "bg-ochre-soft text-ochre", bar: "bg-ochre", soft: "bg-ochre-soft", text: "text-ochre" },
+  denim: {
+    chip: "bg-denim-soft text-denim",
+    bar: "bg-denim",
+    soft: "bg-denim-soft",
+    text: "text-denim",
+  },
+  ochre: {
+    chip: "bg-ochre-soft text-ochre",
+    bar: "bg-ochre",
+    soft: "bg-ochre-soft",
+    text: "text-ochre",
+  },
   rose: { chip: "bg-rose-soft text-rose", bar: "bg-rose", soft: "bg-rose-soft", text: "text-rose" },
 };
 
 // ── Urgency: always a word, plus brick/amber. Never a course colour. ─────────
 export type UrgencyTone = "brick" | "amber" | "quiet";
 
-export function urgencyLabel(urgency: AssessmentUrgencyStatus, daysUntil: number | null): { readonly word: string; readonly tone: UrgencyTone } {
+export function urgencyLabel(
+  urgency: AssessmentUrgencyStatus,
+  daysUntil: number | null,
+): { readonly word: string; readonly tone: UrgencyTone } {
   switch (urgency) {
     case "missed":
       return { word: "Missed", tone: "quiet" };
@@ -72,7 +116,10 @@ export function urgencyLabel(urgency: AssessmentUrgencyStatus, daysUntil: number
     case "due_soon":
       return { word: daysUntil === 1 ? "Tomorrow" : `In ${daysUntil ?? "?"} days`, tone: "amber" };
     case "upcoming":
-      return { word: daysUntil !== null && daysUntil < 14 ? `In ${daysUntil} days` : "Later", tone: "quiet" };
+      return {
+        word: daysUntil !== null && daysUntil < 14 ? `In ${daysUntil} days` : "Later",
+        tone: "quiet",
+      };
     case "no_date":
       return { word: "No date yet", tone: "quiet" };
   }
@@ -125,8 +172,23 @@ export function weekdayOf(date: IsoDate): Weekday {
   return SUN_FIRST[noonUtc(date).getUTCDay()] ?? "Mon";
 }
 
-export function formatDay(date: IsoDate, opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" }): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", ...opts }).format(noonUtc(date));
+const DEFAULT_DAY_OPTS: Intl.DateTimeFormatOptions = {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+};
+
+export function formatDay(
+  date: IsoDate,
+  opts: Intl.DateTimeFormatOptions = DEFAULT_DAY_OPTS,
+): string {
+  const key = `${opts.weekday ?? ""}|${opts.month ?? ""}|${opts.day ?? ""}|${opts.year ?? ""}`;
+  let fmt = dayFmtCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", ...opts });
+    if (dayFmtCache.size < 32) dayFmtCache.set(key, fmt);
+  }
+  return fmt.format(noonUtc(date));
 }
 
 export function meetingOccursOn(meeting: ClassMeeting, date: IsoDate): boolean {
@@ -145,7 +207,13 @@ export function zonedInstant(date: IsoDate, time: string, tz = DEFAULT_TIMEZONE)
   for (let i = 0; i < 2; i++) {
     const local = getLocalParts(new Date(guess), tz);
     const [ly, lm, ld] = local.date.split("-").map(Number);
-    const seen = Date.UTC(ly ?? 1970, (lm ?? 1) - 1, ld ?? 1, Math.floor(local.minutesOfDay / 60), local.minutesOfDay % 60);
+    const seen = Date.UTC(
+      ly ?? 1970,
+      (lm ?? 1) - 1,
+      ld ?? 1,
+      Math.floor(local.minutesOfDay / 60),
+      local.minutesOfDay % 60,
+    );
     guess += wanted - seen;
   }
   return new Date(guess).toISOString();

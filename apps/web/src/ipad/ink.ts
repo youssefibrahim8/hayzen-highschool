@@ -1,4 +1,9 @@
-import type { AnnotationColor, AnnotationTag, InkStroke, MaterialAnnotation } from "@hayzen/contracts";
+import type {
+  AnnotationColor,
+  AnnotationTag,
+  InkStroke,
+  MaterialAnnotation,
+} from "@hayzen/contracts";
 
 /** Pen inks: dark enough to read on white paper in any lighting. */
 export const PEN_COLORS = ["#1f2328", "#1d4ed8", "#c2410c", "#15803d", "#7e22ce"] as const;
@@ -11,7 +16,12 @@ export const HIGHLIGHTER_WIDTH = 0.016;
  * Highlighter colours keep Hayzen's meaning, so a yellow swipe on the iPad shows up as a "Key" note
  * on the desktop and in what the AI reads.
  */
-export const HIGHLIGHTERS: ReadonlyArray<{ readonly color: AnnotationColor; readonly tag: AnnotationTag; readonly ink: string; readonly label: string }> = [
+export const HIGHLIGHTERS: ReadonlyArray<{
+  readonly color: AnnotationColor;
+  readonly tag: AnnotationTag;
+  readonly ink: string;
+  readonly label: string;
+}> = [
   { color: "yellow", tag: "key", ink: "#facc1580", label: "Key" },
   { color: "green", tag: "formula", ink: "#4ade8070", label: "Formula" },
   { color: "blue", tag: "exam", ink: "#60a5fa70", label: "Exam" },
@@ -20,7 +30,12 @@ export const HIGHLIGHTERS: ReadonlyArray<{ readonly color: AnnotationColor; read
 
 export type Point = readonly [number, number];
 
-function tracePath(ctx: CanvasRenderingContext2D, points: ReadonlyArray<Point>, w: number, h: number): void {
+function tracePath(
+  ctx: CanvasRenderingContext2D,
+  points: ReadonlyArray<Point>,
+  w: number,
+  h: number,
+): void {
   const first = points[0];
   if (!first) return;
   ctx.beginPath();
@@ -39,7 +54,13 @@ function tracePath(ctx: CanvasRenderingContext2D, points: ReadonlyArray<Point>, 
   ctx.lineTo(last[0] * w, last[1] * h);
 }
 
-export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Pick<InkStroke, "color" | "width" | "points">, highlighter: boolean, w: number, h: number): void {
+export function drawStroke(
+  ctx: CanvasRenderingContext2D,
+  stroke: Pick<InkStroke, "color" | "width" | "points">,
+  highlighter: boolean,
+  w: number,
+  h: number,
+): void {
   ctx.save();
   ctx.lineCap = highlighter ? "butt" : "round";
   ctx.lineJoin = "round";
@@ -52,7 +73,12 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Pick<InkStroke
   ctx.restore();
 }
 
-export function drawAnnotations(ctx: CanvasRenderingContext2D, annotations: ReadonlyArray<MaterialAnnotation>, w: number, h: number): void {
+export function drawAnnotations(
+  ctx: CanvasRenderingContext2D,
+  annotations: ReadonlyArray<MaterialAnnotation>,
+  w: number,
+  h: number,
+): void {
   // Highlighters go under pen ink, the way they would on paper.
   for (const pass of [true, false]) {
     for (const a of annotations) {
@@ -71,7 +97,14 @@ export function drawAnnotations(ctx: CanvasRenderingContext2D, annotations: Read
   }
 }
 
-function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+function segmentDistance(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
   const dx = bx - ax;
   const dy = by - ay;
   const len = dx * dx + dy * dy;
@@ -80,7 +113,12 @@ function segmentDistance(px: number, py: number, ax: number, ay: number, bx: num
 }
 
 /** True when the eraser at `p` (page-normalized, `aspect` = height / width) touches the annotation. */
-export function eraserHits(a: MaterialAnnotation, p: Point, radius: number, aspect: number): boolean {
+export function eraserHits(
+  a: MaterialAnnotation,
+  p: Point,
+  radius: number,
+  aspect: number,
+): boolean {
   // Measure in width units so the eraser is round on a tall page.
   const py = p[1] * aspect;
   for (const s of a.strokes) {
@@ -89,7 +127,8 @@ export function eraserHits(a: MaterialAnnotation, p: Point, radius: number, aspe
     for (let i = 0; i < pts.length; i++) {
       const a0 = pts[i]!;
       const b0 = pts[Math.min(i + 1, pts.length - 1)]!;
-      if (segmentDistance(p[0], py, a0[0], a0[1] * aspect, b0[0], b0[1] * aspect) <= reach) return true;
+      if (segmentDistance(p[0], py, a0[0], a0[1] * aspect, b0[0], b0[1] * aspect) <= reach)
+        return true;
     }
   }
   for (const r of a.rects) {

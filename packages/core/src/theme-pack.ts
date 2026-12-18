@@ -52,7 +52,9 @@ const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055
 const toGamma = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
 
 function numberOrPercent(token: string, percentScale: number): number {
-  return token.endsWith("%") ? (Number.parseFloat(token) / 100) * percentScale : Number.parseFloat(token);
+  return token.endsWith("%")
+    ? (Number.parseFloat(token) / 100) * percentScale
+    : Number.parseFloat(token);
 }
 
 function oklabToRgb({ l, a, b }: Oklab): Rgb {
@@ -94,7 +96,14 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
 export function parseThemeColor(value: string): Rgb | null {
   if (!isSafeThemeColor(value)) return null;
   if (value.startsWith("#")) {
-    const hex = value.length === 4 ? [...value.slice(1)].map((c) => c + c).join("") : value.slice(1);
+    const hex =
+      value.length === 4
+        ? value
+            .slice(1)
+            .split("")
+            .map((c) => c + c)
+            .join("")
+        : value.slice(1);
     const n = Number.parseInt(hex, 16);
     return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
   }
@@ -140,13 +149,21 @@ export function mixOklab(a: Rgb, b: Rgb, weightA: number): Rgb {
   const x = rgbToOklab(a);
   const y = rgbToOklab(b);
   const t = clamp01(weightA);
-  return oklabToRgb({ l: x.l * t + y.l * (1 - t), a: x.a * t + y.a * (1 - t), b: x.b * t + y.b * (1 - t) });
+  return oklabToRgb({
+    l: x.l * t + y.l * (1 - t),
+    a: x.a * t + y.a * (1 - t),
+    b: x.b * t + y.b * (1 - t),
+  });
 }
 
 /** A colour at `alpha` composited over an opaque surface (what `color-mix(in srgb, c a%, transparent)` paints). */
 export function overSurface(color: Rgb, alpha: number, surface: Rgb): Rgb {
   const t = clamp01(alpha);
-  return { r: color.r * t + surface.r * (1 - t), g: color.g * t + surface.g * (1 - t), b: color.b * t + surface.b * (1 - t) };
+  return {
+    r: color.r * t + surface.r * (1 - t),
+    g: color.g * t + surface.g * (1 - t),
+    b: color.b * t + surface.b * (1 - t),
+  };
 }
 
 // ── Legibility gate ──────────────────────────────────────────────────────────
@@ -155,15 +172,34 @@ export function overSurface(color: Rgb, alpha: number, surface: Rgb): Rgb {
  * Hayzen's fixed course and urgency colours per appearance (styles/theme.css, t3code.css). They never
  * change with the theme, so every theme has to keep them readable.
  */
-const FIXED: Record<ThemeMode, { readonly soft: number; readonly course: Record<string, string>; readonly urgency: Record<string, string> }> = {
+const FIXED: Record<
+  ThemeMode,
+  {
+    readonly soft: number;
+    readonly course: Record<string, string>;
+    readonly urgency: Record<string, string>;
+  }
+> = {
   light: {
     soft: 0.1,
-    course: { moss: "#3f7a2a", plum: "#8a3aa0", denim: "#2756ad", ochre: "#946200", rose: "#b8304f" },
+    course: {
+      moss: "#3f7a2a",
+      plum: "#8a3aa0",
+      denim: "#2756ad",
+      ochre: "#946200",
+      rose: "#b8304f",
+    },
     urgency: { overdue: "oklch(0.505 0.213 27.518)", soon: "oklch(0.555 0.163 48.998)" },
   },
   dark: {
     soft: 0.15,
-    course: { moss: "#95cc72", plum: "#d49ce6", denim: "#8db4f7", ochre: "#e3bd62", rose: "#f29aab" },
+    course: {
+      moss: "#95cc72",
+      plum: "#d49ce6",
+      denim: "#8db4f7",
+      ochre: "#e3bd62",
+      rose: "#f29aab",
+    },
     urgency: { overdue: "oklch(0.704 0.191 22.216)", soon: "oklch(0.828 0.189 84.429)" },
   },
 };
@@ -183,7 +219,12 @@ export const THEME_CHIP_CONTRAST = 3.9;
  * Light textures multiply (their 0.5th-percentile darkest pixel), dark backdrops paint normally (their
  * 99.5th-percentile brightest): the rarest pixels are lone speckles and stars, not a reading surface. Keep in step with the CSS and the images.
  */
-export const THEME_BACKDROP_WORST: Readonly<Record<ThemeBackdrop, { readonly blend: "multiply" | "normal"; readonly color: string; readonly strength: number }>> = {
+export const THEME_BACKDROP_WORST: Readonly<
+  Record<
+    ThemeBackdrop,
+    { readonly blend: "multiply" | "normal"; readonly color: string; readonly strength: number }
+  >
+> = {
   linen: { blend: "multiply", color: "#e3dfda", strength: 0.35 },
   "riso-paper": { blend: "multiply", color: "#f8f7f4", strength: 0.6 },
   "synth-sun": { blend: "normal", color: "#f58180", strength: 0.14 },
@@ -226,7 +267,11 @@ export function derivedMuted(tokens: ThemePackTokens, mode: ThemeMode): Rgb | nu
 }
 
 /** Every text/surface pair a theme has to keep legible, with its ratio. */
-export function themeContrastChecks(tokens: ThemePackTokens, mode: ThemeMode, context: ThemeContrastContext = {}): ReadonlyArray<ThemeContrastCheck> {
+export function themeContrastChecks(
+  tokens: ThemePackTokens,
+  mode: ThemeMode,
+  context: ThemeContrastContext = {},
+): ReadonlyArray<ThemeContrastCheck> {
   const c = (v: string | undefined) => (v ? parseThemeColor(v) : null);
   const canvas = c(tokens.canvas);
   const card = c(tokens.card);
@@ -237,7 +282,8 @@ export function themeContrastChecks(tokens: ThemePackTokens, mode: ThemeMode, co
   const muted = derivedMuted(tokens, mode);
   if (!canvas || !card || !ink || !accent || !accentInk || !onAccent || !muted) return [];
   const out: ThemeContrastCheck[] = [];
-  const add = (label: string, fg: Rgb, bg: Rgb, min: number) => out.push({ mode, label, ratio: contrastRatio(fg, bg), min });
+  const add = (label: string, fg: Rgb, bg: Rgb, min: number) =>
+    out.push({ mode, label, ratio: contrastRatio(fg, bg), min });
   const surfaces: Array<readonly [string, Rgb]> = [
     ["canvas", canvas],
     ["card", card],
@@ -247,7 +293,10 @@ export function themeContrastChecks(tokens: ThemePackTokens, mode: ThemeMode, co
   if (context.backdrop) {
     const worst = THEME_BACKDROP_WORST[context.backdrop];
     const px = parseThemeColor(worst.color)!;
-    const painted = worst.blend === "multiply" ? { r: canvas.r * px.r, g: canvas.g * px.g, b: canvas.b * px.b } : px;
+    const painted =
+      worst.blend === "multiply"
+        ? { r: canvas.r * px.r, g: canvas.g * px.g, b: canvas.b * px.b }
+        : px;
     under = overSurface(painted, worst.strength, under);
   }
   if (context.effects?.some((e) => THEME_TEXTURE_EFFECTS.includes(e))) {
@@ -261,11 +310,21 @@ export function themeContrastChecks(tokens: ThemePackTokens, mode: ThemeMode, co
     const fixed = FIXED[mode];
     for (const [course, value] of Object.entries(fixed.course)) {
       const col = parseThemeColor(value)!;
-      add(`${course} course chip on ${name}`, col, overSurface(col, fixed.soft, surface), THEME_CHIP_CONTRAST);
+      add(
+        `${course} course chip on ${name}`,
+        col,
+        overSurface(col, fixed.soft, surface),
+        THEME_CHIP_CONTRAST,
+      );
     }
     for (const [word, value] of Object.entries(fixed.urgency)) {
       const col = parseThemeColor(value)!;
-      add(`${word} urgency chip on ${name}`, col, overSurface(col, fixed.soft, surface), THEME_CHIP_CONTRAST);
+      add(
+        `${word} urgency chip on ${name}`,
+        col,
+        overSurface(col, fixed.soft, surface),
+        THEME_CHIP_CONTRAST,
+      );
     }
   }
   add("button label on accent", onAccent, accent, THEME_TEXT_CONTRAST);
@@ -275,8 +334,10 @@ export function themeContrastChecks(tokens: ThemePackTokens, mode: ThemeMode, co
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const inList = <T extends string>(list: ReadonlyArray<T>, v: unknown): v is T => typeof v === "string" && (list as ReadonlyArray<string>).includes(v);
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const inList = <T extends string>(list: ReadonlyArray<T>, v: unknown): v is T =>
+  typeof v === "string" && (list as ReadonlyArray<string>).includes(v);
 
 function readTokens(raw: unknown, mode: ThemeMode, errors: string[]): ThemePackTokens | undefined {
   if (raw === undefined) return undefined;
@@ -288,7 +349,8 @@ function readTokens(raw: unknown, mode: ThemeMode, errors: string[]): ThemePackT
   for (const key of THEME_TOKEN_KEYS) {
     const v = raw[key];
     if (v === undefined) {
-      if ((THEME_REQUIRED_TOKEN_KEYS as ReadonlyArray<string>).includes(key)) errors.push(`"${mode}.${key}" is required`);
+      if ((THEME_REQUIRED_TOKEN_KEYS as ReadonlyArray<string>).includes(key))
+        errors.push(`"${mode}.${key}" is required`);
       continue;
     }
     if (!isSafeThemeColor(v) || !parseThemeColor(v)) {
@@ -298,7 +360,8 @@ function readTokens(raw: unknown, mode: ThemeMode, errors: string[]): ThemePackT
     out[key] = v;
   }
   for (const key of Object.keys(raw)) {
-    if (!(THEME_TOKEN_KEYS as ReadonlyArray<string>).includes(key)) errors.push(`"${mode}.${key}" is not a colour Hayzen knows`);
+    if (!(THEME_TOKEN_KEYS as ReadonlyArray<string>).includes(key))
+      errors.push(`"${mode}.${key}" is not a colour Hayzen knows`);
   }
   return out as unknown as ThemePackTokens;
 }
@@ -310,17 +373,26 @@ function readTokens(raw: unknown, mode: ThemeMode, errors: string[]): ThemePackT
 export function validateThemePack(input: unknown): ThemePackResult {
   const errors: string[] = [];
   if (!isRecord(input)) return { ok: false, errors: ["A theme file is a JSON object"] };
-  if (input.hayzenTheme !== THEME_PACK_FORMAT) errors.push(`"hayzenTheme" must be ${THEME_PACK_FORMAT}`);
+  if (input.hayzenTheme !== THEME_PACK_FORMAT)
+    errors.push(`"hayzenTheme" must be ${THEME_PACK_FORMAT}`);
 
   const id = input.id;
-  if (typeof id !== "string" || id.length > THEME_PACK_LIMITS.id || !THEME_PACK_ID_PATTERN.test(id)) {
-    errors.push(`"id" must be lowercase letters, digits and dashes, at most ${THEME_PACK_LIMITS.id} characters`);
+  if (
+    typeof id !== "string" ||
+    id.length > THEME_PACK_LIMITS.id ||
+    !THEME_PACK_ID_PATTERN.test(id)
+  ) {
+    errors.push(
+      `"id" must be lowercase letters, digits and dashes, at most ${THEME_PACK_LIMITS.id} characters`,
+    );
   }
   const text = (key: "name" | "description" | "author", required: boolean): string | undefined => {
     const v = input[key];
     if (v === undefined && !required) return undefined;
     if (!isSafeThemeText(v, THEME_PACK_LIMITS[key])) {
-      errors.push(`"${key}" must be plain text (no < or >), at most ${THEME_PACK_LIMITS[key]} characters`);
+      errors.push(
+        `"${key}" must be plain text (no < or >), at most ${THEME_PACK_LIMITS[key]} characters`,
+      );
       return undefined;
     }
     return v;
@@ -331,29 +403,43 @@ export function validateThemePack(input: unknown): ThemePackResult {
 
   let version: string | undefined;
   if (input.version !== undefined) {
-    if (typeof input.version === "string" && input.version.length <= THEME_PACK_LIMITS.version && THEME_PACK_VERSION_PATTERN.test(input.version)) version = input.version;
+    if (
+      typeof input.version === "string" &&
+      input.version.length <= THEME_PACK_LIMITS.version &&
+      THEME_PACK_VERSION_PATTERN.test(input.version)
+    )
+      version = input.version;
     else errors.push(`"version" must look like 1.0.0`);
   }
 
   let tags: string[] | undefined;
   if (input.tags !== undefined) {
-    if (!Array.isArray(input.tags) || input.tags.length > THEME_PACK_LIMITS.tags || !input.tags.every((t) => isSafeThemeText(t, THEME_PACK_LIMITS.tag))) {
+    if (
+      !Array.isArray(input.tags) ||
+      input.tags.length > THEME_PACK_LIMITS.tags ||
+      !input.tags.every((t) => isSafeThemeText(t, THEME_PACK_LIMITS.tag))
+    ) {
       errors.push(`"tags" must be at most ${THEME_PACK_LIMITS.tags} short words`);
     } else tags = [...(input.tags as string[])];
   }
 
   const light = readTokens(input.light, "light", errors);
   const dark = readTokens(input.dark, "dark", errors);
-  if (input.light === undefined && input.dark === undefined) errors.push(`A theme needs "light" or "dark" colours (or both)`);
+  if (input.light === undefined && input.dark === undefined)
+    errors.push(`A theme needs "light" or "dark" colours (or both)`);
 
   let font: ThemePack["font"];
   if (input.font !== undefined) {
     if (!isRecord(input.font)) errors.push(`"font" must be an object`);
     else {
       const { body, display } = input.font;
-      if (body !== undefined && !inList(THEME_BODY_FONTS, body)) errors.push(`"font.body" must be one of: ${THEME_BODY_FONTS.join(", ")}`);
-      if (display !== undefined && !inList(THEME_DISPLAY_FONTS, display)) errors.push(`"font.display" must be one of: ${THEME_DISPLAY_FONTS.join(", ")}`);
-      for (const key of Object.keys(input.font)) if (key !== "body" && key !== "display") errors.push(`"font.${key}" is not a font setting Hayzen knows`);
+      if (body !== undefined && !inList(THEME_BODY_FONTS, body))
+        errors.push(`"font.body" must be one of: ${THEME_BODY_FONTS.join(", ")}`);
+      if (display !== undefined && !inList(THEME_DISPLAY_FONTS, display))
+        errors.push(`"font.display" must be one of: ${THEME_DISPLAY_FONTS.join(", ")}`);
+      for (const key of Object.keys(input.font))
+        if (key !== "body" && key !== "display")
+          errors.push(`"font.${key}" is not a font setting Hayzen knows`);
       font = {
         ...(inList(THEME_BODY_FONTS, body) ? { body } : {}),
         ...(inList(THEME_DISPLAY_FONTS, display) ? { display } : {}),
@@ -377,10 +463,20 @@ export function validateThemePack(input: unknown): ThemePackResult {
   if (input.effects !== undefined) {
     if (!Array.isArray(input.effects)) errors.push(`"effects" must be a list`);
     else {
-      if (input.effects.length > THEME_PACK_LIMITS.effects) errors.push(`At most ${THEME_PACK_LIMITS.effects} effects`);
+      if (input.effects.length > THEME_PACK_LIMITS.effects)
+        errors.push(`At most ${THEME_PACK_LIMITS.effects} effects`);
       const unknown = input.effects.filter((e) => !inList(THEME_EFFECTS, e));
-      if (unknown.length > 0) errors.push(`Unknown effect${unknown.length > 1 ? "s" : ""}: ${unknown.map((e) => String(e).slice(0, 30)).join(", ")}`);
-      effects = [...new Set(input.effects.filter((e): e is (typeof THEME_EFFECTS)[number] => inList(THEME_EFFECTS, e)))];
+      if (unknown.length > 0)
+        errors.push(
+          `Unknown effect${unknown.length > 1 ? "s" : ""}: ${unknown.map((e) => String(e).slice(0, 30)).join(", ")}`,
+        );
+      effects = [
+        ...new Set(
+          input.effects.filter((e): e is (typeof THEME_EFFECTS)[number] =>
+            inList(THEME_EFFECTS, e),
+          ),
+        ),
+      ];
     }
   }
 
@@ -392,7 +488,9 @@ export function validateThemePack(input: unknown): ThemePackResult {
       if (!tokens) continue;
       for (const check of themeContrastChecks(tokens, mode, { backdrop, effects })) {
         if (check.ratio < check.min) {
-          errors.push(`${mode}: ${check.label} is ${check.ratio.toFixed(2)}:1, needs ${check.min}:1`);
+          errors.push(
+            `${mode}: ${check.label} is ${check.ratio.toFixed(2)}:1, needs ${check.min}:1`,
+          );
         }
       }
     }
@@ -422,7 +520,12 @@ export function validateThemePack(input: unknown): ThemePackResult {
 /** Reads a `.hayzen-theme.json` file's text: size cap first, then JSON, then `validateThemePack`. */
 export function parseThemePackJson(text: string): ThemePackResult {
   if (text.length > THEME_PACK_MAX_FILE_CHARS) {
-    return { ok: false, errors: [`Theme files are at most ${Math.round(THEME_PACK_MAX_FILE_CHARS / 1024)} KB; this one is ${Math.ceil(text.length / 1024)} KB`] };
+    return {
+      ok: false,
+      errors: [
+        `Theme files are at most ${Math.round(THEME_PACK_MAX_FILE_CHARS / 1024)} KB; this one is ${Math.ceil(text.length / 1024)} KB`,
+      ],
+    };
   }
   let raw: unknown;
   try {
@@ -439,7 +542,10 @@ export function serializeThemePack(pack: ThemePack): string {
 }
 
 /** The appearance a theme paints in, given the student's preference: a one-mode theme forces its mode. */
-export function themePackMode(pack: Pick<ThemePack, "light" | "dark">, preferred: ThemeMode): ThemeMode {
+export function themePackMode(
+  pack: Pick<ThemePack, "light" | "dark">,
+  preferred: ThemeMode,
+): ThemeMode {
   if (pack[preferred]) return preferred;
   return pack.dark ? "dark" : "light";
 }

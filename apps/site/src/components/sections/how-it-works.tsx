@@ -29,13 +29,17 @@ export function HowItWorks() {
   return (
     <section id="how" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-24 sm:py-32">
       <p className="eyebrow">How it works</p>
-      <h2 className="mt-3 max-w-2xl font-display text-4xl font-bold text-balance sm:text-5xl">Three steps, then it keeps itself up to date.</h2>
+      <h2 className="mt-3 max-w-2xl font-display text-4xl font-bold text-balance sm:text-5xl">
+        Three steps, then it keeps itself up to date.
+      </h2>
 
       <ol className="mt-14 grid gap-4 md:grid-cols-3">
         {STEPS.map((s) => (
           <li key={s.n} className="card flex flex-col p-6">
             <picture className="block">
-              {s.moving && <source srcSet={s.moving} media="(prefers-reduced-motion: no-preference)" />}
+              {s.moving && (
+                <source srcSet={s.moving} media="(prefers-reduced-motion: no-preference)" />
+              )}
               <img src={s.still} alt="" width={256} height={256} className="mascot -ml-2 w-24" />
             </picture>
             <div className="mt-4 flex items-baseline gap-3">

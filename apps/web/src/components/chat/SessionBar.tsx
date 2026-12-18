@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { ChatMessage, StudyRecord } from "@hayzen/contracts";
 import { studyProgress } from "@hayzen/core";
 import { useNow, useSemester } from "~/state/store";
+import { PROVIDER_SHORT } from "./providers";
 
-export function SessionBar({
+export const SessionBar = memo(function SessionBar({
   messages,
   send,
   disabled,
@@ -18,8 +19,11 @@ export function SessionBar({
   const [error, setError] = useState(false);
   const now = useNow();
   const semester = useSemester();
-  const { plan, schedule, remaining, evidence } = studyProgress(messages, now);
-  const turns = messages.filter((m) => m.usage);
+  const { plan, schedule, remaining, evidence } = useMemo(
+    () => studyProgress(messages, now),
+    [messages, now],
+  );
+  const turns = useMemo(() => messages.filter((m) => m.usage), [messages]);
   if (!turns.length && !plan) return null;
   const next = schedule.find((m) => m.done < m.sections && m.minutes > 0);
   async function advance() {
@@ -44,7 +48,8 @@ export function SessionBar({
   const total = (key: "input" | "output" | "images" | "imageTokens" | "toolErrors") => {
     const known = turns.flatMap((m) => (m.usage?.[key] === undefined ? [] : [m.usage[key]]));
     return known.length
-      ? known.reduce((a, b) => a + b, 0).toLocaleString() + (known.length < turns.length ? " (partial)" : "")
+      ? known.reduce((a, b) => a + b, 0).toLocaleString() +
+          (known.length < turns.length ? " (partial)" : "")
       : "unreported";
   };
   return (
@@ -53,15 +58,20 @@ export function SessionBar({
         {plan
           ? plan.data.title +
             " · " +
-            (next ? next.name + " · section " + (next.done + 1) : remaining === 0 ? "Time up" : "Review")
-          : "Local usage"}
+            (next
+              ? next.name + " · section " + (next.done + 1)
+              : remaining === 0
+                ? "Time up"
+                : "Review")
+          : "Conversation usage"}
         {remaining !== null ? " · " + remaining + " min left" : ""}
       </summary>
       {plan && (
         <div className="space-y-2 pb-3">
           {exam && (
             <span>
-              {exam.courseCode} · {exam.date} {exam.deferral?.status === "submitted" ? "(tentative)" : ""}
+              {exam.courseCode} · {exam.date}{" "}
+              {exam.deferral?.status === "submitted" ? "(tentative)" : ""}
             </span>
           )}
           {schedule.map((m, i) => (
@@ -75,7 +85,8 @@ export function SessionBar({
           ))}
           {evidence.slice(0, 5).map((e) => (
             <p key={e.mode + e.skill}>
-              {e.skill} · {e.mode} · {e.correct ? (e.assisted ? "with help" : "correct") : "needs practice"}
+              {e.skill} · {e.mode} ·{" "}
+              {e.correct ? (e.assisted ? "with help" : "correct") : "needs practice"}
             </p>
           ))}
           {error && <p role="alert">Couldn’t save this section.</p>}
@@ -113,7 +124,9 @@ export function SessionBar({
             </button>
             <button
               disabled={disabled || saving}
-              onClick={() => send("Give me a mock exam using the actual course format and saved weak skills.")}
+              onClick={() =>
+                send("Give me a mock exam using the actual course format and saved weak skills.")
+              }
             >
               Mock exam
             </button>
@@ -121,19 +134,25 @@ export function SessionBar({
         </div>
       )}
       <p>
-        Local only · {total("input")} input tokens · {total("output")} output tokens · {total("images")} images ·{" "}
+        {total("input")} input tokens · {total("output")} output tokens · {total("images")} images ·{" "}
         {total("imageTokens")} image tokens · {total("toolErrors")} tool errors
       </p>
       <p className="py-2">
-        Stored with this conversation. Delete it to clear its usage and progress. Nothing is sent to Hayzen
-        analytics.
+        Totals include every model call. Tool results and chat history can count again on each step.
+        Deleting the chat clears its local usage and study progress. Optional analytics shares
+        aggregate counts.
       </p>
       {turns.map((m, i) => (
         <p key={m.id}>
-          {i + 1}. {m.providerId} / {m.model} · requested effort {m.usage?.effort ?? "default"} ·{" "}
-          {m.usage?.input ?? "?"} in / {m.usage?.output ?? "?"} out
+          {i + 1}. {m.providerId ? (PROVIDER_SHORT[m.providerId] ?? m.providerId) : "?"} / {m.model}{" "}
+          · requested effort {m.usage?.effort ?? "default"} ·{" "}
+          {m.usage?.input?.toLocaleString() ?? "?"} in / {m.usage?.output?.toLocaleString() ?? "?"}{" "}
+          out
+          {m.usage?.cached !== undefined && ` · ${m.usage.cached.toLocaleString()} cached`}
+          {!!m.usage?.toolErrors &&
+            ` · ${m.usage.toolErrors} tool error${m.usage.toolErrors === 1 ? "" : "s"}`}
         </p>
       ))}
     </details>
   );
-}
+});

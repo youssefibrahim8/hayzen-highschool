@@ -39,7 +39,16 @@ export const LAN_MARKER_FILE = "lan-pairing.enabled";
 const LAST_SEEN_PERSIST_INTERVAL_MS = 60 * 1000;
 const DEVICES_FILE = "paired-devices.json";
 
-export const DEVICE_PLATFORMS = ["ipados", "ios", "android", "macos", "windows", "linux", "web", "other"] as const;
+export const DEVICE_PLATFORMS = [
+  "ipados",
+  "ios",
+  "android",
+  "macos",
+  "windows",
+  "linux",
+  "web",
+  "other",
+] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 
 export interface PairingGrant {
@@ -84,7 +93,11 @@ export interface PairingServiceOptions {
 
 export interface PairingService {
   readonly createPairingGrant: () => PairingGrant;
-  readonly redeemPairingGrant: (code: string, deviceName: string, platform: string) => RedeemedDevice;
+  readonly redeemPairingGrant: (
+    code: string,
+    deviceName: string,
+    platform: string,
+  ) => RedeemedDevice;
   /**
    * iOS gives a Home Screen web app its own storage, separate from Safari, so the token Safari
    * redeemed is invisible to the installed app. A paired device mints a one-time install ticket that
@@ -97,7 +110,11 @@ export interface PairingService {
   readonly listDevices: () => ReadonlyArray<PairedDevice>;
   readonly revokeDevice: (deviceId: string) => boolean;
   /** What a screen has open (the desk link). Identity comes from the caller's verified token. */
-  readonly updateDeskView: (input: { readonly deviceId: string; readonly deviceName: string; readonly panes: unknown }) => DeskView;
+  readonly updateDeskView: (input: {
+    readonly deviceId: string;
+    readonly deviceName: string;
+    readonly panes: unknown;
+  }) => DeskView;
   readonly getDeskViews: () => ReadonlyArray<DeskView>;
   readonly subscribeDeskViews: (listener: DeskViewListener) => () => void;
 }
@@ -106,12 +123,17 @@ const sha256 = (value: string): Buffer => createHash("sha256").update(value, "ut
 
 function normalizePlatform(raw: string): DevicePlatform {
   const lower = raw.trim().toLowerCase();
-  return (DEVICE_PLATFORMS as ReadonlyArray<string>).includes(lower) ? (lower as DevicePlatform) : "other";
+  return (DEVICE_PLATFORMS as ReadonlyArray<string>).includes(lower)
+    ? (lower as DevicePlatform)
+    : "other";
 }
 
 function normalizeDeviceName(raw: string): string {
   // Strip control characters; device names are rendered in the desktop UI.
-  const clean = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
+  const clean = raw
+    .replace(/\p{Cc}/gu, "")
+    .trim()
+    .slice(0, 80);
   if (!clean) throw new HayzenRpcError("Invalid", "Device name is required.");
   return clean;
 }
@@ -149,7 +171,10 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
   const grants = new Map<string, number>();
   let failedRedeems = 0;
   /** Install tickets keyed by sha256(ticket) hex. Plaintext tickets are never retained. */
-  const installTickets = new Map<string, { readonly deviceId: string; readonly expiresAt: number }>();
+  const installTickets = new Map<
+    string,
+    { readonly deviceId: string; readonly expiresAt: number }
+  >();
   const devices = new Map<string, StoredDevice>();
   const lastPersistedSeen = new Map<string, number>();
   const cursors = new Map<string, DeskView>();
@@ -159,7 +184,8 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
     try {
       const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<DevicesFile>;
       for (const d of Array.isArray(parsed.devices) ? parsed.devices : []) {
-        if (isStoredDevice(d)) devices.set(d.deviceId, { ...d, platform: normalizePlatform(d.platform) });
+        if (isStoredDevice(d))
+          devices.set(d.deviceId, { ...d, platform: normalizePlatform(d.platform) });
       }
     } catch {
       // Corrupt file: start with no paired devices (they simply re-pair). Never crash startup.
@@ -205,7 +231,9 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
       }
       let code: string;
       do {
-        code = randomInt(0, 10 ** PAIRING_CODE_DIGITS).toString().padStart(PAIRING_CODE_DIGITS, "0");
+        code = randomInt(0, 10 ** PAIRING_CODE_DIGITS)
+          .toString()
+          .padStart(PAIRING_CODE_DIGITS, "0");
       } while (grants.has(sha256(code).toString("hex")));
       const expiresAt = at + ttlMs;
       grants.set(sha256(code).toString("hex"), expiresAt);
@@ -214,7 +242,8 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
 
     redeemPairingGrant(rawCode, deviceName, platform) {
       // Students may type "123 456" or "123-456".
-      const code = typeof rawCode === "string" && rawCode.length <= 32 ? rawCode.replace(/[\s-]/g, "") : "";
+      const code =
+        typeof rawCode === "string" && rawCode.length <= 32 ? rawCode.replace(/[\s-]/g, "") : "";
       if (!PAIRING_CODE_RE.test(code)) {
         throw new HayzenRpcError("Unauthorized", "Invalid or already used pairing code.");
       }
@@ -227,17 +256,26 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
         if (failedRedeems >= MAX_FAILED_REDEEMS) {
           grants.clear();
           failedRedeems = 0;
-          throw new HayzenRpcError("Unauthorized", "Too many wrong codes. Show a new QR code on your computer.");
+          throw new HayzenRpcError(
+            "Unauthorized",
+            "Too many wrong codes. Show a new QR code on your computer.",
+          );
         }
         throw new HayzenRpcError("Unauthorized", "Invalid or already used pairing code.");
       }
       failedRedeems = 0;
       if (expiresAt <= now()) {
-        throw new HayzenRpcError("Unauthorized", "Pairing code expired. Generate a new QR code on the desktop.");
+        throw new HayzenRpcError(
+          "Unauthorized",
+          "Pairing code expired. Generate a new QR code on the desktop.",
+        );
       }
       const name = normalizeDeviceName(deviceName);
       if (devices.size >= MAX_PAIRED_DEVICES) {
-        throw new HayzenRpcError("Conflict", `At most ${MAX_PAIRED_DEVICES} devices can be paired. Revoke one first.`);
+        throw new HayzenRpcError(
+          "Conflict",
+          `At most ${MAX_PAIRED_DEVICES} devices can be paired. Revoke one first.`,
+        );
       }
 
       const deviceId = `dev_${randomBytes(8).toString("hex")}`;
@@ -256,7 +294,10 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
         persist();
       } catch (err) {
         devices.delete(deviceId);
-        throw new HayzenRpcError("Internal", `Could not save paired device: ${err instanceof Error ? err.message : String(err)}`);
+        throw new HayzenRpcError(
+          "Internal",
+          `Could not save paired device: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
       lastPersistedSeen.set(deviceId, now());
       return { deviceId, deviceToken, deviceName: stored.deviceName, platform: stored.platform };
@@ -282,9 +323,13 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
       const entry = installTickets.get(key);
       installTickets.delete(key);
       const existing = entry ? devices.get(entry.deviceId) : undefined;
-      if (!entry || !existing) throw new HayzenRpcError("Unauthorized", "Invalid or already used install link.");
+      if (!entry || !existing)
+        throw new HayzenRpcError("Unauthorized", "Invalid or already used install link.");
       if (entry.expiresAt <= now()) {
-        throw new HayzenRpcError("Unauthorized", "This install link expired. Scan a new QR code from the desktop.");
+        throw new HayzenRpcError(
+          "Unauthorized",
+          "This install link expired. Scan a new QR code from the desktop.",
+        );
       }
       const deviceToken = `hzd_${randomBytes(32).toString("base64url")}`;
       const rotated: StoredDevice = {
@@ -297,9 +342,17 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
         persist();
       } catch (err) {
         devices.set(existing.deviceId, existing);
-        throw new HayzenRpcError("Internal", `Could not save paired device: ${err instanceof Error ? err.message : String(err)}`);
+        throw new HayzenRpcError(
+          "Internal",
+          `Could not save paired device: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
-      return { deviceId: rotated.deviceId, deviceToken, deviceName: rotated.deviceName, platform: rotated.platform };
+      return {
+        deviceId: rotated.deviceId,
+        deviceToken,
+        deviceName: rotated.deviceName,
+        platform: rotated.platform,
+      };
     },
 
     verifyDeviceToken(token) {
@@ -330,7 +383,9 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
     listDevices() {
       return [...devices.values()]
         .map(toPublic)
-        .sort((a, b) => a.pairedAt.localeCompare(b.pairedAt) || a.deviceId.localeCompare(b.deviceId));
+        .sort(
+          (a, b) => a.pairedAt.localeCompare(b.pairedAt) || a.deviceId.localeCompare(b.deviceId),
+        );
     },
 
     revokeDevice(deviceId) {
@@ -343,17 +398,28 @@ export function createPairingService(options: PairingServiceOptions = {}): Pairi
         persist();
       } catch (err) {
         devices.set(deviceId, existing);
-        throw new HayzenRpcError("Internal", `Could not revoke device: ${err instanceof Error ? err.message : String(err)}`);
+        throw new HayzenRpcError(
+          "Internal",
+          `Could not revoke device: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
       return true;
     },
 
     updateDeskView(input) {
       const panes = DeskViewSchema.shape.panes.safeParse(input.panes);
-      if (!panes.success) throw new HayzenRpcError("Invalid", "A desk view needs one or two panes, each with a material and page.");
+      if (!panes.success)
+        throw new HayzenRpcError(
+          "Invalid",
+          "A desk view needs one or two panes, each with a material and page.",
+        );
       const cursor: DeskView = {
         deviceId: input.deviceId,
-        deviceName: input.deviceName.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80) || input.deviceId,
+        deviceName:
+          input.deviceName
+            .replace(/\p{Cc}/gu, "")
+            .trim()
+            .slice(0, 80) || input.deviceId,
         panes: panes.data,
         updatedAt: new Date(now()).toISOString(),
       };
@@ -403,8 +469,11 @@ function isTailscaleIp(address: string): boolean {
   return Number.isInteger(second) && second >= 64 && second <= 127;
 }
 
-function classifyLanInterface(name: string, address: string): { kind: LanAddressKind; label: string; rank: number } {
-  const cleanName = name.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+function classifyLanInterface(
+  name: string,
+  address: string,
+): { kind: LanAddressKind; label: string; rank: number } {
+  const cleanName = name.replace(/\p{Cc}/gu, "").trim();
   if (VIRTUAL_IFACE_RE.test(cleanName)) {
     return { kind: "virtual", label: cleanName || "Virtual", rank: 3 };
   }

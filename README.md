@@ -79,4 +79,4 @@ For hot-reload development (Vite + Electron), see the [Development runbook](./do
 
 ## License
 
-MIT. See [LICENSE](./LICENSE) and [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).
+MIT for the code. See [LICENSE](./LICENSE) and [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md). The Hayzen name, logo and mascot are not covered by the license: see [TRADEMARK.md](./TRADEMARK.md).

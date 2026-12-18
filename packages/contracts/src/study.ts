@@ -72,7 +72,11 @@ export const StudyBlockSchema = z.discriminatedUnion("type", [
       .min(1)
       .max(24),
   }),
-  page.extend({ type: z.literal("figure"), caption: label.optional(), hide: z.array(label).max(10).optional() }),
+  page.extend({
+    type: z.literal("figure"),
+    caption: label.optional(),
+    hide: z.array(label).max(10).optional(),
+  }),
 ]);
 export type StudyBlock = z.infer<typeof StudyBlockSchema>;
 export const StudyRecordSchema = z.object({

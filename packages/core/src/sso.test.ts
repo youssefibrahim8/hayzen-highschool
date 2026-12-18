@@ -17,33 +17,66 @@ import {
 
 describe("SSO URL predicates", () => {
   it("recognizes IdP, MFA, and CAS redirect URLs vs authenticated targets", () => {
-    expect(isSsoIdpUrl("https://cufed.carleton.ca/adfs/ls/?SAMLRequest=abc", "carleton")).toBe(true);
+    expect(isSsoIdpUrl("https://cufed.carleton.ca/adfs/ls/?SAMLRequest=abc", "carleton")).toBe(
+      true,
+    );
     expect(isSsoIdpUrl("https://login.microsoftonline.com/common/oauth2/authorize")).toBe(true);
     expect(isSsoIdpUrl("https://api-1234.duosecurity.com/frame/v4/auth/prompt")).toBe(true);
     expect(isSsoIdpUrl("https://cas6.carleton.ca/cas/wsfedredirect?service=x")).toBe(true);
-    expect(isSsoIdpUrl("https://brightspace.carleton.ca/d2l/login?target=%2fd2l%2fhome", "carleton")).toBe(true);
+    expect(
+      isSsoIdpUrl("https://brightspace.carleton.ca/d2l/login?target=%2fd2l%2fhome", "carleton"),
+    ).toBe(true);
 
     expect(isSsoIdpUrl("https://brightspace.carleton.ca/d2l/home", "carleton")).toBe(false);
-    expect(isSsoIdpUrl("https://central.carleton.ca/prod/twbkwbis.P_GenMenu", "carleton")).toBe(false);
-    expect(isSsoIdpUrl("https://carleton.uachieve.com/selfservice/audit/list.html", "carleton")).toBe(false);
+    expect(isSsoIdpUrl("https://central.carleton.ca/prod/twbkwbis.P_GenMenu", "carleton")).toBe(
+      false,
+    );
+    expect(
+      isSsoIdpUrl("https://carleton.uachieve.com/selfservice/audit/list.html", "carleton"),
+    ).toBe(false);
     expect(isSsoIdpUrl("not-a-url")).toBe(false);
   });
 
   it("distinguishes intermediate SAML/logout bounces from ready portal origins", () => {
-    expect(isSsoBouncePath("https://carleton.uachieve.com/dashboard/saml/login;jsessionid=123")).toBe(true);
-    expect(isSsoBouncePath("https://carleton.uachieve.com/dashboard/general/loginroute.html")).toBe(true);
+    expect(
+      isSsoBouncePath("https://carleton.uachieve.com/dashboard/saml/login;jsessionid=123"),
+    ).toBe(true);
+    expect(isSsoBouncePath("https://carleton.uachieve.com/dashboard/general/loginroute.html")).toBe(
+      true,
+    );
     expect(isSsoBouncePath("https://ssoman.carleton.ca/ssomanager/c/SSB")).toBe(true);
     expect(isSsoLogoutUrl("https://central.carleton.ca/prod/twbkwbis.p_idm_logout")).toBe(true);
     expect(isSsoLogoutUrl("https://cufed.carleton.ca/adfs/ls/?wa=wsignout1.0")).toBe(true);
+    expect(isSsoLogoutUrl("https://central.carleton.ca/prod/twbkwbis.P_%49dm_Logout")).toBe(true);
+    expect(isSsoLogoutUrl("https://central.carleton.ca/prod/twbkwbis.P_%2549dm_Logout")).toBe(true);
+    expect(
+      isSsoLogoutUrl("https://www.uocampus.uottawa.ca/psc/x/EMPLOYEE/SA/c/A.B.GBL?cmd=%6Cogout"),
+    ).toBe(true);
+    expect(isSsoLogoutUrl("https://cufed.carleton.ca/adfs/ls/?wa=wsignout1%2E0")).toBe(true);
+    expect(isSsoLogoutUrl("https://central.carleton.ca/prod/bwskfshd.P_CrseSchd?x=%E0%A4%A")).toBe(
+      true,
+    );
+    expect(
+      isSsoLogoutUrl("https://central.carleton.ca/prod/bwskfshd.P_CrseSchd?term=202630&q=a%20b"),
+    ).toBe(false);
 
     expect(
-      isPortalOriginReady("https://carleton.uachieve.com/selfservice/audit/list.html", "https://carleton.uachieve.com"),
+      isPortalOriginReady(
+        "https://carleton.uachieve.com/selfservice/audit/list.html",
+        "https://carleton.uachieve.com",
+      ),
     ).toBe(true);
     expect(
-      isPortalOriginReady("https://carleton.uachieve.com/dashboard/saml/login", "https://carleton.uachieve.com"),
+      isPortalOriginReady(
+        "https://carleton.uachieve.com/dashboard/saml/login",
+        "https://carleton.uachieve.com",
+      ),
     ).toBe(false);
     expect(
-      isPortalOriginReady("https://central.carleton.ca/prod/twbkwbis.p_idm_logout", "https://central.carleton.ca"),
+      isPortalOriginReady(
+        "https://central.carleton.ca/prod/twbkwbis.p_idm_logout",
+        "https://central.carleton.ca",
+      ),
     ).toBe(false);
     expect(
       isPortalOriginReady("https://cufed.carleton.ca/adfs/ls/", "https://central.carleton.ca"),
@@ -51,14 +84,51 @@ describe("SSO URL predicates", () => {
   });
 
   it("checks Brightspace login URLs and per-platform sign-in completion URLs", () => {
-    expect(isBrightspaceLoginUrl("https://brightspace.carleton.ca/d2l/login?sessionExpired=0", "carleton")).toBe(true);
-    expect(isBrightspaceLoginUrl("https://brightspace.carleton.ca/d2l/home", "carleton")).toBe(false);
+    expect(
+      isBrightspaceLoginUrl(
+        "https://brightspace.carleton.ca/d2l/login?sessionExpired=0",
+        "carleton",
+      ),
+    ).toBe(true);
+    expect(isBrightspaceLoginUrl("https://brightspace.carleton.ca/d2l/home", "carleton")).toBe(
+      false,
+    );
 
-    expect(isPlatformSignInCompleteUrl("https://brightspace.carleton.ca/d2l/home", "carleton", "brightspace")).toBe(true);
-    expect(isPlatformSignInCompleteUrl("https://central.carleton.ca/prod/twbkwbis.P_GenMenu", "carleton", "banner_sis")).toBe(true);
-    expect(isPlatformSignInCompleteUrl("https://central.carleton.ca/prod/twbkwbis.p_idm_logout", "carleton", "banner_sis")).toBe(false);
-    expect(isPlatformSignInCompleteUrl("https://carleton.uachieve.com/selfservice/audit/list.html", "carleton", "uachieve_audit")).toBe(true);
-    expect(isPlatformSignInCompleteUrl("https://uottawa.brightspace.com/d2l/home", "uottawa", "banner_sis")).toBe(false);
+    expect(
+      isPlatformSignInCompleteUrl(
+        "https://brightspace.carleton.ca/d2l/home",
+        "carleton",
+        "brightspace",
+      ),
+    ).toBe(true);
+    expect(
+      isPlatformSignInCompleteUrl(
+        "https://central.carleton.ca/prod/twbkwbis.P_GenMenu",
+        "carleton",
+        "banner_sis",
+      ),
+    ).toBe(true);
+    expect(
+      isPlatformSignInCompleteUrl(
+        "https://central.carleton.ca/prod/twbkwbis.p_idm_logout",
+        "carleton",
+        "banner_sis",
+      ),
+    ).toBe(false);
+    expect(
+      isPlatformSignInCompleteUrl(
+        "https://carleton.uachieve.com/selfservice/audit/list.html",
+        "carleton",
+        "uachieve_audit",
+      ),
+    ).toBe(true);
+    expect(
+      isPlatformSignInCompleteUrl(
+        "https://uottawa.brightspace.com/d2l/home",
+        "uottawa",
+        "banner_sis",
+      ),
+    ).toBe(false);
   });
 });
 
@@ -170,7 +240,11 @@ describe("connection state transitions & concurrency", () => {
       "uachieve_audit",
     ]);
     // uOttawa: Brightspace + uoCampus (PeopleSoft) in the SIS row + My Academic Requirements in the audit row.
-    expect(configuredProvidersForUniversity("uottawa")).toEqual(["brightspace", "banner_sis", "uachieve_audit"]);
+    expect(configuredProvidersForUniversity("uottawa")).toEqual([
+      "brightspace",
+      "banner_sis",
+      "uachieve_audit",
+    ]);
   });
 
   it("transitions connections truthfully across connected, needs_reauth, error, and not_configured", () => {

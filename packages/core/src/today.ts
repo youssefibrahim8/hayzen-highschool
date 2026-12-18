@@ -64,16 +64,65 @@ export interface TodaySnapshot {
   readonly openTasks: ReadonlyArray<Task>;
 }
 
-/** True if `due` is strictly in the past relative to `now` in the assessment's timezone. */
-export function isDueAtInPast(due: DueAt, now: Date, tz = DEFAULT_TIMEZONE): boolean {
+type LocalDateLookup = (targetTz: string) => string;
+
+function isDueAtInPastFast(
+  due: DueAt,
+  nowMs: number,
+  tz: string,
+  getLocalDate: LocalDateLookup,
+): boolean {
   if (!due.dateOnly && due.instant) {
     const ms = Date.parse(due.instant);
-    if (Number.isFinite(ms)) return ms < now.getTime();
+    if (Number.isFinite(ms)) return ms < nowMs;
   }
-  const localNow = getLocalParts(now, due.tz || tz);
+  const localDate = getLocalDate(due.tz || tz);
   const targetDate = dueCalendarDate(due);
-  const days = diffCalendarDays(localNow.date, targetDate);
-  return days < 0;
+  return diffCalendarDays(localDate, targetDate) < 0;
+}
+
+/** True if `due` is strictly in the past relative to `now` in the assessment's timezone. */
+export function isDueAtInPast(due: DueAt, now: Date, tz = DEFAULT_TIMEZONE): boolean {
+  return isDueAtInPastFast(due, now.getTime(), tz, (t) => getLocalParts(now, t).date);
+}
+
+function isAssessmentMissedFast(
+  assessment: Assessment,
+  nowMs: number,
+  tz: string,
+  lateWindowDays: number,
+  getLocalDate: LocalDateLookup,
+  precomputedDays?: number,
+): boolean {
+  if (assessment.state === "missed") return true;
+  if (
+    assessment.state === "graded" ||
+    assessment.state === "submitted" ||
+    assessment.state === "excused" ||
+    assessment.score !== null
+  ) {
+    return false;
+  }
+
+  if (!assessment.due) {
+    if (assessment.submittable === false) return true;
+    if (assessment.closesAt && isDueAtInPastFast(assessment.closesAt, nowMs, tz, getLocalDate))
+      return true;
+    return false;
+  }
+
+  if (!isDueAtInPastFast(assessment.due, nowMs, tz, getLocalDate)) return false;
+
+  if (assessment.submittable === false) return true;
+  if (assessment.closesAt) {
+    return isDueAtInPastFast(assessment.closesAt, nowMs, tz, getLocalDate);
+  }
+  if (assessment.submittable === true) return false;
+
+  const days =
+    precomputedDays ??
+    diffCalendarDays(getLocalDate(assessment.due.tz || tz), dueCalendarDate(assessment.due));
+  return -days > lateWindowDays;
 }
 
 /**
@@ -90,34 +139,13 @@ export function isAssessmentMissed(
   tz = DEFAULT_TIMEZONE,
   lateWindowDays = DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
 ): boolean {
-  if (assessment.state === "missed") return true;
-  if (
-    assessment.state === "graded" ||
-    assessment.state === "submitted" ||
-    assessment.state === "excused" ||
-    assessment.score !== null
-  ) {
-    return false;
-  }
-
-  if (!assessment.due) {
-    if (assessment.submittable === false) return true;
-    if (assessment.closesAt && isDueAtInPast(assessment.closesAt, now, tz)) return true;
-    return false;
-  }
-
-  if (!isDueAtInPast(assessment.due, now, tz)) return false;
-
-  if (assessment.submittable === false) return true;
-  if (assessment.closesAt) {
-    return isDueAtInPast(assessment.closesAt, now, tz);
-  }
-  if (assessment.submittable === true) return false;
-
-  const localNow = getLocalParts(now, assessment.due.tz || tz);
-  const dueDate = dueCalendarDate(assessment.due);
-  const daysPast = -diffCalendarDays(localNow.date, dueDate);
-  return daysPast > lateWindowDays;
+  return isAssessmentMissedFast(
+    assessment,
+    now.getTime(),
+    tz,
+    lateWindowDays,
+    (t) => getLocalParts(now, t).date,
+  );
 }
 
 /** Resolve the effective state of an assessment at `now` (promoting expired past-due items to `"missed"`). */
@@ -131,14 +159,15 @@ export function resolveEffectiveAssessmentState(
   return assessment.state;
 }
 
-export function classifyUrgency(
+function classifyUrgencyFast(
   assessment: Assessment,
-  now: Date,
-  tz = DEFAULT_TIMEZONE,
-  lateWindowDays = DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
+  nowMs: number,
+  tz: string,
+  lateWindowDays: number,
+  getLocalDate: LocalDateLookup,
 ): UrgencyClassification {
   if (!assessment.due) {
-    const missed = isAssessmentMissed(assessment, now, tz, lateWindowDays);
+    const missed = isAssessmentMissedFast(assessment, nowMs, tz, lateWindowDays, getLocalDate);
     return {
       urgency: "no_date",
       status: missed ? "missed" : "no_date",
@@ -147,11 +176,11 @@ export function classifyUrgency(
     };
   }
 
-  const localNow = getLocalParts(now, assessment.due.tz || tz);
+  const localDate = getLocalDate(assessment.due.tz || tz);
   const dueDate = dueCalendarDate(assessment.due);
-  const days = diffCalendarDays(localNow.date, dueDate);
+  const days = diffCalendarDays(localDate, dueDate);
 
-  if (isAssessmentMissed(assessment, now, tz, lateWindowDays)) {
+  if (isAssessmentMissedFast(assessment, nowMs, tz, lateWindowDays, getLocalDate, days)) {
     return { urgency: "no_date", status: "missed", missed: true, daysUntil: days };
   }
 
@@ -159,7 +188,7 @@ export function classifyUrgency(
   if (days === 0) {
     if (!assessment.due.dateOnly && assessment.due.instant) {
       const dueMs = Date.parse(assessment.due.instant);
-      if (Number.isFinite(dueMs) && dueMs < now.getTime()) {
+      if (Number.isFinite(dueMs) && dueMs < nowMs) {
         return { urgency: "overdue", status: "overdue", missed: false, daysUntil: 0 };
       }
     }
@@ -167,6 +196,24 @@ export function classifyUrgency(
   }
   if (days <= 3) return { urgency: "due_soon", status: "due_soon", missed: false, daysUntil: days };
   return { urgency: "upcoming", status: "upcoming", missed: false, daysUntil: days };
+}
+
+export function classifyUrgency(
+  assessment: Assessment,
+  now: Date,
+  tz = DEFAULT_TIMEZONE,
+  lateWindowDays = DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
+): UrgencyClassification {
+  const localDateCache = new Map<string, string>();
+  const getLocalDate: LocalDateLookup = (targetTz) => {
+    let d = localDateCache.get(targetTz);
+    if (d === undefined) {
+      d = getLocalParts(now, targetTz).date;
+      localDateCache.set(targetTz, d);
+    }
+    return d;
+  };
+  return classifyUrgencyFast(assessment, now.getTime(), tz, lateWindowDays, getLocalDate);
 }
 
 /**
@@ -179,6 +226,16 @@ export function selectToday(
   tz = DEFAULT_TIMEZONE,
 ): TodaySnapshot {
   const local = getLocalParts(now, tz);
+  const nowMs = now.getTime();
+  const localDateByTz = new Map<string, string>([[tz, local.date]]);
+  const getLocalDate: LocalDateLookup = (targetTz) => {
+    let d = localDateByTz.get(targetTz);
+    if (d === undefined) {
+      d = getLocalParts(now, targetTz).date;
+      localDateByTz.set(targetTz, d);
+    }
+    return d;
+  };
   const coursesById = new Map(semester.courses.map((c) => [c.id, c]));
 
   const todayMeetings: TodayMeeting[] = semester.meetings
@@ -206,51 +263,66 @@ export function selectToday(
     todayMeetings.find((m) => m.status === "upcoming") ??
     null;
 
-  const unfinishedAssessments = semester.assessments
-    .filter(
-      (a) =>
-        a.score === null &&
-        (a.state === "upcoming" || a.state === "missing" || a.state === "missed"),
-    )
-    .map((assessment) => {
-      const { urgency, status, missed, daysUntil } = classifyUrgency(assessment, now, tz);
-      return {
+  const unfinishedKeyed: Array<{ item: RankedAssessment; sortKey: number }> = [];
+  for (const assessment of semester.assessments) {
+    if (
+      assessment.score !== null ||
+      (assessment.state !== "upcoming" &&
+        assessment.state !== "missing" &&
+        assessment.state !== "missed")
+    ) {
+      continue;
+    }
+    const { urgency, status, missed, daysUntil } = classifyUrgencyFast(
+      assessment,
+      nowMs,
+      tz,
+      DEFAULT_LATE_SUBMISSION_WINDOW_DAYS,
+      getLocalDate,
+    );
+    unfinishedKeyed.push({
+      item: {
         assessment,
         course: coursesById.get(assessment.courseId),
         urgency,
         status,
         missed,
         daysUntil,
-      };
-    })
-    .sort((a, b) => dueSortKeyMs(a.assessment.due) - dueSortKeyMs(b.assessment.due));
-
-  const missedAssessments = unfinishedAssessments
-    .filter((item) => item.missed)
-    .sort((a, b) => {
-      const aHasDue = Boolean(a.assessment.due);
-      const bHasDue = Boolean(b.assessment.due);
-      if (aHasDue !== bHasDue) return aHasDue ? -1 : 1;
-      return dueSortKeyMs(b.assessment.due) - dueSortKeyMs(a.assessment.due);
+      },
+      sortKey: dueSortKeyMs(assessment.due),
     });
+  }
+  unfinishedKeyed.sort((a, b) => a.sortKey - b.sortKey);
 
-  const activeAssessments = unfinishedAssessments.filter((item) => !item.missed);
+  const missedKeyed = unfinishedKeyed.filter((entry) => entry.item.missed);
+  missedKeyed.sort((a, b) => {
+    const aHasDue = Boolean(a.item.assessment.due);
+    const bHasDue = Boolean(b.item.assessment.due);
+    if (aHasDue !== bHasDue) return aHasDue ? -1 : 1;
+    return b.sortKey - a.sortKey;
+  });
+  const missedAssessments = missedKeyed.map((e) => e.item);
 
-  const urgentAssessments = activeAssessments.filter(
-    (item) =>
-      item.urgency === "overdue" || item.urgency === "due_today" || item.urgency === "due_soon",
-  );
-  const upcomingAssessments = activeAssessments.filter(
-    (item) => item.urgency === "upcoming" || item.urgency === "no_date",
-  );
+  const urgentAssessments: RankedAssessment[] = [];
+  const upcomingAssessments: RankedAssessment[] = [];
+  for (const { item } of unfinishedKeyed) {
+    if (item.missed) continue;
+    if (item.urgency === "overdue" || item.urgency === "due_today" || item.urgency === "due_soon") {
+      urgentAssessments.push(item);
+    } else if (item.urgency === "upcoming" || item.urgency === "no_date") {
+      upcomingAssessments.push(item);
+    }
+  }
 
   const pendingChanges = semester.changes
     .filter((c) => c.status === "pending")
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
-  const openTasks = semester.tasks
+  const openTaskKeyed = semester.tasks
     .filter((t) => !t.done)
-    .sort((a, b) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due));
+    .map((task) => ({ task, sortKey: dueSortKeyMs(task.due) }));
+  openTaskKeyed.sort((a, b) => a.sortKey - b.sortKey);
+  const openTasks = openTaskKeyed.map((e) => e.task);
 
   return {
     localDate: local.date,

@@ -1,6 +1,11 @@
 import type { ChatContextItem, CourseMaterial, MaterialId, SemesterView } from "@hayzen/contracts";
 import { getLocalParts, selectToday } from "@hayzen/core";
-import { assessmentContextItem, courseContextItem, examContextItem, materialContextItem } from "./studyContext";
+import {
+  assessmentContextItem,
+  courseContextItem,
+  examContextItem,
+  materialContextItem,
+} from "./studyContext";
 
 export interface AttachOption {
   readonly key: string;
@@ -23,7 +28,13 @@ const MAX_LISTED = 10;
 
 function fileOption(m: CourseMaterial, semester: SemesterView, hint?: string): AttachOption {
   const course = semester.courses.find((c) => c.id === m.courseId);
-  return { key: `material:${m.id}`, item: materialContextItem(m, course), title: m.title, code: course?.code, hint };
+  return {
+    key: `material:${m.id}`,
+    item: materialContextItem(m, course),
+    title: m.title,
+    code: course?.code,
+    hint,
+  };
 }
 
 /**
@@ -42,10 +53,14 @@ export function attachMenuModel(input: {
   const snap = selectToday(semester, now, tz);
   const today = getLocalParts(now, tz).date;
 
-  const lectures = materials.filter((m) => m.sourceKind !== "notebook").toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const lectures = materials
+    .filter((m) => m.sourceKind !== "notebook")
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   const recent = materials.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-  const due = [...snap.urgentAssessments, ...snap.upcomingAssessments].filter((r) => r.assessment.due && !r.missed);
+  const due = [...snap.urgentAssessments, ...snap.upcomingAssessments].filter(
+    (r) => r.assessment.due && !r.missed,
+  );
   const deadlines: AttachOption[] = due.map((r) => ({
     key: `assessment:${r.assessment.id}`,
     item: assessmentContextItem(r.assessment, r.course),
@@ -56,24 +71,44 @@ export function attachMenuModel(input: {
   const exams: AttachOption[] = (semester.exams ?? [])
     .filter((e) => e.date >= today)
     .toSorted((a, b) => a.date.localeCompare(b.date))
-    .map((e) => ({ key: `exam:${e.id}`, item: examContextItem(e), title: `${e.examType} exam`, code: e.courseCode, hint: e.date }));
+    .map((e) => ({
+      key: `exam:${e.id}`,
+      item: examContextItem(e),
+      title: `${e.examType} exam`,
+      code: e.courseCode,
+      hint: e.date,
+    }));
 
   const suggested: AttachOption[] = [];
   const open = openMaterialId ? materials.find((m) => m.id === openMaterialId) : undefined;
   if (open) suggested.push(fileOption(open, semester, "Open now"));
   const cls = snap.nextClass;
   const classLecture = cls ? lectures.find((m) => m.courseId === cls.course?.id) : undefined;
-  if (cls && classLecture) suggested.push(fileOption(classLecture, semester, cls.status === "in_progress" ? "In class now" : "Next class"));
+  if (cls && classLecture)
+    suggested.push(
+      fileOption(
+        classLecture,
+        semester,
+        cls.status === "in_progress" ? "In class now" : "Next class",
+      ),
+    );
   const firstDue = deadlines[0];
   if (firstDue) suggested.push(firstDue);
 
   const seen = new Set<string>();
-  const uniqueSuggested = suggested.filter((o) => (seen.has(o.key) ? false : (seen.add(o.key), true))).slice(0, MAX_SUGGESTED);
+  const uniqueSuggested = suggested
+    .filter((o) => (seen.has(o.key) ? false : (seen.add(o.key), true)))
+    .slice(0, MAX_SUGGESTED);
 
   return {
     suggested: uniqueSuggested,
     files: recent.slice(0, MAX_LISTED).map((m) => fileOption(m, semester)),
     deadlines: [...deadlines, ...exams].slice(0, MAX_LISTED),
-    courses: semester.courses.map((c) => ({ key: `course:${c.id}`, item: courseContextItem(c), title: c.name, code: c.code })),
+    courses: semester.courses.map((c) => ({
+      key: `course:${c.id}`,
+      item: courseContextItem(c),
+      title: c.name,
+      code: c.code,
+    })),
   };
 }

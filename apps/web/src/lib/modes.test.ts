@@ -7,7 +7,15 @@ describe("modeOf", () => {
   });
 
   it("puts every semester page in Plan", () => {
-    for (const path of ["/", "/calendar", "/courses", "/courses/c1", "/degree", "/inbox", "/settings"]) {
+    for (const path of [
+      "/",
+      "/calendar",
+      "/courses",
+      "/courses/c1",
+      "/degree",
+      "/inbox",
+      "/settings",
+    ]) {
       expect(modeOf(path)).toBe("plan");
     }
   });

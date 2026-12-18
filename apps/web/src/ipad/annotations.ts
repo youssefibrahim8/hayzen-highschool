@@ -1,9 +1,17 @@
-import type { AnnotationId, CourseId, MaterialAnnotation, MaterialId, RpcInput } from "@hayzen/contracts";
+import type {
+  AnnotationId,
+  CourseId,
+  MaterialAnnotation,
+  MaterialId,
+  RpcInput,
+} from "@hayzen/contracts";
 import { useCallback, useSyncExternalStore } from "react";
 import { isUnavailable, type RpcTransport } from "~/rpc/client";
 
 type UpsertInput = RpcInput<"annotations.upsert">;
-type QueueItem = { readonly op: "upsert"; readonly params: UpsertInput } | { readonly op: "delete"; readonly id: string; readonly materialId: string };
+type QueueItem =
+  | { readonly op: "upsert"; readonly params: UpsertInput }
+  | { readonly op: "delete"; readonly id: string; readonly materialId: string };
 
 const QUEUE_KEY = "hayzen.ipad.pendingInk";
 const EMPTY: ReadonlyArray<MaterialAnnotation> = [];
@@ -19,7 +27,10 @@ function loadQueue(): QueueItem[] {
 }
 
 function newId(): AnnotationId {
-  const rand = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  const rand =
+    typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
   return `ann_${rand.replace(/-/g, "").slice(0, 16)}` as AnnotationId;
 }
 
@@ -29,7 +40,15 @@ function newId(): AnnotationId {
  * written in a dead zone of the lecture hall isn't lost.
  */
 export class AnnotationSync {
-  private readonly docs = new Map<string, { items: Map<string, MaterialAnnotation>; snapshot: ReadonlyArray<MaterialAnnotation>; listeners: Set<() => void>; stop: (() => void) | null }>();
+  private readonly docs = new Map<
+    string,
+    {
+      items: Map<string, MaterialAnnotation>;
+      snapshot: ReadonlyArray<MaterialAnnotation>;
+      listeners: Set<() => void>;
+      stop: (() => void) | null;
+    }
+  >();
   private queue: QueueItem[] = loadQueue();
   private flushing = false;
   /** The write the desktop is handling right now; it can't be taken back out of the queue. */
@@ -79,11 +98,15 @@ export class AnnotationSync {
     d.listeners.add(listener);
     if (!d.stop) {
       void this.reload(materialId);
-      d.stop = this.transport.subscribe("annotations.subscribe", { materialId: materialId as MaterialId }, (op) => {
-        if (op.opType === "delete") d.items.delete(op.annotationId);
-        else if (op.annotation) d.items.set(op.annotation.id, op.annotation);
-        this.emit(materialId);
-      });
+      d.stop = this.transport.subscribe(
+        "annotations.subscribe",
+        { materialId: materialId as MaterialId },
+        (op) => {
+          if (op.opType === "delete") d.items.delete(op.annotationId);
+          else if (op.annotation) d.items.set(op.annotation.id, op.annotation);
+          this.emit(materialId);
+        },
+      );
     }
     return () => {
       d.listeners.delete(listener);
@@ -96,12 +119,15 @@ export class AnnotationSync {
 
   private async reload(materialId: string): Promise<void> {
     try {
-      const list = await this.transport.call("annotations.list", { materialId: materialId as MaterialId });
+      const list = await this.transport.call("annotations.list", {
+        materialId: materialId as MaterialId,
+      });
       const d = this.doc(materialId);
       d.items = new Map(list.map((a) => [a.id, a]));
       // Writes still waiting for the desktop stay on the page.
       for (const q of this.queue) {
-        if (q.op === "upsert" && q.params.materialId === materialId && q.params.id) d.items.set(q.params.id, this.optimistic(q.params));
+        if (q.op === "upsert" && q.params.materialId === materialId && q.params.id)
+          d.items.set(q.params.id, this.optimistic(q.params));
         if (q.op === "delete" && q.materialId === materialId) d.items.delete(q.id);
       }
       this.emit(materialId);
@@ -148,7 +174,9 @@ export class AnnotationSync {
     const unsent = (q: QueueItem) => q !== this.inFlight && q.op === "upsert" && q.params.id === id;
     const before = this.queue.length;
     this.queue = this.queue.filter((q) => !unsent(q));
-    const reachedDesktop = this.queue.length === before || (this.inFlight?.op === "upsert" && this.inFlight.params.id === id);
+    const reachedDesktop =
+      this.queue.length === before ||
+      (this.inFlight?.op === "upsert" && this.inFlight.params.id === id);
     if (reachedDesktop) this.enqueue({ op: "delete", id, materialId });
     else this.persist();
   }
@@ -193,8 +221,14 @@ export class AnnotationSync {
   }
 }
 
-export function useAnnotations(sync: AnnotationSync, materialId: string | null): ReadonlyArray<MaterialAnnotation> {
-  const subscribe = useCallback((cb: () => void) => (materialId ? sync.watch(materialId, cb) : () => undefined), [sync, materialId]);
+export function useAnnotations(
+  sync: AnnotationSync,
+  materialId: string | null,
+): ReadonlyArray<MaterialAnnotation> {
+  const subscribe = useCallback(
+    (cb: () => void) => (materialId ? sync.watch(materialId, cb) : () => undefined),
+    [sync, materialId],
+  );
   return useSyncExternalStore(subscribe, () => (materialId ? sync.snapshot(materialId) : EMPTY));
 }
 
@@ -202,4 +236,3 @@ export function usePendingCount(sync: AnnotationSync): number {
   const subscribe = useCallback((cb: () => void) => sync.onQueue(cb), [sync]);
   return useSyncExternalStore(subscribe, () => sync.pending);
 }
-

@@ -8,6 +8,7 @@ import type {
   SourceId,
   ThreadId,
 } from "@hayzen/contracts";
+import { createDemoSemester } from "@hayzen/core";
 import { MockLanguageModelV2, simulateReadableStream } from "ai/test";
 import type { LanguageModel } from "ai";
 import { describe, expect, it, vi } from "vitest";
@@ -15,7 +16,10 @@ import type { SecretStore, SemesterStore } from "../interfaces.js";
 import { CHATGPT_SECRET_KEY } from "./chatgpt-oauth.js";
 import { createAiService, providerKeySecret } from "./service.js";
 import { createLanguageModel, type ModelFactory } from "./providers.js";
-import { parseCliToolCall, effortArgs } from "./local-cli.js";
+import { parseCliToolCall, effortArgs, streamLocalCliChat } from "./local-cli.js";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 type Meta = {
   id: AiProviderId;
@@ -50,7 +54,12 @@ function fakeStore() {
       return rest;
     },
     async saveProviderMeta(id: AiProviderId, meta: Omit<Meta, "id">) {
-      const clean: Meta = { id, enabled: meta.enabled, isDefault: meta.isDefault, model: meta.model };
+      const clean: Meta = {
+        id,
+        enabled: meta.enabled,
+        isDefault: meta.isDefault,
+        model: meta.model,
+      };
       if (meta.baseUrl !== undefined) clean.baseUrl = meta.baseUrl;
       if (meta.accountEmail !== undefined) clean.accountEmail = meta.accountEmail;
       if (meta.isDefault) for (const other of metas.values()) other.isDefault = false;
@@ -111,11 +120,12 @@ async function collect(iter: AsyncIterable<ChatEvent>): Promise<ChatEvent[]> {
 }
 
 const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
-type StreamPart = Awaited<ReturnType<MockLanguageModelV2["doStream"]>> extends {
-  stream: ReadableStream<infer Part>;
-}
-  ? Part
-  : never;
+type StreamPart =
+  Awaited<ReturnType<MockLanguageModelV2["doStream"]>> extends {
+    stream: ReadableStream<infer Part>;
+  }
+    ? Part
+    : never;
 
 /** Step 1 calls get_source(src_real); step 2 answers citing a real and a fabricated source. */
 function scriptedModel(): ModelFactory {
@@ -139,7 +149,11 @@ function scriptedModel(): ModelFactory {
             : [
                 { type: "text-start", id: "t1" },
                 { type: "text-delta", id: "t1", delta: "The midterm is worth 25% [S:src_real]" },
-                { type: "text-delta", id: "t1", delta: " and the final is open book [S:src_fake]." },
+                {
+                  type: "text-delta",
+                  id: "t1",
+                  delta: " and the final is open book [S:src_fake].",
+                },
                 { type: "text-end", id: "t1" },
                 { type: "finish", finishReason: "stop", usage },
               ];
@@ -152,14 +166,17 @@ describe("AiService providers", () => {
   it("keeps Claude available when Gemini stalls and another credential read fails", async () => {
     const { store } = fakeStore();
     const secrets = memorySecrets();
-    const ai = createAiService({ store, secrets: {
-      ...secrets,
-      async get(key) {
-        if (key === providerKeySecret("gemini")) return new Promise<never>(() => {});
-        if (key === providerKeySecret("anthropic")) throw new Error("keychain unavailable");
-        return secrets.get(key);
+    const ai = createAiService({
+      store,
+      secrets: {
+        ...secrets,
+        async get(key) {
+          if (key === providerKeySecret("gemini")) return new Promise<never>(() => {});
+          if (key === providerKeySecret("anthropic")) throw new Error("keychain unavailable");
+          return secrets.get(key);
+        },
       },
-    } });
+    });
     await ai.saveProvider({ id: "claude_cli", enabled: true });
     vi.useFakeTimers();
     try {
@@ -167,8 +184,11 @@ describe("AiService providers", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       const list = await listing;
       expect(list).toHaveLength(8);
-      expect(list.find(p => p.id === "claude_cli")).toMatchObject({ enabled: true, isDefault: true });
-      expect(list.filter(p => p.unavailable).map(p => p.id)).toEqual(["anthropic", "gemini"]);
+      expect(list.find((p) => p.id === "claude_cli")).toMatchObject({
+        enabled: true,
+        isDefault: true,
+      });
+      expect(list.filter((p) => p.unavailable).map((p) => p.id)).toEqual(["anthropic", "gemini"]);
     } finally {
       vi.useRealTimers();
     }
@@ -177,38 +197,72 @@ describe("AiService providers", () => {
   it("uses only visible ChatGPT models in account order and sends the selected slug", async () => {
     const { store } = fakeStore();
     const secrets = memorySecrets();
-    secrets.data.set(CHATGPT_SECRET_KEY, JSON.stringify({
-      clientId: "test", accessToken: "fake-access", expiresAt: Date.now() + 3_600_000,
-    }));
-    await store.saveProviderMeta("chatgpt_oauth", { enabled: true, isDefault: true, model: "gpt-5-mini" });
-    const fetch = vi.fn(async () => Response.json({ models: [
-      { slug: "hidden", visibility: "hide" },
-      { slug: "test-b", display_name: "First", visibility: "list" },
-      { slug: "test-a", display_name: "Second", visibility: "list" },
-      { slug: "test-b", visibility: "list" },
-      { id: "wrong-shape" },
-    ] }));
+    secrets.data.set(
+      CHATGPT_SECRET_KEY,
+      JSON.stringify({
+        clientId: "test",
+        accessToken: "fake-access",
+        expiresAt: Date.now() + 3_600_000,
+      }),
+    );
+    await store.saveProviderMeta("chatgpt_oauth", {
+      enabled: true,
+      isDefault: true,
+      model: "gpt-5-mini",
+    });
+    const fetch = vi.fn(async () =>
+      Response.json({
+        models: [
+          { slug: "hidden", visibility: "hide" },
+          { slug: "test-b", display_name: "First", visibility: "list" },
+          { slug: "test-a", display_name: "Second", visibility: "list" },
+          { slug: "test-b", visibility: "list" },
+          { id: "wrong-shape" },
+        ],
+      }),
+    );
     const modelFactory = vi.fn(scriptedModel());
     const ai = createAiService({ store, secrets, fetch, modelFactory });
     expect((await ai.listProviders())[0]?.model).toBe("default");
     expect(fetch).not.toHaveBeenCalled();
     const catalog = await ai.testProvider("chatgpt_oauth");
-    expect(catalog).toMatchObject({ ok: true, models: ["test-b", "test-a"], modelNames: { "test-b": "First", "test-a": "Second" } });
-    expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/models", expect.objectContaining({
-      headers: expect.objectContaining({ authorization: "Bearer fake-access" }),
-    }));
+    expect(catalog).toMatchObject({
+      ok: true,
+      models: ["test-b", "test-a"],
+      modelNames: { "test-b": "First", "test-a": "Second" },
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.openai.com/v1/models",
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: "Bearer fake-access" }),
+      }),
+    );
     expect(JSON.stringify(catalog)).not.toContain("fake-access");
     for (const model of [undefined, "test-a"]) {
-      await collect(ai.streamChat({ prompt: "hello", ...(model ? { model } : {}) }, new AbortController().signal));
-      expect(modelFactory).toHaveBeenLastCalledWith(expect.objectContaining({ model: model ?? "test-b" }));
+      await collect(
+        ai.streamChat(
+          { prompt: "hello", ...(model ? { model } : {}) },
+          new AbortController().signal,
+        ),
+      );
+      expect(modelFactory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: model ?? "test-b" }),
+      );
     }
     fetch.mockImplementation(async () => new Response(null, { status: 503 }));
-    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: false, models: ["test-b", "test-a"] });
+    expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({
+      ok: false,
+      models: ["test-b", "test-a"],
+    });
     fetch.mockImplementation(async () => new Response(null, { status: 403 }));
     expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: false, models: [] });
-    fetch.mockImplementation(async () => Response.json({ models: [{ slug: "new", visibility: "list" }] }));
+    fetch.mockImplementation(async () =>
+      Response.json({ models: [{ slug: "new", visibility: "list" }] }),
+    );
     expect(await ai.testProvider("chatgpt_oauth")).toMatchObject({ ok: true, models: ["new"] });
-    const rejected = await collect(ai.streamChat({ prompt: "hello", model: "test-a" }, new AbortController().signal));
+    const rejected = await collect(
+      ai.streamChat({ prompt: "hello", model: "test-a" }, new AbortController().signal),
+    );
     expect(rejected.at(-1)).toMatchObject({ type: "error", code: "Unavailable" });
     expect(modelFactory).toHaveBeenCalledTimes(2);
     await ai.chatGptSignOut();
@@ -217,8 +271,16 @@ describe("AiService providers", () => {
 
   it("uses chat-completions models for Ollama and compatible endpoints", async () => {
     const ollama = await createLanguageModel({ id: "ollama", model: "llama3.2" });
-    const compat = await createLanguageModel({ id: "openai_compat", model: "gpt-4.1-mini", apiKey: "k" });
-    const chatgpt = await createLanguageModel({ id: "chatgpt_oauth", model: "gpt-5-mini", apiKey: "k" });
+    const compat = await createLanguageModel({
+      id: "openai_compat",
+      model: "gpt-4.1-mini",
+      apiKey: "k",
+    });
+    const chatgpt = await createLanguageModel({
+      id: "chatgpt_oauth",
+      model: "gpt-5-mini",
+      apiKey: "k",
+    });
     expect(ollama.constructor.name).toBe("OpenAIChatLanguageModel");
     expect(compat.constructor.name).toBe("OpenAIChatLanguageModel");
     expect(chatgpt.constructor.name).toBe("OpenAIResponsesLanguageModel");
@@ -229,7 +291,11 @@ describe("AiService providers", () => {
     const { store } = fakeStore();
     const ai = createAiService({ store, secrets });
 
-    const saved = await ai.saveProvider({ id: "anthropic", apiKey: "sk-ant-SECRET123", model: "claude-x" });
+    const saved = await ai.saveProvider({
+      id: "anthropic",
+      apiKey: "sk-ant-SECRET123",
+      model: "claude-x",
+    });
     expect(saved.hasKey).toBe(true);
     expect(saved.enabled).toBe(true);
     expect(saved.isDefault).toBe(true);
@@ -255,7 +321,11 @@ describe("AiService providers", () => {
 
   it("moves a key saved with the retired claude-sonnet-4-5 default onto the current default", async () => {
     const { store } = fakeStore();
-    await store.saveProviderMeta("anthropic", { enabled: true, isDefault: true, model: "claude-sonnet-4-5" });
+    await store.saveProviderMeta("anthropic", {
+      enabled: true,
+      isDefault: true,
+      model: "claude-sonnet-4-5",
+    });
     const ai = createAiService({ store, secrets: memorySecrets() });
     const list = await ai.listProviders();
     expect(list.find((p) => p.id === "anthropic")?.model).toBe("claude-sonnet-5-5");
@@ -266,7 +336,11 @@ describe("AiService providers", () => {
     const { store } = fakeStore();
     const ai = createAiService({ store, secrets });
 
-    await ai.saveProvider({ id: "openai_compat", apiKey: "sk-abc", baseUrl: "https://openrouter.ai/api/v1" });
+    await ai.saveProvider({
+      id: "openai_compat",
+      apiKey: "sk-abc",
+      baseUrl: "https://openrouter.ai/api/v1",
+    });
     const updated = await ai.saveProvider({ id: "openai_compat", model: "gpt-4.1" });
     expect(updated.hasKey).toBe(true);
     expect(updated.model).toBe("gpt-4.1");
@@ -319,7 +393,9 @@ describe("AiService chat", () => {
   it("yields a helpful error when no provider is configured", async () => {
     const { store, threads } = fakeStore();
     const ai = createAiService({ store, secrets: memorySecrets() });
-    const events = await collect(ai.streamChat({ prompt: "When is my midterm?" }, new AbortController().signal));
+    const events = await collect(
+      ai.streamChat({ prompt: "When is my midterm?" }, new AbortController().signal),
+    );
     expect(events).toHaveLength(1);
     const [e] = events;
     expect(e?.type).toBe("error");
@@ -339,7 +415,9 @@ describe("AiService chat", () => {
     const ai = createAiService({ store, secrets, modelFactory: scriptedModel() });
     await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
 
-    const events = await collect(ai.streamChat({ prompt: "Tell me about COMP 3005" }, new AbortController().signal));
+    const events = await collect(
+      ai.streamChat({ prompt: "Tell me about COMP 3005" }, new AbortController().signal),
+    );
     const types = events.map((e) => e.type);
     expect(types).toContain("tool-call");
     expect(types).toContain("tool-result");
@@ -357,41 +435,138 @@ describe("AiService chat", () => {
       expect(done.message.content).not.toContain("src_fake");
       expect(done.message.toolCalls[0]?.name).toBe("get_source");
       expect(done.message.providerId).toBe("anthropic");
-      expect(done.message.usage).toMatchObject({input:2,output:2,images:0,toolErrors:0});
+      expect(done.message.usage).toMatchObject({ input: 2, output: 2, images: 0, toolErrors: 0 });
     }
 
     const [thread] = [...threads.values()];
     expect(thread?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
   });
 
+  it("retains a tool-only course and the beginning of a long mock exam across conversational follow-ups", async () => {
+    const { store } = fakeStore();
+    const semester = createDemoSemester();
+    semester.courses = semester.courses.filter((c) => c.code === "SYSC 2310");
+    Object.assign(store, { getSemester: async () => semester });
+    const prompts: string[] = [];
+    const exam =
+      "First concept: sequential circuits. " +
+      "Practice question. ".repeat(160) +
+      "Last: counters.";
+    const model = new MockLanguageModelV2({
+      doStream: async ({ prompt, tools }) => {
+        prompts.push(JSON.stringify({ prompt, tools }));
+        const chunks: StreamPart[] =
+          prompts.length === 1
+            ? [
+                {
+                  type: "tool-call",
+                  toolCallId: "course",
+                  toolName: "get_course",
+                  input: '{"courseCode":"SYSC 2310"}',
+                },
+                { type: "finish", finishReason: "tool-calls", usage },
+              ]
+            : [
+                { type: "text-start", id: "reply" },
+                {
+                  type: "text-delta",
+                  id: "reply",
+                  delta: prompts.length === 2 ? exam : "Which course?",
+                },
+                { type: "text-end", id: "reply" },
+                { type: "finish", finishReason: "stop", usage },
+              ];
+        return { stream: simulateReadableStream({ chunks }) };
+      },
+    });
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: async () => model as unknown as LanguageModel,
+    });
+    await ai.saveProvider({ id: "ollama", enabled: true });
+    const { signal } = new AbortController();
+    const first = await collect(
+      ai.streamChat({ prompt: "Make a sample final based on the lecture notes." }, signal),
+    );
+    expect(first.at(-1)).toMatchObject({ type: "done", message: { content: exam } });
+    expect(prompts[1]).toContain("SYSC 2310");
+    expect(prompts[1]).not.toContain("gradeSummary");
+    const threadId = first.at(-1)!.threadId;
+    for (const prompt of [
+      "find me a youtube video to learn the first concepts",
+      "the course we were just talking about ifiot",
+    ]) {
+      const events = await collect(ai.streamChat({ threadId, prompt }, signal));
+      expect(events.at(-1)?.type).toBe("done");
+      const sent = prompts.at(-1)!;
+      expect(sent).toContain("SYSC 2310");
+      expect(sent).toContain(exam);
+      expect(sent).not.toContain("COMP 3005");
+      expect(sent).not.toContain("For course questions call get_course first");
+      expect(sent).not.toContain("Begin a session with one plan");
+      expect(sent.split(prompt)).toHaveLength(2);
+    }
+    await collect(ai.streamChat({ prompt: "New chat" }, signal));
+    expect(prompts.at(-1)).not.toContain("SYSC 2310");
+    expect(prompts.at(-1)).not.toContain(exam);
+  });
+
   it("turns a streamed study exercise into saved native content without a provider grading call", async () => {
     const { store, threads } = fakeStore();
-    const modelFactory = vi.fn(textModel([
-      "Find the midpoint.\n```stu",
-      'dy\n{"type":"quiz","title":"Bisection","questions":[{"prompt":"Midpoint of 1 and 5?","answer":3,"skill":"Bisection"}]}',
-      "\n```",
-    ]));
-    const ai = createAiService({store, secrets: memorySecrets(), modelFactory});
+    const modelFactory = vi.fn(
+      textModel([
+        "Find the midpoint.\n```stu",
+        'dy\n{"type":"quiz","title":"Bisection","questions":[{"prompt":"Midpoint of 1 and 5?","answer":3,"skill":"Bisection"}]}',
+        "\n```",
+      ]),
+    );
+    const ai = createAiService({ store, secrets: memorySecrets(), modelFactory });
     await ai.saveProvider({ id: "ollama", model: "local", enabled: true });
-    const events = await collect(ai.streamChat({prompt:"Quiz me on bisection"}, new AbortController().signal));
+    const events = await collect(
+      ai.streamChat({ prompt: "Quiz me on bisection" }, new AbortController().signal),
+    );
     const done = events.at(-1)!;
     expect(done.type).toBe("done");
     const message = threads.get(done.threadId)?.messages.at(-1);
-    expect(message?.study?.blocks[0]).toMatchObject({type:"quiz",title:"Bisection"});
+    expect(message?.study?.blocks[0]).toMatchObject({ type: "quiz", title: "Bisection" });
     expect(message?.content).not.toContain('"answer"');
     expect(modelFactory).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a readable message when a provider rejects with a plain object", async () => {
+    const { store } = fakeStore();
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: () => {
+        throw { error: { message: "Quota exceeded for this key." } };
+      },
+    });
+    await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
+    const events = await collect(ai.streamChat({ prompt: "hello" }, new AbortController().signal));
+    expect(events.at(-1)).toMatchObject({ type: "error", message: "Quota exceeded for this key." });
+  });
+
   it("regenerates or edits by replacing the last exchange instead of appending to it", async () => {
     const { store, threads } = fakeStore();
-    const ai = createAiService({ store, secrets: memorySecrets(), modelFactory: textModel(["Answer one."]) });
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: textModel(["Answer one."]),
+    });
     await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
-    const first = await collect(ai.streamChat({ prompt: "Whn is my midterm?" }, new AbortController().signal));
+    const first = await collect(
+      ai.streamChat({ prompt: "Whn is my midterm?" }, new AbortController().signal),
+    );
     const threadId = first.at(-1)!.threadId;
     const userMessage = threads.get(threadId)!.messages[0]!;
 
     const again = await collect(
-      ai.streamChat({ threadId, prompt: "When is my midterm?", replaceFromMessageId: userMessage.id }, new AbortController().signal),
+      ai.streamChat(
+        { threadId, prompt: "When is my midterm?", replaceFromMessageId: userMessage.id },
+        new AbortController().signal,
+      ),
     );
     expect(again.at(-1)?.type).toBe("done");
     const messages = threads.get(threadId)!.messages;
@@ -427,7 +602,16 @@ describe("AiService chat", () => {
       ai.streamChat(
         {
           prompt: "What did I write here?",
-          contextItems: [{ kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs", image }],
+          contextItems: [
+            {
+              kind: "selection",
+              id: "sel_1",
+              label: "Week 5 notes",
+              pageNumber: 2,
+              excerpt: "Moore vs",
+              image,
+            },
+          ],
         },
         new AbortController().signal,
       ),
@@ -438,19 +622,28 @@ describe("AiService chat", () => {
     expect(sent).toContain("Area the student circled on Week 5 notes");
     expect(sent).toContain('Printed text inside it: \\"Moore vs\\"');
     const stored = threads.get(events.at(-1)!.threadId)!.messages[0]!;
-    expect(stored.contextItems).toEqual([{ kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs" }]);
+    expect(stored.contextItems).toEqual([
+      { kind: "selection", id: "sel_1", label: "Week 5 notes", pageNumber: 2, excerpt: "Moore vs" },
+    ]);
   });
 
   it("refuses to replace a message that isn't a user message in this thread", async () => {
     const { store, threads } = fakeStore();
-    const ai = createAiService({ store, secrets: memorySecrets(), modelFactory: textModel(["Hi."]) });
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: textModel(["Hi."]),
+    });
     await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
     const first = await collect(ai.streamChat({ prompt: "Hello" }, new AbortController().signal));
     const threadId = first.at(-1)!.threadId;
     const assistant = threads.get(threadId)!.messages[1]!;
 
     const events = await collect(
-      ai.streamChat({ threadId, prompt: "Hello", replaceFromMessageId: assistant.id }, new AbortController().signal),
+      ai.streamChat(
+        { threadId, prompt: "Hello", replaceFromMessageId: assistant.id },
+        new AbortController().signal,
+      ),
     );
     expect(events.map((e) => e.type)).toEqual(["error"]);
     expect(threads.get(threadId)!.messages).toHaveLength(2);
@@ -458,7 +651,11 @@ describe("AiService chat", () => {
 
   it("keeps the part of an answer that arrived before the student stopped it", async () => {
     const { store, threads } = fakeStore();
-    const ai = createAiService({ store, secrets: memorySecrets(), modelFactory: textModel(["Start by ", "reviewing", " chapter 3."]) });
+    const ai = createAiService({
+      store,
+      secrets: memorySecrets(),
+      modelFactory: textModel(["Start by ", "reviewing", " chapter 3."]),
+    });
     await ai.saveProvider({ id: "anthropic", apiKey: "sk-test" });
     const controller = new AbortController();
     const events: ChatEvent[] = [];
@@ -510,4 +707,51 @@ it("accepts only standalone structured local tool requests", () => {
   expect(parseCliToolCall(request)?.name).toBe("get_course");
   expect(parseCliToolCall("Example: " + request)).toBeNull();
   expect(parseCliToolCall(request + " trailing text")).toBeNull();
+});
+
+describe("local CLI streaming", () => {
+  it.skipIf(process.platform === "win32")(
+    "ends the turn promptly when cancelled even if the CLI ignores SIGTERM",
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), "hayzen-cli-home-"));
+      const bin = join(home, ".local", "bin");
+      mkdirSync(bin, { recursive: true });
+      const script = join(bin, "codex");
+      writeFileSync(
+        script,
+        `#!${process.execPath}\nprocess.on("SIGTERM", () => {});\nsetInterval(() => {}, 1000);\n`,
+      );
+      chmodSync(script, 0o755);
+      vi.stubEnv("HOME", home);
+      const ac = new AbortController();
+      try {
+        const stream = streamLocalCliChat({
+          id: "codex_cli",
+          model: "default",
+          systemPrompt: "",
+          contextText: "",
+          history: [],
+          prompt: "hi",
+          signal: ac.signal,
+        });
+        const finished = (async () => {
+          for await (const _ of stream) {
+            // no output expected
+          }
+          return "ended";
+        })();
+        setTimeout(() => ac.abort(), 200);
+        const outcome = await Promise.race([
+          finished,
+          new Promise((r) => setTimeout(() => r("hung"), 2_000)),
+        ]);
+        expect(outcome).toBe("ended");
+      } finally {
+        vi.unstubAllEnvs();
+        await new Promise((r) => setTimeout(r, 3_200));
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+    10_000,
+  );
 });

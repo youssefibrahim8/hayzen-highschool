@@ -6,238 +6,136 @@
       "file": "crt-phosphor.hayzen-theme.json",
       "name": "CRT Phosphor",
       "description": "Green phosphor on a curved glass tube. Scanlines, a soft glow and the faintest flicker.",
-      "tags": [
-        "retro",
-        "terminal",
-        "dark"
-      ],
-      "modes": [
-        "dark"
-      ]
+      "tags": ["retro", "terminal", "dark"],
+      "modes": ["dark"]
     },
     {
       "id": "synthwave-sunset",
       "file": "synthwave-sunset.hayzen-theme.json",
       "name": "Synthwave Sunset",
       "description": "A striped sun sinking behind a neon grid. Hot pink buttons, cyan glow, endless drive.",
-      "tags": [
-        "neon",
-        "80s",
-        "dark"
-      ],
-      "modes": [
-        "dark"
-      ]
+      "tags": ["neon", "80s", "dark"],
+      "modes": ["dark"]
     },
     {
       "id": "aero-glass",
       "file": "aero-glass.hayzen-theme.json",
       "name": "Aero Glass",
       "description": "Frosted panes, glossy buttons and a sky-blue gradient straight out of a Y2K desktop.",
-      "tags": [
-        "y2k",
-        "glossy",
-        "light"
-      ],
-      "modes": [
-        "light"
-      ]
+      "tags": ["y2k", "glossy", "light"],
+      "modes": ["light"]
     },
     {
       "id": "beige-desktop",
       "file": "beige-desktop.hayzen-theme.json",
       "name": "Beige Desktop",
       "description": "Raised grey-beige buttons, navy title bars and square corners, like a computer lab in 1996.",
-      "tags": [
-        "retro",
-        "os",
-        "light"
-      ],
-      "modes": [
-        "light"
-      ]
+      "tags": ["retro", "os", "light"],
+      "modes": ["light"]
     },
     {
       "id": "pocket-lcd",
       "file": "pocket-lcd.hayzen-theme.json",
       "name": "Pocket LCD",
       "description": "Four shades of green on a handheld screen. Chunky pixel borders and a visible dot matrix.",
-      "tags": [
-        "pixel",
-        "handheld",
-        "light"
-      ],
-      "modes": [
-        "light"
-      ]
+      "tags": ["pixel", "handheld", "light"],
+      "modes": ["light"]
     },
     {
       "id": "blueprint",
       "file": "blueprint.hayzen-theme.json",
       "name": "Blueprint",
       "description": "White linework on drafting blue, a measured grid and dashed construction borders.",
-      "tags": [
-        "technical",
-        "grid",
-        "dark"
-      ],
-      "modes": [
-        "dark"
-      ]
+      "tags": ["technical", "grid", "dark"],
+      "modes": ["dark"]
     },
     {
       "id": "ruled-notebook",
       "file": "ruled-notebook.hayzen-theme.json",
       "name": "Ruled Notebook",
       "description": "Blue rules, a red margin and doodled borders on soft fibre paper. Ballpoint ink.",
-      "tags": [
-        "paper",
-        "doodle",
-        "light"
-      ],
-      "modes": [
-        "light"
-      ]
+      "tags": ["paper", "doodle", "light"],
+      "modes": ["light"]
     },
     {
       "id": "neo-brutalist",
       "file": "neo-brutalist.hayzen-theme.json",
       "name": "Neo-Brutalist",
       "description": "Thick black outlines, hard offset shadows and electric blue. Confetti when you tick things off.",
-      "tags": [
-        "bold",
-        "flat",
-        "light"
-      ],
-      "modes": [
-        "light"
-      ]
+      "tags": ["bold", "flat", "light"],
+      "modes": ["light"]
     },
     {
       "id": "risograph-zine",
       "file": "risograph-zine.hayzen-theme.json",
       "name": "Risograph Zine",
       "description": "Fluoro pink and teal ink slightly out of register, halftone dots and speckled newsprint.",
-      "tags": [
-        "print",
-        "zine",
-        "light"
-      ],
-      "modes": [
-        "light"
-      ]
+      "tags": ["print", "zine", "light"],
+      "modes": ["light"]
     },
     {
       "id": "midnight-library",
       "file": "midnight-library.hayzen-theme.json",
       "name": "Midnight Library",
       "description": "Lamplight on old paper: warm brass, serif type and a soft vignette for late study sessions.",
-      "tags": [
-        "serif",
-        "cozy",
-        "dark"
-      ],
-      "modes": [
-        "dark"
-      ]
+      "tags": ["serif", "cozy", "dark"],
+      "modes": ["dark"]
     },
     {
       "id": "neon-rain",
       "file": "neon-rain.hayzen-theme.json",
       "name": "Neon Rain",
       "description": "Cyan and magenta signs glowing through falling rain on a black city night.",
-      "tags": [
-        "cyberpunk",
-        "neon",
-        "dark"
-      ],
-      "modes": [
-        "dark"
-      ]
+      "tags": ["cyberpunk", "neon", "dark"],
+      "modes": ["dark"]
     },
     {
       "id": "cozy-cottage",
       "file": "cozy-cottage.hayzen-theme.json",
       "name": "Cozy Cottage",
       "description": "Linen, terracotta and candlelight. Hand-drawn edges and stickers on the cards.",
-      "tags": [
-        "warm",
-        "cozy"
-      ],
-      "modes": [
-        "light",
-        "dark"
-      ]
+      "tags": ["warm", "cozy"],
+      "modes": ["light", "dark"]
     },
     {
       "id": "deep-space",
       "file": "deep-space.hayzen-theme.json",
       "name": "Deep Space",
       "description": "Drifting stars over a faint violet nebula. Quiet, dark and very far from campus.",
-      "tags": [
-        "stars",
-        "calm",
-        "dark"
-      ],
-      "modes": [
-        "dark"
-      ]
+      "tags": ["stars", "calm", "dark"],
+      "modes": ["dark"]
     },
     {
       "id": "exam-mode",
       "file": "exam-mode.hayzen-theme.json",
       "name": "Exam Mode",
       "description": "Maximum contrast, thick outlines and nothing moving. For bright rooms and the night before.",
-      "tags": [
-        "high contrast",
-        "focus"
-      ],
-      "modes": [
-        "light",
-        "dark"
-      ]
+      "tags": ["high contrast", "focus"],
+      "modes": ["light", "dark"]
     },
     {
       "id": "comic-halftone",
       "file": "comic-halftone.hayzen-theme.json",
       "name": "Comic Halftone",
       "description": "Ben-Day dots, inked outlines and a speech-bubble font for headings. POW.",
-      "tags": [
-        "comic",
-        "bold",
-        "light"
-      ],
-      "modes": [
-        "light"
-      ]
+      "tags": ["comic", "bold", "light"],
+      "modes": ["light"]
     },
     {
       "id": "matcha-lofi",
       "file": "matcha-lofi.hayzen-theme.json",
       "name": "Matcha Lo-fi",
       "description": "Soft matcha greens, rounded type and a little tape hiss. Beats to study to.",
-      "tags": [
-        "calm",
-        "green"
-      ],
-      "modes": [
-        "light",
-        "dark"
-      ]
+      "tags": ["calm", "green"],
+      "modes": ["light", "dark"]
     },
     {
       "id": "ascii-field",
       "file": "ascii-field.hayzen-theme.json",
       "name": "ASCII Field",
       "description": "The hayzen.ca night page: a field of flickering hex glyphs in lavender behind monospace type.",
-      "tags": [
-        "hayzen",
-        "ascii",
-        "dark"
-      ],
-      "modes": [
-        "dark"
-      ]
+      "tags": ["hayzen", "ascii", "dark"],
+      "modes": ["dark"]
     }
   ]
 }

@@ -3,7 +3,17 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { HayzenMark } from "~/components/HayzenMark";
 import { cx } from "~/lib/format";
 import { LiveRpcClient } from "~/rpc/client";
-import { cleanUrl, clearToken, getToken, isStandalone, prepareInstall, redeem, shouldOfferInstall, skipInstall } from "./session";
+import {
+  cleanUrl,
+  clearToken,
+  forgetInstallLink,
+  getToken,
+  isStandalone,
+  prepareInstall,
+  redeem,
+  shouldOfferInstall,
+  skipInstall,
+} from "./session";
 import { PhoneApp, usePhone } from "./Phone";
 import { Workspace } from "./Workspace";
 import { Mascot } from "~/components/Mascot";
@@ -53,17 +63,32 @@ export function IpadApp() {
 
   switch (phase.kind) {
     case "booting":
-      return <Centered><Loader2 className="size-5 animate-spin text-muted-foreground" /></Centered>;
+      return (
+        <Centered>
+          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        </Centered>
+      );
     case "pair":
       return <PairScreen message={phase.message} onPaired={() => void boot().then(setPhase)} />;
     case "install":
-      return <InstallScreen token={phase.token} onSkip={() => setPhase({ kind: "ready", token: phase.token })} />;
+      return (
+        <InstallScreen
+          token={phase.token}
+          onSkip={() => setPhase({ kind: "ready", token: phase.token })}
+        />
+      );
     case "ready":
       return <Session token={phase.token} onUnpaired={unpaired} />;
   }
 }
 
-function Session({ token, onUnpaired }: { readonly token: string; readonly onUnpaired: (message: string) => void }) {
+function Session({
+  token,
+  onUnpaired,
+}: {
+  readonly token: string;
+  readonly onUnpaired: (message: string) => void;
+}) {
   const transport = useMemo(() => {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     return new LiveRpcClient(async () => ({ wsUrl: `${proto}//${location.host}/rpc`, token }));
@@ -73,7 +98,9 @@ function Session({ token, onUnpaired }: { readonly token: string; readonly onUnp
     const off = transport.onStatus((s) => {
       if (s.kind === "unauthorized") {
         clearToken();
-        onUnpaired("This iPad isn't paired anymore. Scan a new QR code from Hayzen on your computer.");
+        onUnpaired(
+          "This iPad isn't paired anymore. Scan a new QR code from Hayzen on your computer.",
+        );
       }
     });
     return () => {
@@ -86,20 +113,45 @@ function Session({ token, onUnpaired }: { readonly token: string; readonly onUnp
 }
 
 function Centered({ children }: { readonly children: ReactNode }) {
-  return <div className="hz-safe-top flex h-full items-center justify-center p-8 text-foreground">{children}</div>;
+  return (
+    <div className="hz-safe-top flex h-full items-center justify-center p-8 text-foreground">
+      {children}
+    </div>
+  );
 }
 
-function Title({ eyebrow, mark, children }: { readonly eyebrow?: ReactNode; readonly mark?: ReactNode; readonly children: ReactNode }) {
+function Title({
+  eyebrow,
+  mark,
+  children,
+}: {
+  readonly eyebrow?: ReactNode;
+  readonly mark?: ReactNode;
+  readonly children: ReactNode;
+}) {
   return (
     <>
       {mark ?? <HayzenMark className="h-8 w-[38px] text-foreground" />}
       {eyebrow}
-      <h1 className={cx("font-display text-[1.9rem] leading-tight font-bold", eyebrow ? "mt-1.5" : "mt-5")}>{children}</h1>
+      <h1
+        className={cx(
+          "font-display text-[1.9rem] leading-tight font-bold",
+          eyebrow ? "mt-1.5" : "mt-5",
+        )}
+      >
+        {children}
+      </h1>
     </>
   );
 }
 
-function PairScreen({ message, onPaired }: { readonly message?: string | undefined; readonly onPaired: () => void }) {
+function PairScreen({
+  message,
+  onPaired,
+}: {
+  readonly message?: string | undefined;
+  readonly onPaired: () => void;
+}) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(message ?? null);
@@ -119,14 +171,17 @@ function PairScreen({ message, onPaired }: { readonly message?: string | undefin
   return (
     <Centered>
       <div className="w-full max-w-[470px]">
-        <Title mark={message ? <Mascot pose="reauth" className="-mb-2 -ml-3 size-24" /> : undefined}>
+        <Title
+          mark={message ? <Mascot pose="reauth" className="-mb-2 -ml-3 size-24" /> : undefined}
+        >
           {message ? "Pair this iPad again" : "Connect to your computer"}
         </Title>
         <ol className="mt-6 space-y-3.5 text-[0.9rem] text-foreground/85">
           <li className="flex items-center gap-3">
             <Step n={1} />
             <span>
-              On your computer, open Hayzen, then <span className="font-bold text-foreground">Settings → iPad & Tablets</span>
+              On your computer, open Hayzen, then{" "}
+              <span className="font-bold text-foreground">Settings → iPad & Tablets</span>
             </span>
           </li>
           <li className="flex items-center gap-3">
@@ -181,24 +236,40 @@ function PairScreen({ message, onPaired }: { readonly message?: string | undefin
 function InstallScreen({ token, onSkip }: { readonly token: string; readonly onSkip: () => void }) {
   const [state, setState] = useState<"preparing" | "ready" | "failed">("preparing");
   useEffect(() => {
-    void prepareInstall(token).then((ok) => setState(ok ? "ready" : "failed"));
+    const ac = new AbortController();
+    void prepareInstall(token, ac.signal).then(
+      (ok) => !ac.signal.aborted && setState(ok ? "ready" : "failed"),
+    );
+    return () => ac.abort();
   }, [token]);
   return (
     <Centered>
       <div className="w-full max-w-[470px]">
-        <Title eyebrow={<p className="mt-5 text-sm font-semibold text-success-foreground">Paired with your computer</p>}>Add Hayzen to your Home Screen</Title>
-        <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">It opens full screen, without Safari's address bar, and stays paired.</p>
+        <Title
+          eyebrow={
+            <p className="mt-5 text-sm font-semibold text-success-foreground">
+              Paired with your computer
+            </p>
+          }
+        >
+          Add Hayzen to your Home Screen
+        </Title>
+        <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+          It opens full screen, without Safari's address bar, and stays paired.
+        </p>
         <ol className="mt-6 space-y-3.5 text-[0.9rem] text-foreground/85">
           <li className="flex items-center gap-3">
             <Step n={1} />
             <span>
-              Tap <Share className="mx-0.5 inline size-4 align-[-3px]" aria-label="Share" /> in Safari's toolbar
+              Tap <Share className="mx-0.5 inline size-4 align-[-3px]" aria-label="Share" /> in
+              Safari's toolbar
             </span>
           </li>
           <li className="flex items-center gap-3">
             <Step n={2} />
             <span>
-              Choose <SquarePlus className="mx-0.5 inline size-4 align-[-3px]" aria-hidden /> <span className="font-bold text-foreground">Add to Home Screen</span>
+              Choose <SquarePlus className="mx-0.5 inline size-4 align-[-3px]" aria-hidden />{" "}
+              <span className="font-bold text-foreground">Add to Home Screen</span>
             </span>
           </li>
           <li className="flex items-center gap-3">
@@ -210,10 +281,15 @@ function InstallScreen({ token, onSkip }: { readonly token: string; readonly onS
             <Loader2 className="size-3.5 animate-spin" /> Getting the install link ready…
           </p>
         )}
-        {state === "failed" && <p className="mt-6 text-xs text-destructive-foreground">Couldn't prepare the install link. Reload this page to try again.</p>}
+        {state === "failed" && (
+          <p className="mt-6 text-xs text-destructive-foreground">
+            Couldn't prepare the install link. Reload this page to try again.
+          </p>
+        )}
         <button
           type="button"
           onClick={() => {
+            forgetInstallLink();
             skipInstall();
             onSkip();
           }}
@@ -227,5 +303,9 @@ function InstallScreen({ token, onSkip }: { readonly token: string; readonly onS
 }
 
 function Step({ n }: { readonly n: number }) {
-  return <span className="grid size-[26px] flex-none place-items-center rounded-lg border-[1.5px] border-input bg-(--surface-raised) text-xs font-bold tabular-nums">{n}</span>;
+  return (
+    <span className="grid size-[26px] flex-none place-items-center rounded-lg border-[1.5px] border-input bg-(--surface-raised) text-xs font-bold tabular-nums">
+      {n}
+    </span>
+  );
 }

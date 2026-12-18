@@ -146,13 +146,17 @@ export interface CompanionShellInfo {
 export function extractCompanionShellInfo(text: string): CompanionShellInfo | null {
   if (!text) return null;
   // Glued Carleton/Banner lab/tutorial suffix like SYSC2310L4E, COMP3005L1, ECOR1031T2B
-  const glued = text.match(/(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?\d{3,4}([LT]\d+[A-Z]?|LAB\w*|TUT\w*)(?:$|[^A-Za-z0-9])/i);
+  const glued = text.match(
+    /(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?\d{3,4}([LT]\d+[A-Z]?|LAB\w*|TUT\w*)(?:$|[^A-Za-z0-9])/i,
+  );
   if (glued?.[1]) {
     const sec = glued[1].toUpperCase();
     const kind = sec.startsWith("T") ? "Tutorial" : "Lab";
     return { kind, section: sec };
   }
-  const separated = text.match(/(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?\d{3,4}[-–:\s]+(L\d+[A-Z]?|T\d+[A-Z]?|LAB\s*[A-Z0-9]*|TUT(?:ORIAL)?\s*[A-Z0-9]*)(?:$|[^A-Za-z0-9])/i);
+  const separated = text.match(
+    /(?:^|[^A-Za-z0-9])[A-Z]{2,5}[\s_-]?\d{3,4}[-–:\s]+(L\d+[A-Z]?|T\d+[A-Z]?|LAB\s*[A-Z0-9]*|TUT(?:ORIAL)?\s*[A-Z0-9]*)(?:$|[^A-Za-z0-9])/i,
+  );
   if (separated?.[1]) {
     const sec = separated[1].replace(/\s+/g, "").toUpperCase();
     const kind = sec.startsWith("T") ? "Tutorial" : "Lab";
@@ -304,10 +308,13 @@ export function parseAcademicTerm(text: string): ParsedAcademicTerm | null {
   }
 
   // 6a. Full-year course written with season letters ("F2026/W2027", "F2026-W2027", "F2026-27").
-  const seasonRange = text.match(/(?:^|[^A-Za-z0-9])FA?(20[23]\d)\s{0,2}[-/]\s{0,2}(?:WI?)?(20[23]\d|[23]\d)(?=$|[^A-Za-z0-9])/);
+  const seasonRange = text.match(
+    /(?:^|[^A-Za-z0-9])FA?(20[23]\d)\s{0,2}[-/]\s{0,2}(?:WI?)?(20[23]\d|[23]\d)(?=$|[^A-Za-z0-9])/,
+  );
   if (seasonRange) {
     const startYear = Number(seasonRange[1]);
-    const endYear = seasonRange[2]!.length === 2 ? 2000 + Number(seasonRange[2]) : Number(seasonRange[2]);
+    const endYear =
+      seasonRange[2]!.length === 2 ? 2000 + Number(seasonRange[2]) : Number(seasonRange[2]);
     if (endYear === startYear + 1) {
       return { season: "full_year", year: startYear, endYear, label: `${startYear}-${endYear}` };
     }
@@ -329,7 +336,8 @@ export function parseAcademicTerm(text: string): ParsedAcademicTerm | null {
   const psCode = text.match(/(?:^|[\s\]])(20[23]\d)([159])\s*$/);
   if (psCode) {
     const year = Number(psCode[1]);
-    const season: AcademicSeason = psCode[2] === "1" ? "winter" : psCode[2] === "5" ? "summer" : "fall";
+    const season: AcademicSeason =
+      psCode[2] === "1" ? "winter" : psCode[2] === "5" ? "summer" : "fall";
     return { season, year, label: `${capitalizeSeason(season)} ${year}` };
   }
 
@@ -472,7 +480,7 @@ export function pickCurrentSemesterOrgUnit(
       (a, b) =>
         b.score - a.score ||
         b.startMs - a.startMs ||
-        ((Number(b.s.orgId) || 0) - (Number(a.s.orgId) || 0)) ||
+        (Number(b.s.orgId) || 0) - (Number(a.s.orgId) || 0) ||
         b.s.orgId.localeCompare(a.s.orgId),
     );
 
@@ -617,7 +625,10 @@ function rankCandidate(
   if (e.isActive === true) score += 25;
   if (e.pinDate) score += 15;
   // Prefer the main lecture shell over a companion Lab/Tutorial shell (e.g. SYSC 2310 over SYSC2310L4E)
-  const isCompanion = Boolean(extractCompanionShellInfo(e.rawName ?? e.name) ?? extractCompanionShellInfo(e.rawCode ?? e.code));
+  const isCompanion = Boolean(
+    extractCompanionShellInfo(e.rawName ?? e.name) ??
+    extractCompanionShellInfo(e.rawCode ?? e.code),
+  );
   if (!isCompanion) score += 40;
   return score;
 }
@@ -641,7 +652,7 @@ function compareCandidates(
   const endDiff = (parseIsoMs(b.endDate) ?? 0) - (parseIsoMs(a.endDate) ?? 0);
   if (endDiff !== 0) return endDiff;
 
-  return ((Number(b.orgId) || 0) - (Number(a.orgId) || 0)) || b.orgId.localeCompare(a.orgId);
+  return (Number(b.orgId) || 0) - (Number(a.orgId) || 0) || b.orgId.localeCompare(a.orgId);
 }
 
 /**

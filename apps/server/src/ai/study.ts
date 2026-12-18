@@ -1,4 +1,9 @@
-import { StudyBlockSchema, type ChatMessage, type StudyBlock, type StudyState } from "@hayzen/contracts";
+import {
+  StudyBlockSchema,
+  type ChatMessage,
+  type StudyBlock,
+  type StudyState,
+} from "@hayzen/contracts";
 import { studyProgress } from "@hayzen/core";
 
 export function parseLesson(
@@ -15,7 +20,10 @@ export function parseLesson(
         const block = StudyBlockSchema.parse(JSON.parse(body));
         if (block.type === "figure" && !pages.has(block.materialId + ":" + block.page))
           return "The requested figure could not be verified against the pages read this turn.";
-        if (block.type === "diagram" && block.edges.some(([a, b]) => !block.nodes[a] || !block.nodes[b]))
+        if (
+          block.type === "diagram" &&
+          block.edges.some(([a, b]) => !block.nodes[a] || !block.nodes[b])
+        )
           throw new Error();
         if (block.type === "plot" && !block.points && !block.formula) throw new Error();
         blocks.push(block);
@@ -33,11 +41,17 @@ export function parseLesson(
     const { plan } = studyProgress(history, new Date());
     if (
       plan &&
-      (replacement.examId ? replacement.examId === plan.data.examId : replacement.title === plan.data.title)
+      (replacement.examId
+        ? replacement.examId === plan.data.examId
+        : replacement.title === plan.data.title)
     ) {
       replacement.modules.forEach((m, item) => {
-        const old = plan.data.modules.findIndex((p) => p.name === m.name && p.sections === m.sections);
-        const record = plan.message.study?.records.find((r) => r.block === plan.block && r.item === old);
+        const old = plan.data.modules.findIndex(
+          (p) => p.name === m.name && p.sections === m.sections,
+        );
+        const record = plan.message.study?.records.find(
+          (r) => r.block === plan.block && r.item === old,
+        );
         if (record) records.push({ ...record, item, block: index });
       });
     }
@@ -60,9 +74,8 @@ export function rememberPages(pages: Set<string>, name: string, args: unknown, r
 }
 
 const teaching = [
-  "Teach one short section at a time. For course prep find the course, exam schedule, coverage, labs, review slides and free slots using tools. Ask only for missing constraints. Cite pages. No pasting required.",
-  "Begin a session with one plan and the first lesson. Keep the same plan unless asked to replace it. When replanning preserve title, examId and exact module names/section counts to carry checkpoints forward. Use examId from schedule. Use until only for an agreed study stop with timezone. Offer a mock final matching the actual format. Reuse module names as quiz skills. Revisit misses, distinguish recognition from independent work, fade hints. When short on time prioritize weak examinable topics and a rapid check. Never claim completion by reading.",
-  'Example payload: {"type":"quiz","title":"Check","questions":[{"skill":"Powers","prompt":"2**3?","options":["6","8"],"answer":[1]}]}',
+  "Interactive study aids are optional. Use ordinary prose for conversation, explanations and resource requests. Only start a plan for requested planning or a guided session. Follow the student when they change topics.",
+  "During guided study, teach one section at a time. Use relevant course evidence, exam schedule and free slots. Keep the plan unless asked to replan. Preserve title, examId and exact module names and section counts for checkpoints. Use until only for an agreed stop with timezone. Match practice to the exam format, reuse module names as quiz skills and revisit misses. Distinguish recognition from independent work.",
   "Use fenced study blocks (three backticks then study, newline, one strict JSON object, newline, closing fence). No HTML. Available shapes, ? means optional:",
   "plan: {type:'plan',title,examId?,until?:ISO,modules:[{name,minutes,sections}]}",
   "quiz: {type:'quiz',title,questions:[{skill,prompt,options?:string[],answer,hint?,why?,tolerance?,written?}]} answer is array of zero-based correct indices for choices, number for numeric, string for exact recall, or rubric string with written:true for self-marked code/essays. Never reveal keys outside.",
@@ -83,8 +96,9 @@ export function lessonContext(history: readonly ChatMessage[], prompt: string, n
   const active =
     !!question ||
     !!plan ||
+    evidence.length > 0 ||
     history.slice(-4).some((m) => m.study) ||
-    /\b(stud(?:y|ying)|prep(?:are|aring)?|teach|learn|practice|quiz|mock|simulat\w*|draw|plot|diagram|graph|visual\w*|timeline|figure|illustrat\w*|explain|tutor|revise|revision|walk me through)\b/i.test(
+    /\b(stud(?:y|ying)|prep(?:are|aring)?|teach|practice|quiz|mock|test me|sample (?:exam|final)|simulat\w*|draw|plot|diagram|graph|visual\w*|timeline|figure|illustrat\w*|tutor|revise|revision|walk me through)\b/i.test(
       prompt,
     );
   if (!active) return null;
@@ -105,9 +119,9 @@ export function lessonContext(history: readonly ChatMessage[], prompt: string, n
       .at(-1)
       ?.study?.blocks.map((b) => ("title" in b ? b.title : b.type)),
   };
-  const recent = history.slice(-6).map((m) => ({
-    ...m,
-    content: m.content.replace(/\x60{3}study\n\d+\n\x60{3}/g, "[interactive exercise]").slice(-1800),
-  }));
-  return { recent, examId: plan?.data.examId, instructions: teaching, memory: JSON.stringify(memory) };
+  return {
+    examId: plan?.data.examId,
+    instructions: teaching,
+    memory: memory.last ? JSON.stringify(memory) : "",
+  };
 }

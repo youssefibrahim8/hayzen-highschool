@@ -7,7 +7,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { CONNECTION_WORD, connectionOf, stateDot } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { errorMessage } from "~/rpc/client";
-import { useHayzen, useNow } from "~/state/store";
+import { useHayzen, useNow, useSyncProgress } from "~/state/store";
 
 /**
  * Google Classroom row. Unlike the school's own platforms, Classroom signs in through Google in the
@@ -16,7 +16,8 @@ import { useHayzen, useNow } from "~/state/store";
  * state explains that instead of just spinning.
  */
 export function ClassroomConnect({ className }: { readonly className?: string }) {
-  const { transport, semester, refresh, mode, syncing, syncProgress } = useHayzen();
+  const { transport, semester, refresh, mode, syncing } = useHayzen();
+  const { syncProgress } = useSyncProgress();
   const now = useNow();
   const [status, setStatus] = useState<ClassroomStatus | null>(null);
   const [busy, setBusy] = useState<"connect" | "sync" | "disconnect" | null>(null);
@@ -38,7 +39,12 @@ export function ClassroomConnect({ className }: { readonly className?: string })
   const conn = status?.connection ?? liveConn;
   const configured = status?.configured ?? false;
   const isSyncing = (syncing && syncProgress?.platform === "google_classroom") || busy === "sync";
-  const state = busy === "connect" ? "waiting_for_signin" : isSyncing ? "syncing" : (conn?.state ?? "disconnected");
+  const state =
+    busy === "connect"
+      ? "waiting_for_signin"
+      : isSyncing
+        ? "syncing"
+        : (conn?.state ?? "disconnected");
   const linked = state === "connected" || state === "syncing" || state === "error";
 
   const run = async (kind: "connect" | "sync" | "disconnect") => {
@@ -120,7 +126,12 @@ export function ClassroomConnect({ className }: { readonly className?: string })
                 <LogIn /> {state === "needs_reauth" ? "Connect again" : "Connect"}
               </Button>
             ) : (
-              <Button size="xs" variant="ghost" disabled={syncing} onClick={() => void run("disconnect")}>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={syncing}
+                onClick={() => void run("disconnect")}
+              >
                 <Unplug /> Disconnect
               </Button>
             )}
@@ -135,10 +146,12 @@ export function ClassroomConnect({ className }: { readonly className?: string })
         <Alert variant="default" size="compact">
           <Spinner size="xs" />
           <AlertDescription>
-            <span className="block">Finish signing in to Google in your browser, then come back here.</span>
+            <span className="block">
+              Finish signing in to Google in your browser, then come back here.
+            </span>
             <span className="mt-1 block text-muted-foreground">
-              If Google says your school has to approve Hayzen, ask your school's IT team. Many school accounts for
-              students under 18 can't use apps until an admin allows them.
+              If Google says your school has to approve Hayzen, ask your school's IT team. Many
+              school accounts for students under 18 can't use apps until an admin allows them.
             </span>
             <Button size="xs" variant="ghost" className="mt-1.5" onClick={() => void cancel()}>
               <X /> Cancel

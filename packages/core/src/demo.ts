@@ -20,6 +20,7 @@ import type {
   Task,
   TaskId,
   TranscriptCourse,
+  Weekday,
 } from "@hayzen/contracts";
 import { createQuoteAnchor } from "./citations.js";
 import { addCalendarDays, DEFAULT_TIMEZONE, getLocalParts, localDateTimeToUtcMs } from "./time.js";
@@ -28,6 +29,16 @@ import { addCalendarDays, DEFAULT_TIMEZONE, getLocalParts, localDateTimeToUtcMs 
  * Generates a realistic Carleton University demo semester relative to `now` so first-run onboarding
  * opens directly onto an immediately understandable Today, Courses, Grades, Calendar, and Inbox view.
  */
+const WEEKDAY_NAMES: Readonly<Record<Weekday, string>> = {
+  Mon: "Monday",
+  Tue: "Tuesday",
+  Wed: "Wednesday",
+  Thu: "Thursday",
+  Fri: "Friday",
+  Sat: "Saturday",
+  Sun: "Sunday",
+};
+
 export function createDemoSemester(now: Date = new Date()): SemesterView {
   const local = getLocalParts(now, DEFAULT_TIMEZONE);
   const today = local.date;
@@ -35,9 +46,15 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
 
   const dueAt = (offsetDays: number, hour = 23, minute = 59) => {
     const date = addCalendarDays(today, offsetDays);
-    const instant = new Date(localDateTimeToUtcMs(date, hour, minute, 0, DEFAULT_TIMEZONE)).toISOString();
+    const instant = new Date(
+      localDateTimeToUtcMs(date, hour, minute, 0, DEFAULT_TIMEZONE),
+    ).toISOString();
     return { instant, date, tz: DEFAULT_TIMEZONE, dateOnly: false as const };
   };
+
+  const weekdayName = (offsetDays: number) =>
+    WEEKDAY_NAMES[getLocalParts(new Date(dueAt(offsetDays).instant), DEFAULT_TIMEZONE).weekday];
+  const a3NewDueDay = weekdayName(4);
 
   const cComp = "course_demo_comp3005" as CourseId;
   const cSysc = "course_demo_sysc2310" as CourseId;
@@ -92,7 +109,12 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       universityId: "carleton",
       instructor: "Prof. Priya Nair",
       email: "priya.nair@carleton.ca",
-      lmsUpdates: { unreadFeedback: 0, unreadDiscussions: 1, unattemptedQuizzes: 1, observedAt: isoNow },
+      lmsUpdates: {
+        unreadFeedback: 0,
+        unreadDiscussions: 1,
+        unattemptedQuizzes: 1,
+        observedAt: isoNow,
+      },
     },
     {
       id: cPhil,
@@ -108,10 +130,9 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
 
   const srcCompOutlineText =
     "COMP 3005 Course Outline (Fall 2026)\n\nEvaluation Scheme:\n- 4 Assignments (30% total, lowest assignment dropped)\n- Midterm Exam (20%)\n- Final Project (20%)\n- Final Exam (30% — students must earn at least 50% on the final exam to pass the course).\n\nLate policy: 10% per day up to 48 hours.";
-  const srcCompAnnText =
-    "Hi everyone,\n\nBecause the PostgreSQL lab cluster had maintenance yesterday, I am moving Assignment 3: Query Optimization & Indexing from tomorrow night to Friday at 11:59 PM. No late penalty will apply before Friday 11:59 PM.\n\nBest,\nProf. Vance";
+  const srcCompAnnText = `Hi everyone,\n\nBecause the PostgreSQL lab cluster had maintenance yesterday, I am moving Assignment 3: Query Optimization & Indexing from tomorrow night to ${a3NewDueDay} at 11:59 PM. No late penalty will apply before ${a3NewDueDay} 11:59 PM.\n\nBest,\nProf. Vance`;
   const srcSyscAnnText =
-    "Reminder for SYSC 2310 sections A & B:\n\nLab 4: Finite State Machines pre-lab checklist must be uploaded before your scheduled lab slot. Also, Midterm 1 weight has been adjusted from 15% to 20% (with Quiz 4 removed from the schedule) as voted in lecture.";
+    "Reminder for SYSC 2310 sections A & B:\n\nLab 4: Finite State Machines pre-lab checklist must be uploaded before your scheduled lab slot. Also, Midterm 1 weight has been adjusted from 15% to 20% and the Final Exam from 65% to 60%, as voted in lecture.";
   const srcStatSyllabusText =
     "STAT 2507 Course Outline\nWeekly online quizzes (20% total), Assignment 1 (15%), Assignment 2 (15%), Midterm (20%), Final Exam (30%). Calculator permitted: non-programmable only.";
   const srcStatAnnText =
@@ -129,11 +150,11 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       courseId: cComp,
       kind: "syllabus",
       title: "COMP 3005 Course Outline — Fall 2026",
-      quote: "4 Assignments (30% total, lowest assignment dropped) ... students must earn at least 50% on the final exam to pass the course.",
+      quote: "students must earn at least 50% on the final exam to pass the course",
       fullText: srcCompOutlineText,
       anchor: createQuoteAnchor(
         srcCompOutlineText,
-        "students must earn at least 50% on the final exam to pass the course.",
+        "students must earn at least 50% on the final exam to pass the course",
       ),
       location: "Brightspace · Course Information · Outline PDF",
       url: "https://brightspace.carleton.ca/d2l/home",
@@ -144,12 +165,12 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       id: sCompAnn,
       courseId: cComp,
       kind: "brightspace_announcement",
-      title: "Assignment 3 deadline extended to Friday",
-      quote: "I am moving Assignment 3: Query Optimization & Indexing from tomorrow night to Friday at 11:59 PM.",
+      title: `Assignment 3 deadline extended to ${a3NewDueDay}`,
+      quote: `I am moving Assignment 3: Query Optimization & Indexing from tomorrow night to ${a3NewDueDay} at 11:59 PM.`,
       fullText: srcCompAnnText,
       anchor: createQuoteAnchor(
         srcCompAnnText,
-        "I am moving Assignment 3: Query Optimization & Indexing from tomorrow night to Friday at 11:59 PM.",
+        `I am moving Assignment 3: Query Optimization & Indexing from tomorrow night to ${a3NewDueDay} at 11:59 PM.`,
       ),
       location: "Brightspace · COMP 3005 · Announcements",
       url: "https://brightspace.carleton.ca/d2l/home",
@@ -161,11 +182,12 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       courseId: cSysc,
       kind: "brightspace_announcement",
       title: "Lab 4 pre-lab & Midterm 1 weight update",
-      quote: "Midterm 1 weight has been adjusted from 15% to 20% (with Quiz 4 removed from the schedule) as voted in lecture.",
+      quote:
+        "Midterm 1 weight has been adjusted from 15% to 20% and the Final Exam from 65% to 60%, as voted in lecture.",
       fullText: srcSyscAnnText,
       anchor: createQuoteAnchor(
         srcSyscAnnText,
-        "Midterm 1 weight has been adjusted from 15% to 20% (with Quiz 4 removed from the schedule) as voted in lecture.",
+        "Midterm 1 weight has been adjusted from 15% to 20% and the Final Exam from 65% to 60%, as voted in lecture.",
       ),
       location: "Brightspace · SYSC 2310 · Announcements",
       url: "https://brightspace.carleton.ca/d2l/home",
@@ -177,7 +199,8 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       courseId: cStat,
       kind: "syllabus",
       title: "STAT 2507 Course Outline",
-      quote: "Weekly online quizzes (20% total), Assignment 1 (15%), Assignment 2 (15%), Midterm (20%), Final Exam (30%).",
+      quote:
+        "Weekly online quizzes (20% total), Assignment 1 (15%), Assignment 2 (15%), Midterm (20%), Final Exam (30%).",
       fullText: srcStatSyllabusText,
       anchor: createQuoteAnchor(
         srcStatSyllabusText,
@@ -207,7 +230,7 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
     {
       id: "ann_demo_comp_a3" as AnnouncementId,
       courseId: cComp,
-      title: "Assignment 3 deadline extended to Friday",
+      title: `Assignment 3 deadline extended to ${a3NewDueDay}`,
       body: srcCompAnnText,
       postedAt: new Date(now.getTime() - 5 * 3_600_000).toISOString(),
       externalId: "demo_comp3005:news:101",
@@ -238,6 +261,7 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
 
   const aCompA3 = "asmt_demo_comp_a3" as AssessmentId;
   const aSyscM1 = "asmt_demo_sysc_m1" as AssessmentId;
+  const aSyscFinal = "asmt_demo_sysc_final" as AssessmentId;
 
   const assessments: Assessment[] = [
     // COMP 3005 (category mode + drop lowest + 50% min final)
@@ -264,7 +288,8 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       categoryId: catAssign,
       score: 74,
       displayedGrade: "74%",
-      feedback: "Good decomposition to 3NF. You lost marks for the missing BCNF justification in Q4.",
+      feedback:
+        "Good decomposition to 3NF. You lost marks for the missing BCNF justification in Q4.",
       submissionTracked: true,
       submittedAt: new Date(now.getTime() - 11 * 86_400_000).toISOString(),
       state: "graded",
@@ -276,13 +301,12 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       title: "Assignment 3: Query Optimization & Indexing",
       kind: "Assignment",
       due: dueAt(1),
-      closesAt: dueAt(3),
+      closesAt: dueAt(6),
       submittable: true,
       weight: 10,
       categoryId: catAssign,
       score: null,
       state: "upcoming",
-      notes: "Announcement proposes moving due date +3 days (pending your approval in Inbox).",
       sourceIds: [sCompOutline, sCompAnn],
     },
     {
@@ -379,7 +403,7 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       sourceIds: [sSyscAnn],
     },
     {
-      id: "asmt_demo_sysc_final" as AssessmentId,
+      id: aSyscFinal,
       courseId: cSysc,
       title: "Final Exam",
       kind: "Exam",
@@ -489,16 +513,96 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
   ];
 
   const meetings: ClassMeeting[] = [
-    { id: "mtg_1" as MeetingId, courseId: cComp, kind: "Lecture", day: "Mon", startTime: "10:05", endTime: "11:25", location: "Southam Hall 306" },
-    { id: "mtg_2" as MeetingId, courseId: cComp, kind: "Lecture", day: "Wed", startTime: "10:05", endTime: "11:25", location: "Southam Hall 306" },
-    { id: "mtg_3" as MeetingId, courseId: cSysc, kind: "Lecture", day: "Tue", startTime: "11:35", endTime: "12:55", location: "Mackenzie 3275" },
-    { id: "mtg_4" as MeetingId, courseId: cSysc, kind: "Lecture", day: "Thu", startTime: "11:35", endTime: "12:55", location: "Mackenzie 3275" },
-    { id: "mtg_5" as MeetingId, courseId: cSysc, kind: "Lab", day: "Fri", startTime: "14:35", endTime: "17:25", location: "Mackenzie 4377" },
-    { id: "mtg_6" as MeetingId, courseId: cStat, kind: "Lecture", day: "Mon", startTime: "13:05", endTime: "14:25", location: "Tory 360" },
-    { id: "mtg_7" as MeetingId, courseId: cStat, kind: "Lecture", day: "Wed", startTime: "13:05", endTime: "14:25", location: "Tory 360" },
-    { id: "mtg_8" as MeetingId, courseId: cStat, kind: "Tutorial", day: "Fri", startTime: "10:35", endTime: "11:25", location: "Herzberg 4351" },
-    { id: "mtg_9" as MeetingId, courseId: cPhil, kind: "Lecture", day: "Tue", startTime: "14:35", endTime: "15:55", location: "Paterson Hall 303" },
-    { id: "mtg_10" as MeetingId, courseId: cPhil, kind: "Lecture", day: "Thu", startTime: "14:35", endTime: "15:55", location: "Paterson Hall 303" },
+    {
+      id: "mtg_1" as MeetingId,
+      courseId: cComp,
+      kind: "Lecture",
+      day: "Mon",
+      startTime: "10:05",
+      endTime: "11:25",
+      location: "Southam Hall 306",
+    },
+    {
+      id: "mtg_2" as MeetingId,
+      courseId: cComp,
+      kind: "Lecture",
+      day: "Wed",
+      startTime: "10:05",
+      endTime: "11:25",
+      location: "Southam Hall 306",
+    },
+    {
+      id: "mtg_3" as MeetingId,
+      courseId: cSysc,
+      kind: "Lecture",
+      day: "Tue",
+      startTime: "11:35",
+      endTime: "12:55",
+      location: "Mackenzie 3275",
+    },
+    {
+      id: "mtg_4" as MeetingId,
+      courseId: cSysc,
+      kind: "Lecture",
+      day: "Thu",
+      startTime: "11:35",
+      endTime: "12:55",
+      location: "Mackenzie 3275",
+    },
+    {
+      id: "mtg_5" as MeetingId,
+      courseId: cSysc,
+      kind: "Lab",
+      day: "Fri",
+      startTime: "14:35",
+      endTime: "17:25",
+      location: "Mackenzie 4377",
+    },
+    {
+      id: "mtg_6" as MeetingId,
+      courseId: cStat,
+      kind: "Lecture",
+      day: "Mon",
+      startTime: "13:05",
+      endTime: "14:25",
+      location: "Tory 360",
+    },
+    {
+      id: "mtg_7" as MeetingId,
+      courseId: cStat,
+      kind: "Lecture",
+      day: "Wed",
+      startTime: "13:05",
+      endTime: "14:25",
+      location: "Tory 360",
+    },
+    {
+      id: "mtg_8" as MeetingId,
+      courseId: cStat,
+      kind: "Tutorial",
+      day: "Fri",
+      startTime: "10:35",
+      endTime: "11:25",
+      location: "Herzberg 4351",
+    },
+    {
+      id: "mtg_9" as MeetingId,
+      courseId: cPhil,
+      kind: "Lecture",
+      day: "Tue",
+      startTime: "14:35",
+      endTime: "15:55",
+      location: "Paterson Hall 303",
+    },
+    {
+      id: "mtg_10" as MeetingId,
+      courseId: cPhil,
+      kind: "Lecture",
+      day: "Thu",
+      startTime: "14:35",
+      endTime: "15:55",
+      location: "Paterson Hall 303",
+    },
   ];
 
   const tasks: Task[] = [
@@ -544,7 +648,8 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       newValue: newA3Due,
       oldDisplay: `${addCalendarDays(today, 1)} · 11:59 PM`,
       newDisplay: `${newA3Due.date} · 11:59 PM`,
-      reason: "Prof. Vance extended the deadline in a Brightspace announcement due to PostgreSQL lab cluster maintenance.",
+      reason:
+        "Prof. Vance extended the deadline in a Brightspace announcement due to PostgreSQL lab cluster maintenance.",
       proposedBy: "brightspace_sync",
       sourceIds: [sCompAnn],
       status: "pending",
@@ -561,7 +666,26 @@ export function createDemoSemester(now: Date = new Date()): SemesterView {
       newValue: 20,
       oldDisplay: "15%",
       newDisplay: "20%",
-      reason: "SYSC 2310 announcement adjusted Midterm 1 from 15% to 20% after Quiz 4 was removed.",
+      reason:
+        "SYSC 2310 announcement adjusted Midterm 1 from 15% to 20% and the Final Exam from 65% to 60%.",
+      proposedBy: "brightspace_sync",
+      sourceIds: [sSyscAnn],
+      status: "pending",
+      createdAt: isoNow,
+    },
+    {
+      id: "chg_demo_sysc_final_weight" as ChangeId,
+      courseId: cSysc,
+      entityType: "assessment",
+      entityId: aSyscFinal,
+      entityTitle: "Final Exam",
+      field: "weight",
+      oldValue: 65,
+      newValue: 60,
+      oldDisplay: "65%",
+      newDisplay: "60%",
+      reason:
+        "SYSC 2310 announcement adjusted Midterm 1 from 15% to 20% and the Final Exam from 65% to 60%.",
       proposedBy: "brightspace_sync",
       sourceIds: [sSyscAnn],
       status: "pending",

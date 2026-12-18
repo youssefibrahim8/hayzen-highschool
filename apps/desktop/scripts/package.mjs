@@ -7,7 +7,15 @@
 //                            [--repo owner/name] [--no-feed]
 // Env: HAYZEN_RELEASE_VERSION, HAYZEN_UPDATE_REPOSITORY / GITHUB_REPOSITORY, CSC_LINK (signing),
 //      APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID or APPLE_API_KEY (notarization).
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,30 +54,52 @@ if (!["win", "mac", "linux"].includes(platform)) fail(`Unknown --platform ${plat
 
 const desktopPkg = JSON.parse(readFileSync(join(desktopDir, "package.json"), "utf8"));
 const rootPkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
-const version = (args.version ?? process.env.HAYZEN_RELEASE_VERSION ?? desktopPkg.version).replace(/^v/, "");
+const version = (args.version ?? process.env.HAYZEN_RELEASE_VERSION ?? desktopPkg.version).replace(
+  /^v/,
+  "",
+);
 if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) fail(`Invalid version "${version}"`);
 
 // Must match buildChannelOf() in src/updates/state.ts.
 const channel = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/.test(version) ? "nightly" : "stable";
 
 const defaultArchs = { win: ["x64"], mac: ["arm64", "x64"], linux: ["x64"] }[platform];
-const archNames = (args.arch ? args.arch.split(",") : defaultArchs).map((a) => a.trim()).filter(Boolean);
+const archNames = (args.arch ? args.arch.split(",") : defaultArchs)
+  .map((a) => a.trim())
+  .filter(Boolean);
 for (const a of archNames) if (!["x64", "arm64"].includes(a)) fail(`Unsupported --arch ${a}`);
 
 function resolveRepo() {
   if (args["no-feed"]) return null;
-  const fromRootPkg = /github\.com[/:]([^/]+\/[^/.]+)(?:\.git)?$/.exec(rootPkg.repository?.url ?? "")?.[1];
-  const raw = (args.repo ?? process.env.HAYZEN_UPDATE_REPOSITORY ?? process.env.GITHUB_REPOSITORY ?? fromRootPkg ?? "").trim();
+  const fromRootPkg = /github\.com[/:]([^/]+\/[^/.]+)(?:\.git)?$/.exec(
+    rootPkg.repository?.url ?? "",
+  )?.[1];
+  const raw = (
+    args.repo ??
+    process.env.HAYZEN_UPDATE_REPOSITORY ??
+    process.env.GITHUB_REPOSITORY ??
+    fromRootPkg ??
+    ""
+  ).trim();
   const [owner, repo, ...rest] = raw.split("/");
   if (!owner || !repo || rest.length > 0) return null;
   return { owner, repo };
 }
 const repo = resolveRepo();
 
-for (const file of ["main.cjs", "preload.cjs", "sqlite-worker.cjs", "ai-service.cjs", "updater.cjs"]) {
-  if (!existsSync(join(distElectron, file))) fail(`Missing dist-electron/${file}. Run \`pnpm build\` first.`);
+for (const file of [
+  "main.cjs",
+  "preload.cjs",
+  "sqlite-worker.cjs",
+  "ai-service.cjs",
+  "updater.cjs",
+  "zod.cjs",
+]) {
+  if (!existsSync(join(distElectron, file)))
+    fail(`Missing dist-electron/${file}. Run \`pnpm build\` first.`);
 }
-if (!existsSync(join(webDist, "index.html"))) fail("Missing apps/web/dist. Run `pnpm build` first.");
+if (!existsSync(join(webDist, "index.html")))
+  fail("Missing apps/web/dist. Run `pnpm build` first.");
 
 const electronVersion = JSON.parse(
   readFileSync(require.resolve("electron/package.json", { paths: [desktopDir] }), "utf8"),
@@ -99,7 +129,7 @@ if (platform === "mac" && !process.env.CSC_LINK && !process.env.CSC_NAME) {
 const macSigned = platform === "mac" && Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
 const canNotarize = Boolean(
   (process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID) ||
-    (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER),
+  (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER),
 );
 
 // ── Stage ────────────────────────────────────────────────────────────────────
@@ -107,7 +137,8 @@ const canNotarize = Boolean(
 rmSync(stageDir, { recursive: true, force: true });
 mkdirSync(join(stageDir, "dist-electron"), { recursive: true });
 for (const file of readdirSync(distElectron)) {
-  if (file.endsWith(".cjs")) cpSync(join(distElectron, file), join(stageDir, "dist-electron", file));
+  if (file.endsWith(".cjs"))
+    cpSync(join(distElectron, file), join(stageDir, "dist-electron", file));
 }
 writeFileSync(
   join(stageDir, "package.json"),
@@ -146,6 +177,18 @@ const config = {
   ],
   npmRebuild: false,
   nodeGypRebuild: false,
+  compression: "maximum",
+  electronLanguages: ["en", "en-US"],
+  // Strip unused Chromium locale .pak files (~46 MB uncompressed on Windows/Linux); Hayzen is English-only.
+  afterPack: async (context) => {
+    const localesDir = join(context.appOutDir, "locales");
+    if (!existsSync(localesDir)) return;
+    for (const file of readdirSync(localesDir)) {
+      if (file.endsWith(".pak") && file !== "en-US.pak") {
+        rmSync(join(localesDir, file), { force: true });
+      }
+    }
+  },
   // Every stable build writes latest*.yml and every nightly writes nightly*.yml, even for
   // versions like 2.0.0-alpha.3 (electron-builder would otherwise invent an "alpha" channel).
   detectUpdateChannel: false,
@@ -198,7 +241,9 @@ const config = {
     desktop: { entry: { StartupWMClass: "Hayzen" } },
   },
   // electron-updater replaces an installed AppImage in place only when its name has no version in it.
-  appImage: { artifactName: channel === "nightly" ? "Hayzen-Nightly-${arch}.${ext}" : "Hayzen-${arch}.${ext}" },
+  appImage: {
+    artifactName: channel === "nightly" ? "Hayzen-Nightly-${arch}.${ext}" : "Hayzen-${arch}.${ext}",
+  },
   deb: {
     depends: [
       "libasound2t64 | libasound2",

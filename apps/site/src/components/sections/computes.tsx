@@ -21,37 +21,53 @@ export function Computes() {
           <span className="absolute left-4 top-4 rounded-md border-[1.5px] border-border px-2 py-1 font-mono text-[10.5px] text-muted-foreground">
             needed on the final for a B+
           </span>
-          <span className="font-display text-[19vw] font-bold leading-none tabular sm:text-[120px] lg:text-[148px]">{needed.toFixed(1)}%</span>
+          <span className="font-display text-[19vw] font-bold leading-none tabular sm:text-[120px] lg:text-[148px]">
+            {needed.toFixed(1)}%
+          </span>
         </div>
 
         <div>
           <p className="eyebrow">Code computes, AI interprets</p>
-          <h2 className="mt-3 font-display text-4xl font-bold text-balance sm:text-5xl">The AI never does the math.</h2>
+          <h2 className="mt-3 font-display text-4xl font-bold text-balance sm:text-5xl">
+            The AI never does the math.
+          </h2>
           <p className="mt-4 max-w-[48ch] text-[16px] leading-relaxed text-muted-foreground">
-            Grades, CGPA what-ifs, free study slots and deadlines are calculated by tested code, using your university's grading
-            scale. The model explains the result and cites where every number came from.
+            Grades, CGPA what-ifs, free study slots and deadlines are calculated by tested code,
+            using your university's grading scale. The model explains the result and cites where
+            every number came from.
           </p>
 
           <div className="mt-8 rounded-xl border-[1.5px] border-border font-mono text-[12.5px]">
             {ROWS.map((r) => (
-              <div key={r.k} className="flex items-center gap-3 border-b border-white/[0.06] px-4 py-2.5">
+              <div
+                key={r.k}
+                className="flex items-center gap-3 border-b border-white/[0.06] px-4 py-2.5"
+              >
                 <span className="text-white/80">{r.k}</span>
                 {"note" in r && <span className="text-[10.5px] text-white/35">{r.note}</span>}
                 <span className="ml-auto tabular text-white/45">
                   {r.s.toFixed(1)} × {r.w}%
                 </span>
-                <span className="w-12 text-right tabular text-white/85">{((r.s * r.w) / 100).toFixed(1)}</span>
+                <span className="w-12 text-right tabular text-white/85">
+                  {((r.s * r.w) / 100).toFixed(1)}
+                </span>
               </div>
             ))}
             <div className="flex items-center gap-3 border-b border-white/[0.06] px-4 py-2.5">
               <span className="text-white/80">Target B+</span>
-              <span className="ml-auto tabular text-white/45">{TARGET} − {earned.toFixed(1)}</span>
-              <span className="w-12 text-right tabular text-white/85">{(TARGET - earned).toFixed(1)}</span>
+              <span className="ml-auto tabular text-white/45">
+                {TARGET} − {earned.toFixed(1)}
+              </span>
+              <span className="w-12 text-right tabular text-white/85">
+                {(TARGET - earned).toFixed(1)}
+              </span>
             </div>
             <div className="flex items-center gap-3 px-4 py-3">
               <span className="font-semibold text-foreground">Final exam needed</span>
               <span className="ml-auto tabular text-white/45">÷ {FINAL_WEIGHT}%</span>
-              <span className="w-12 text-right font-semibold tabular text-foreground">{needed.toFixed(1)}%</span>
+              <span className="w-12 text-right font-semibold tabular text-foreground">
+                {needed.toFixed(1)}%
+              </span>
             </div>
           </div>
         </div>

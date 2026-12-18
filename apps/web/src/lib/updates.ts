@@ -31,7 +31,8 @@ export const ACTION_LABEL: Record<UpdateAction, string> = {
 /** Sidebar shows up only when there is something to do or watch: an offer, a download, or a failed step. */
 export function shouldShowUpdatePill(s: DesktopUpdateState | null): s is DesktopUpdateState {
   if (!s?.enabled) return false;
-  if (s.status === "available" || s.status === "downloading" || s.status === "downloaded") return true;
+  if (s.status === "available" || s.status === "downloading" || s.status === "downloaded")
+    return true;
   return s.status === "error" && s.errorContext !== "check";
 }
 

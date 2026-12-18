@@ -12,7 +12,9 @@ it("keeps the picker populated across navigation, stalled saves and out-of-order
   vi.useFakeTimers();
   const requests: { id: string; method: string }[] = [];
   function respond(index: number, result: unknown) {
-    socket.onmessage({ data: JSON.stringify({ type: "response", id: requests[index]!.id, ok: true, result }) });
+    socket.onmessage({
+      data: JSON.stringify({ type: "response", id: requests[index]!.id, ok: true, result }),
+    });
   }
   const socket = {
     readyState: WebSocket.OPEN,
@@ -24,10 +26,15 @@ it("keeps the picker populated across navigation, stalled saves and out-of-order
       if (requests.length === 1) respond(0, { protocolVersion: PROTOCOL_VERSION, version: "test" });
     },
   };
-  vi.stubGlobal("WebSocket", class {
-    static OPEN = 1;
-    constructor() { return socket; }
-  });
+  vi.stubGlobal(
+    "WebSocket",
+    class {
+      static OPEN = 1;
+      constructor() {
+        return socket;
+      }
+    },
+  );
   const client = new LiveRpcClient(async () => ({ wsUrl: "ws://127.0.0.1/rpc", token: "" }));
   client.start();
   await Promise.resolve();
@@ -38,7 +45,9 @@ it("keeps the picker populated across navigation, stalled saves and out-of-order
   const claude = { id: "claude_cli", enabled: true, model: "default" };
   respond(1, [claude]);
   await initial;
-  const save = expect(client.call("ai.provider.save", { id: "agy_cli", enabled: true })).rejects.toThrow(/timed out/);
+  const save = expect(
+    client.call("ai.provider.save", { id: "agy_cli", enabled: true }),
+  ).rejects.toThrow(/timed out/);
   const ask = providerList(client);
   const stale = ask.refresh();
   expect(ask.snapshot().providers).toEqual([claude]);
@@ -78,14 +87,21 @@ async function rejectHello(code: "Internal" | "Unavailable") {
     send(frame: string) {
       const { id, method } = JSON.parse(frame);
       expect(method).toBe("server.hello");
-      socket.onmessage({ data: JSON.stringify({ type: "response", id, ok: false, error: { code, message } }) });
+      socket.onmessage({
+        data: JSON.stringify({ type: "response", id, ok: false, error: { code, message } }),
+      });
     },
     close,
   };
-  vi.stubGlobal("WebSocket", class {
-    static OPEN = 1;
-    constructor() { return socket; }
-  });
+  vi.stubGlobal(
+    "WebSocket",
+    class {
+      static OPEN = 1;
+      constructor() {
+        return socket;
+      }
+    },
+  );
   const client = new LiveRpcClient(async () => ({ wsUrl: "ws://127.0.0.1/rpc", token: "" }));
   client.start();
   await Promise.resolve();

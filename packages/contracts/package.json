@@ -1,8 +1,9 @@
 {
   "name": "@hayzen/contracts",
-  "version": "2.0.0-alpha.5",
+  "version": "2.0.0-alpha.8",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -11,6 +12,14 @@
     "./protocol": {
       "types": "./src/protocol.ts",
       "default": "./src/protocol.ts"
+    },
+    "./domain": {
+      "types": "./src/domain.ts",
+      "default": "./src/domain.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "default": "./src/settings.ts"
     }
   },
   "scripts": {

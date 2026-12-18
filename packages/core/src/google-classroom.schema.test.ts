@@ -11,14 +11,26 @@ interface Prop {
   readonly $ref?: string;
   readonly enum?: ReadonlyArray<string>;
 }
-const doc = JSON.parse(readFileSync(new URL("./fixtures/classroom-discovery.subset.json", import.meta.url), "utf8")) as {
+const doc = JSON.parse(
+  readFileSync(new URL("./fixtures/classroom-discovery.subset.json", import.meta.url), "utf8"),
+) as {
   readonly schemas: Record<string, { readonly properties: Record<string, Prop> }>;
 };
 const props = (schema: string) => doc.schemas[schema]!.properties;
 
 /** Every field `packages/core/src/google-classroom.ts` reads, by schema. */
 const FIELDS_READ: Record<string, ReadonlyArray<string>> = {
-  Course: ["id", "name", "section", "room", "courseState", "alternateLink", "creationTime", "updateTime", "gradebookSettings"],
+  Course: [
+    "id",
+    "name",
+    "section",
+    "room",
+    "courseState",
+    "alternateLink",
+    "creationTime",
+    "updateTime",
+    "gradebookSettings",
+  ],
   GradebookSettings: ["calculationType", "gradeCategories"],
   GradeCategory: ["id", "name", "weight"],
   CourseWork: [
@@ -38,7 +50,14 @@ const FIELDS_READ: Record<string, ReadonlyArray<string>> = {
   ],
   Date: ["year", "month", "day"],
   TimeOfDay: ["hours", "minutes"],
-  StudentSubmission: ["courseWorkId", "state", "late", "assignedGrade", "updateTime", "submissionHistory"],
+  StudentSubmission: [
+    "courseWorkId",
+    "state",
+    "late",
+    "assignedGrade",
+    "updateTime",
+    "submissionHistory",
+  ],
   SubmissionHistory: ["stateHistory"],
   StateHistory: ["state", "stateTimestamp"],
   Announcement: ["id", "text", "state", "alternateLink", "creationTime", "updateTime"],

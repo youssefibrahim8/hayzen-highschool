@@ -60,10 +60,13 @@ type Origin = { readonly origin: string; readonly componentBase: string };
 /** Same-origin path under `componentBase` for a component name or a form action; null when it points anywhere else. */
 export function peopleSoftPath(cfg: Origin, target: string): string | null {
   const raw = target.trim();
-  if (!raw || /[\u0000-\u001f\u007f]/.test(raw) || /^(?:\/\/|\/\\|\\)/.test(raw)) return null;
+  if (!raw || /\p{Cc}/u.test(raw) || /^(?:\/\/|\/\\|\\)/.test(raw)) return null;
   let url: URL;
   try {
-    url = /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("/") ? new URL(raw, cfg.origin) : new URL(`${cfg.componentBase}${raw}`, cfg.origin);
+    url =
+      /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("/")
+        ? new URL(raw, cfg.origin)
+        : new URL(`${cfg.componentBase}${raw}`, cfg.origin);
   } catch {
     return null;
   }
@@ -79,7 +82,8 @@ class SessionLost extends Error {}
 function makePortal(ctx: PeopleSoftSyncContext, cfg: Origin, entryComponent: string) {
   const entryUrl = `${cfg.origin}${cfg.componentBase}${entryComponent}`;
   return async (target: string, post?: string): Promise<PortalFetchResult> => {
-    if (ctx.signal?.aborted) throw new HayzenRpcError("Unavailable", `${ctx.uni.portalName} sync cancelled.`);
+    if (ctx.signal?.aborted)
+      throw new HayzenRpcError("Unavailable", `${ctx.uni.portalName} sync cancelled.`);
     const path = peopleSoftPath(cfg, target);
     if (!path) throw new HayzenRpcError("Invalid", "Blocked unsafe or cross-origin portal target.");
     const res = await ctx.fetchPortalPage(
@@ -93,7 +97,8 @@ function makePortal(ctx: PeopleSoftSyncContext, cfg: Origin, entryComponent: str
       },
       ctx.signal,
     );
-    if (res.redirectedToSso || res.status === 401 || isPeopleSoftSessionExpired(res.html)) throw new SessionLost();
+    if (res.redirectedToSso || res.status === 401 || isPeopleSoftSessionExpired(res.html))
+      throw new SessionLost();
     return res;
   };
 }
@@ -113,8 +118,10 @@ async function openTermPage<T>(
 ): Promise<{ parsed: T; option: PeopleSoftTermOption | null } | null> {
   const open = async (): Promise<PortalFetchResult> => {
     const res = await portal(component);
-    if (res.status !== 200) throw new HayzenRpcError("Unavailable", `${component} returned HTTP ${res.status}.`);
-    if (isPeopleSoftNotAuthorized(res.html)) throw new HayzenRpcError("Unavailable", `${component} is not available to this account.`);
+    if (res.status !== 200)
+      throw new HayzenRpcError("Unavailable", `${component} returned HTTP ${res.status}.`);
+    if (isPeopleSoftNotAuthorized(res.html))
+      throw new HayzenRpcError("Unavailable", `${component} is not available to this account.`);
     return res;
   };
   let page = await open();
@@ -134,7 +141,10 @@ async function openTermPage<T>(
     const form = parsePeopleSoftForm(page.html);
     if (!form) return null;
     const go = findPeopleSoftAction(page.html, "SSR_PB_GO") ?? "DERIVED_SSS_SCT_SSR_PB_GO";
-    const res = await portal(form.action ?? component, buildPeopleSoftPostback(form, go, { [option.radioName]: option.value }));
+    const res = await portal(
+      form.action ?? component,
+      buildPeopleSoftPostback(form, go, { [option.radioName]: option.value }),
+    );
     if (res.status !== 200 || isPeopleSoftNotAuthorized(res.html)) {
       const why = res.status === 200 ? "not authorized" : `HTTP ${res.status}`;
       throw new HayzenRpcError("Unavailable", `${component} returned ${why} for ${option.label}.`);
@@ -156,7 +166,13 @@ export async function syncPeopleSoftSis(
   const urlOf = (component: string) => `${sis.origin}${sis.componentBase}${component}`;
   const none = { meetingsSynced: 0, examsSynced: 0, transcriptCoursesSynced: 0 };
   const saveState = async (kind: "needs_reauth" | "error", error: string, done: number) => {
-    await store.saveConnection(transitionConnection(prevSis, "banner_sis", universityId, { kind, attemptAt: syncedAt, error })!);
+    await store.saveConnection(
+      transitionConnection(prevSis, "banner_sis", universityId, {
+        kind,
+        attemptAt: syncedAt,
+        error,
+      })!,
+    );
     emit({ platform: "banner_sis", phase: kind, message: error, done, total: SIS_STEPS });
   };
 
@@ -167,7 +183,13 @@ export async function syncPeopleSoftSis(
   let step = 0;
   try {
     // 1. Timetable: current term first, then the next one (between terms the next one is what matters).
-    emit({ platform: "banner_sis", phase: "fetching", message: `Syncing ${uni.portalName} timetable…`, done: 0, total: SIS_STEPS });
+    emit({
+      platform: "banner_sis",
+      phase: "fetching",
+      message: `Syncing ${uni.portalName} timetable…`,
+      done: 0,
+      total: SIS_STEPS,
+    });
     const resolveCourseId = (code: string): CourseId =>
       ctx.lookupCourseId(code) ?? (`course_banner_${ctx.normCode(code).toLowerCase()}` as CourseId);
     const schedule = await openTermPage(
@@ -187,7 +209,10 @@ export async function syncPeopleSoftSis(
         kind: "banner_schedule",
         title: `${uni.portalName} Class Schedule (${termLabel ?? "Current Term"})`,
         quote: courses
-          .map((c) => `${c.courseCode}: ${c.meetings.map((m) => `${m.day} ${m.startTime}-${m.endTime} ${m.location ?? ""}`.trim()).join(", ")}`)
+          .map(
+            (c) =>
+              `${c.courseCode}: ${c.meetings.map((m) => `${m.day} ${m.startTime}-${m.endTime} ${m.location ?? ""}`.trim()).join(", ")}`,
+          )
           .join(" | ")
           .slice(0, 3000),
         location: `${uni.portalName} · My Class Schedule`,
@@ -201,12 +226,22 @@ export async function syncPeopleSoftSis(
     step = 1;
     let exams: ExamEvent[] = [];
     if (sis.examSchedule) {
-      emit({ platform: "banner_sis", phase: "fetching", message: `Syncing official exam schedule from ${uni.portalName}…`, done: 1, total: SIS_STEPS });
+      emit({
+        platform: "banner_sis",
+        phase: "fetching",
+        message: `Syncing official exam schedule from ${uni.portalName}…`,
+        done: 1,
+        total: SIS_STEPS,
+      });
       const examSourceId = `src_ps_exams_${termCode ?? "cur"}` as SourceId;
       const found = await openTermPage(
         portal,
         sis.examSchedule,
-        (html) => parsePeopleSoftExamSchedule(html, { sourceId: examSourceId, courseIdLookup: ctx.lookupCourseId }),
+        (html) =>
+          parsePeopleSoftExamSchedule(html, {
+            sourceId: examSourceId,
+            courseIdLookup: ctx.lookupCourseId,
+          }),
         (list) => list.length > 0,
         { preferredCode: termCode, maxTerms: 1 },
       );
@@ -217,7 +252,10 @@ export async function syncPeopleSoftSis(
           kind: "banner_exam",
           title: `${uni.portalName} Official Exam Schedule`,
           quote: exams
-            .map((e) => `${e.courseCode} (${e.examType}): ${e.date} ${e.startTime}-${e.endTime} @ ${e.location ?? "TBA"}`)
+            .map(
+              (e) =>
+                `${e.courseCode} (${e.examType}): ${e.date} ${e.startTime}-${e.endTime} @ ${e.location ?? "TBA"}`,
+            )
             .join(" | ")
             .slice(0, 3000),
           location: `${uni.portalName} · My Exam Schedule`,
@@ -230,7 +268,13 @@ export async function syncPeopleSoftSis(
 
     // 3. Transcript and CGPA from My Course History (one page, every term).
     step = 2;
-    emit({ platform: "banner_sis", phase: "fetching", message: `Syncing official grades & CGPA from ${uni.portalName}…`, done: 2, total: SIS_STEPS });
+    emit({
+      platform: "banner_sis",
+      phase: "fetching",
+      message: `Syncing official grades & CGPA from ${uni.portalName}…`,
+      done: 2,
+      total: SIS_STEPS,
+    });
     const history = await portal(sis.courseHistory);
     if (history.status !== 200 || isPeopleSoftNotAuthorized(history.html)) {
       throw new HayzenRpcError(
@@ -266,7 +310,13 @@ export async function syncPeopleSoftSis(
 
     // 4. Holds from the Student Center. `null` (page missing or unreadable) keeps the holds Hayzen already has.
     step = 3;
-    emit({ platform: "banner_sis", phase: "fetching", message: `Checking holds on ${uni.portalName}…`, done: 3, total: SIS_STEPS });
+    emit({
+      platform: "banner_sis",
+      phase: "fetching",
+      message: `Checking holds on ${uni.portalName}…`,
+      done: 3,
+      total: SIS_STEPS,
+    });
     const center = await portal(sis.studentCenter);
     const holds = center.status === 200 ? parsePeopleSoftStudentCenterHolds(center.html) : null;
 
@@ -292,9 +342,17 @@ export async function syncPeopleSoftSis(
     return saved;
   } catch (err) {
     if (err instanceof SessionLost) {
-      await saveState("needs_reauth", `Could not auto-authenticate ${uni.portalName}. Sign in again to refresh SSO.`, step);
+      await saveState(
+        "needs_reauth",
+        `Could not auto-authenticate ${uni.portalName}. Sign in again to refresh SSO.`,
+        step,
+      );
     } else {
-      await saveState("error", err instanceof Error ? err.message : `${uni.portalName} sync failed.`, step);
+      await saveState(
+        "error",
+        err instanceof Error ? err.message : `${uni.portalName} sync failed.`,
+        step,
+      );
     }
     return none;
   }
@@ -308,11 +366,24 @@ export async function syncPeopleSoftAudit(
 ): Promise<void> {
   const { uni, universityId, syncedAt, emit, store } = ctx;
   const portal = makePortal(ctx, audit, audit.academicRequirements);
-  const save = async (outcome: Parameters<typeof transitionConnection>[3], message: string, phase: SyncProgressEvent["phase"], done: number) => {
-    await store.saveConnection(transitionConnection(prevAudit, "uachieve_audit", universityId, outcome)!);
+  const save = async (
+    outcome: Parameters<typeof transitionConnection>[3],
+    message: string,
+    phase: SyncProgressEvent["phase"],
+    done: number,
+  ) => {
+    await store.saveConnection(
+      transitionConnection(prevAudit, "uachieve_audit", universityId, outcome)!,
+    );
     emit({ platform: "uachieve_audit", phase, message, done, total: 2 });
   };
-  emit({ platform: "uachieve_audit", phase: "connecting", message: `Reading academic requirements from ${uni.portalName}…`, done: 0, total: 2 });
+  emit({
+    platform: "uachieve_audit",
+    phase: "connecting",
+    message: `Reading academic requirements from ${uni.portalName}…`,
+    done: 0,
+    total: 2,
+  });
   try {
     const first = await portal(audit.academicRequirements);
     if (first.status !== 200 || isPeopleSoftNotAuthorized(first.html)) {
@@ -324,8 +395,17 @@ export async function syncPeopleSoftAudit(
     const form = parsePeopleSoftForm(html);
     const expand = findPeopleSoftAction(html, "_EXPAND_ALL");
     if (form && expand) {
-      emit({ platform: "uachieve_audit", phase: "fetching", message: "Expanding every requirement…", done: 1, total: 2 });
-      const expanded = await portal(form.action ?? audit.academicRequirements, buildPeopleSoftPostback(form, expand));
+      emit({
+        platform: "uachieve_audit",
+        phase: "fetching",
+        message: "Expanding every requirement…",
+        done: 1,
+        total: 2,
+      });
+      const expanded = await portal(
+        form.action ?? audit.academicRequirements,
+        buildPeopleSoftPostback(form, expand),
+      );
       // A collapsed report hides the status of satisfied groups, so never save it as the audit.
       if (expanded.status !== 200 || isPeopleSoftNotAuthorized(expanded.html)) {
         throw new HayzenRpcError(
@@ -362,10 +442,17 @@ export async function syncPeopleSoftAudit(
       ],
       syncedAt,
     });
-    emit({ platform: "uachieve_audit", phase: "done", message: `Synced degree audit (${summary.requirements.length} requirements).`, done: 2, total: 2 });
+    emit({
+      platform: "uachieve_audit",
+      phase: "done",
+      message: `Synced degree audit (${summary.requirements.length} requirements).`,
+      done: 2,
+      total: 2,
+    });
   } catch (err) {
     if (err instanceof SessionLost) {
-      const msg = "Could not auto-authenticate academic requirements. Sign in again to refresh SSO.";
+      const msg =
+        "Could not auto-authenticate academic requirements. Sign in again to refresh SSO.";
       await save({ kind: "needs_reauth", attemptAt: syncedAt, error: msg }, msg, "needs_reauth", 0);
     } else {
       const msg = err instanceof Error ? err.message : "Degree audit sync failed.";

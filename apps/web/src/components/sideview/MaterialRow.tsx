@@ -1,4 +1,5 @@
-import { NOTEBOOK_MIME_TYPE, type CourseId, type CourseMaterial, type MaterialId } from "@hayzen/contracts";
+import { NOTEBOOK_MIME_TYPE } from "@hayzen/contracts/protocol";
+import type { CourseId, CourseMaterial, MaterialId } from "@hayzen/contracts";
 import type { MaterialCategory, OrganizedMaterialGroup } from "@hayzen/core";
 import {
   BookOpen,
@@ -22,14 +23,27 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
 import { cx } from "~/lib/format";
 import { formatBytes, materialContextItem, setDragContext } from "~/lib/studyContext";
 import { useHayzen, useStudy } from "~/state/store";
 
-export function MaterialIcon({ material, className }: { readonly material: Pick<CourseMaterial, "mimeType">; readonly className?: string }) {
+export function MaterialIcon({
+  material,
+  className,
+}: {
+  readonly material: Pick<CourseMaterial, "mimeType">;
+  readonly className?: string;
+}) {
   const cls = cx("size-3.5 shrink-0", className);
   if (material.mimeType.startsWith("image/")) return <FileImage className={cls} />;
   if (material.mimeType.startsWith("audio/")) return <Headphones className={cls} />;
@@ -94,12 +108,25 @@ export function MaterialRow({
       )}
     >
       <span className="grid size-7 shrink-0 place-items-center rounded-md border border-border/70 bg-card text-muted-foreground">
-        {material.downloadState === "metadata" && material.mimeType !== "application/vnd.hayzen.link" ? <CloudDownload className="size-3.5" /> : <MaterialIcon material={material} />}
+        {material.downloadState === "metadata" &&
+        material.mimeType !== "application/vnd.hayzen.link" ? (
+          <CloudDownload className="size-3.5" />
+        ) : (
+          <MaterialIcon material={material} />
+        )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[0.8125rem] font-medium text-foreground">{material.title}</span>
+        <span className="block truncate text-[0.8125rem] font-medium text-foreground">
+          {material.title}
+        </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {[hideModulePath ? null : moduleLeaf(material.modulePath), material.fileName, materialMeta(material) || null].filter(Boolean).join(" · ")}
+          {[
+            hideModulePath ? null : moduleLeaf(material.modulePath),
+            material.fileName,
+            materialMeta(material) || null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </span>
       {trailing}
@@ -149,7 +176,13 @@ export function ImportButton({
             .finally(() => setBusy(false));
         }}
       />
-      <Button size={size} variant={variant} className={className} disabled={busy} onClick={() => input.current?.click()}>
+      <Button
+        size={size}
+        variant={variant}
+        className={className}
+        disabled={busy}
+        onClick={() => input.current?.click()}
+      >
         {busy ? <Loader2 className="animate-spin" /> : <Upload />}
         {label}
       </Button>
@@ -185,7 +218,10 @@ function getGroupMode(): MaterialGroupMode {
 }
 
 /** Folders vs. Type, remembered across reloads and shared by the course page and the Side View. */
-export function useMaterialGroupMode(): readonly [MaterialGroupMode, (mode: MaterialGroupMode) => void] {
+export function useMaterialGroupMode(): readonly [
+  MaterialGroupMode,
+  (mode: MaterialGroupMode) => void,
+] {
   const mode = useSyncExternalStore(subscribeGroupMode, getGroupMode, () => "folder" as const);
   const setMode = useCallback((next: MaterialGroupMode) => {
     groupModeCache = next;
@@ -200,7 +236,10 @@ export function useMaterialGroupMode(): readonly [MaterialGroupMode, (mode: Mate
 }
 
 /** Case-insensitive match on title, file name and module path. */
-export function materialMatches(m: Pick<CourseMaterial, "title" | "fileName" | "modulePath">, query: string): boolean {
+export function materialMatches(
+  m: Pick<CourseMaterial, "title" | "fileName" | "modulePath">,
+  query: string,
+): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   return `${m.title}\n${m.fileName}\n${m.modulePath ?? ""}`.toLowerCase().includes(q);
@@ -210,7 +249,10 @@ export function materialMatches(m: Pick<CourseMaterial, "title" | "fileName" | "
  * Open/closed state for a list of collapsible groups. Untouched groups follow `defaultOpen`;
  * while `forceOpen` (e.g. filtering) every group shows so matches are never hidden.
  */
-export function useGroupOpenState(defaultOpen: (id: string, index: number) => boolean, forceOpen = false) {
+export function useGroupOpenState(
+  defaultOpen: (id: string, index: number) => boolean,
+  forceOpen = false,
+) {
   const [overrides, setOverrides] = useState<Readonly<Record<string, boolean>>>({});
   // Toggles made while filtering live apart, so clearing the filter restores the student's own layout.
   const [filterOverrides, setFilterOverrides] = useState<Readonly<Record<string, boolean>>>({});
@@ -219,9 +261,12 @@ export function useGroupOpenState(defaultOpen: (id: string, index: number) => bo
   }, [forceOpen]);
   const current = forceOpen ? filterOverrides : overrides;
   const setCurrent = forceOpen ? setFilterOverrides : setOverrides;
-  const isOpen = (id: string, index: number) => current[id] ?? (forceOpen || defaultOpen(id, index));
-  const toggle = (id: string, index: number) => setCurrent((o) => ({ ...o, [id]: !(o[id] ?? (forceOpen || defaultOpen(id, index))) }));
-  const setAll = (ids: ReadonlyArray<string>, open: boolean) => setCurrent(Object.fromEntries(ids.map((id) => [id, open])));
+  const isOpen = (id: string, index: number) =>
+    current[id] ?? (forceOpen || defaultOpen(id, index));
+  const toggle = (id: string, index: number) =>
+    setCurrent((o) => ({ ...o, [id]: !(o[id] ?? (forceOpen || defaultOpen(id, index))) }));
+  const setAll = (ids: ReadonlyArray<string>, open: boolean) =>
+    setCurrent(Object.fromEntries(ids.map((id) => [id, open])));
   const reset = () => setCurrent({});
   return { isOpen, toggle, setAll, reset };
 }
@@ -259,7 +304,14 @@ export function Segmented<T extends string>({
   readonly className?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className={cx("inline-flex shrink-0 items-center gap-0.5 rounded-md bg-input/40 p-0.5", className)}>
+    <div
+      role="group"
+      aria-label={label}
+      className={cx(
+        "inline-flex shrink-0 items-center gap-0.5 rounded-md bg-input/40 p-0.5",
+        className,
+      )}
+    >
       {options.map((o) => (
         <button
           key={o.value}
@@ -268,7 +320,9 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cx(
             "h-5.5 cursor-pointer rounded-[5px] px-2 text-[0.7rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70",
-            value === o.value ? "bg-background text-foreground shadow-xs/5" : "text-muted-foreground hover:text-foreground",
+            value === o.value
+              ? "bg-background text-foreground shadow-xs/5"
+              : "text-muted-foreground hover:text-foreground",
           )}
         >
           {o.label}
@@ -307,7 +361,10 @@ export function MaterialsToolbar({
   return (
     <div className={cx("flex items-center gap-1.5", className)}>
       <label className="relative flex h-7 min-w-0 flex-1 items-center rounded-md border border-input bg-background transition-shadow focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/24 dark:bg-input/32">
-        <Search aria-hidden className="pointer-events-none ml-2 size-3.5 shrink-0 text-muted-foreground" />
+        <Search
+          aria-hidden
+          className="pointer-events-none ml-2 size-3.5 shrink-0 text-muted-foreground"
+        />
         <input
           type="search"
           value={query}
@@ -323,14 +380,25 @@ export function MaterialsToolbar({
           className="h-full min-w-0 flex-1 bg-transparent px-1.5 text-xs outline-none placeholder:text-placeholder [&::-webkit-search-cancel-button]:appearance-none"
         />
         {query && (
-          <button type="button" onClick={() => onQuery("")} aria-label="Clear filter" className="mr-1 grid size-5 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground">
+          <button
+            type="button"
+            onClick={() => onQuery("")}
+            aria-label="Clear filter"
+            className="mr-1 grid size-5 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
             <X className="size-3" />
           </button>
         )}
       </label>
       <Segmented value={mode} options={MODE_OPTIONS} onChange={onMode} label="Group files by" />
       {onToggleAll && allOpen !== undefined && (
-        <Button size="icon-xs" variant="ghost-muted" onClick={onToggleAll} aria-label={allOpen ? "Collapse all" : "Expand all"} title={allOpen ? "Collapse all" : "Expand all"}>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          onClick={onToggleAll}
+          aria-label={allOpen ? "Collapse all" : "Expand all"}
+          title={allOpen ? "Collapse all" : "Expand all"}
+        >
           {allOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
         </Button>
       )}
@@ -365,10 +433,20 @@ export function MaterialFolder({
           dense ? "h-6.5" : "h-7",
         )}
       >
-        <ChevronRight aria-hidden className={cx("size-3 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
+        <ChevronRight
+          aria-hidden
+          className={cx(
+            "size-3 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+            open && "rotate-90",
+          )}
+        />
         <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">{group.label}</span>
-        <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[0.65rem] font-medium tabular-nums leading-tight text-muted-foreground">{group.items.length}</span>
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">
+          {group.label}
+        </span>
+        <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[0.65rem] font-medium tabular-nums leading-tight text-muted-foreground">
+          {group.items.length}
+        </span>
       </button>
       <CollapsiblePanel>
         <div className="ml-[0.8rem] space-y-px border-l border-border/60 py-0.5 pl-1.5">

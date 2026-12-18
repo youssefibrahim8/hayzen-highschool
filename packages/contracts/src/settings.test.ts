@@ -17,7 +17,9 @@ describe("AppSettingsPatchSchema", () => {
 
   it("still validates what was sent", () => {
     expect(AppSettingsPatchSchema.safeParse({ theme: "neon" }).success).toBe(false);
-    expect(AppSettingsPatchSchema.safeParse({ installedThemes: [pack], themePackId: "ok" }).success).toBe(true);
+    expect(
+      AppSettingsPatchSchema.safeParse({ installedThemes: [pack], themePackId: "ok" }).success,
+    ).toBe(true);
   });
 });
 
@@ -30,14 +32,23 @@ describe("installed themes in settings", () => {
 
   it("drops a bad stored theme instead of failing every settings read", () => {
     const s = AppSettingsSchema.parse({
-      installedThemes: [{ ...pack, dark: { ...pack.dark, accent: "url(https://evil.example)" } }, pack, "nonsense"],
+      installedThemes: [
+        { ...pack, dark: { ...pack.dark, accent: "url(https://evil.example)" } },
+        pack,
+        "nonsense",
+      ],
     });
     expect(s.installedThemes.map((t) => t.id)).toEqual(["ok"]);
   });
 
   it("caps how many themes are kept", () => {
-    const many = Array.from({ length: THEME_PACK_MAX_INSTALLED + 5 }, (_, i) => ({ ...pack, id: `t-${i}` }));
-    expect(AppSettingsSchema.parse({ installedThemes: many }).installedThemes).toHaveLength(THEME_PACK_MAX_INSTALLED);
+    const many = Array.from({ length: THEME_PACK_MAX_INSTALLED + 5 }, (_, i) => ({
+      ...pack,
+      id: `t-${i}`,
+    }));
+    expect(AppSettingsSchema.parse({ installedThemes: many }).installedThemes).toHaveLength(
+      THEME_PACK_MAX_INSTALLED,
+    );
   });
 
   it("strips unknown keys from a theme", () => {
@@ -47,12 +58,27 @@ describe("installed themes in settings", () => {
 });
 
 describe("isSafeThemeColor", () => {
-  it.each(["#abc", "#a1b2c3", "rgb(1 2 3)", "rgb(1, 2, 3)", "rgb(10% 20% 30%)", "hsl(200 50% 40%)", "hsl(200deg, 50%, 40%)", "oklch(0.6 0.1 250)", "oklch(60% 0.1 250deg)"])(
-    "accepts %s",
-    (c) => expect(isSafeThemeColor(c)).toBe(true),
-  );
-  it.each(["red", "transparent", "url(x)", "expression(1)", "</style>", "#abcd", "rgb(1 2 3 / 0.5)", "var(--x)", "rgb(1 2 3);x", "x".repeat(60)])(
-    "refuses %s",
-    (c) => expect(isSafeThemeColor(c)).toBe(false),
-  );
+  it.each([
+    "#abc",
+    "#a1b2c3",
+    "rgb(1 2 3)",
+    "rgb(1, 2, 3)",
+    "rgb(10% 20% 30%)",
+    "hsl(200 50% 40%)",
+    "hsl(200deg, 50%, 40%)",
+    "oklch(0.6 0.1 250)",
+    "oklch(60% 0.1 250deg)",
+  ])("accepts %s", (c) => expect(isSafeThemeColor(c)).toBe(true));
+  it.each([
+    "red",
+    "transparent",
+    "url(x)",
+    "expression(1)",
+    "</style>",
+    "#abcd",
+    "rgb(1 2 3 / 0.5)",
+    "var(--x)",
+    "rgb(1 2 3);x",
+    "x".repeat(60),
+  ])("refuses %s", (c) => expect(isSafeThemeColor(c)).toBe(false));
 });

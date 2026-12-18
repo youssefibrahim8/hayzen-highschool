@@ -28,6 +28,7 @@ import type {
   Course,
   CourseColor,
   CourseGradingRules,
+  CategoryId,
   CourseId,
   CourseMaterial,
   DegreeAuditSummary,
@@ -103,7 +104,10 @@ export interface PortalFetchResult {
 }
 
 export interface BrightspaceBridge {
-  readonly openSignInWindow: (universityId: UniversityId, platform?: ConnectionProvider) => Promise<void>;
+  readonly openSignInWindow: (
+    universityId: UniversityId,
+    platform?: ConnectionProvider,
+  ) => Promise<void>;
   readonly checkSession: (universityId: UniversityId) => Promise<boolean>;
   /** Fast, zero-window cookie-jar check so the app never displays fake green Connected badges after restart. */
   readonly hasSessionCookies?: (universityId: UniversityId) => Promise<boolean>;
@@ -150,7 +154,9 @@ export interface ProposeChangeInput {
 export interface SemesterStore {
   readonly getOrigin: () => Promise<SemesterOrigin>;
   readonly getSemester: () => Promise<SemesterView>;
-  readonly subscribe: (listener: (event: { revision: number; origin: SemesterOrigin }) => void) => () => void;
+  readonly subscribe: (
+    listener: (event: { revision: number; origin: SemesterOrigin }) => void,
+  ) => () => void;
 
   // Courses & Assessments
   readonly updateCourse: (input: {
@@ -167,6 +173,7 @@ export interface SemesterStore {
     due?: DueAt | undefined;
     weight: number | null;
     notes?: string | undefined;
+    categoryId?: CategoryId | undefined;
   }) => Promise<Assessment>;
   readonly updateAssessment: (input: {
     id: AssessmentId;
@@ -177,6 +184,7 @@ export interface SemesterStore {
     score?: number | null | undefined;
     state?: AssessmentState | undefined;
     notes?: string | undefined;
+    categoryId?: CategoryId | undefined;
   }) => Promise<Assessment>;
   readonly deleteAssessment: (id: AssessmentId) => Promise<boolean>;
 
@@ -219,6 +227,10 @@ export interface SemesterStore {
     sources: ReadonlyArray<Source>;
     materials?: ReadonlyArray<CourseMaterial> | undefined;
     proposedChanges: ReadonlyArray<ProposeChangeInput>;
+    /** Synced items folded into another one that is the same work; the store removes them. */
+    retiredAssessments?:
+      | ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>
+      | undefined;
     syncedAt: string;
   }) => Promise<{ coursesSynced: number; changesProposed: number }>;
   readonly applySisSync: (payload: {
@@ -294,10 +306,17 @@ export interface SemesterStore {
   // Course Materials, Live Annotations & Flashcards
   readonly listMaterials: (courseId?: CourseId) => Promise<ReadonlyArray<CourseMaterial>>;
   readonly getMaterial: (id: MaterialId) => Promise<CourseMaterial | null>;
-  readonly getMaterialBySha256: (sha256: string, courseId?: CourseId) => Promise<CourseMaterial | null>;
+  readonly getMaterialBySha256: (
+    sha256: string,
+    courseId?: CourseId,
+  ) => Promise<CourseMaterial | null>;
   readonly upsertMaterial: (
     material: CourseMaterial,
-    pages?: ReadonlyArray<{ pageNumber: number; heading?: string | undefined; textContent: string }>,
+    pages?: ReadonlyArray<{
+      pageNumber: number;
+      heading?: string | undefined;
+      textContent: string;
+    }>,
     options?: { readonly notify?: boolean | undefined },
   ) => Promise<CourseMaterial>;
   /** Emits a single semester revision event for any earlier silent `upsertMaterial(..., { notify: false })` writes. */
@@ -346,7 +365,10 @@ export interface SemesterStore {
     id: AnnotationId,
     deviceId?: string,
   ) => Promise<{ deleted: boolean; op?: AnnotationOp | undefined }>;
-  readonly listAnnotationOps: (sinceSeq: number, materialId?: MaterialId) => Promise<ReadonlyArray<AnnotationOp>>;
+  readonly listAnnotationOps: (
+    sinceSeq: number,
+    materialId?: MaterialId,
+  ) => Promise<ReadonlyArray<AnnotationOp>>;
   readonly subscribeAnnotations: (listener: (op: AnnotationOp) => void) => () => void;
 
   readonly listFlashcards: (filter?: {
@@ -374,9 +396,7 @@ export interface SemesterStore {
 export interface AiService {
   readonly listProviders: () => Promise<ReadonlyArray<ProviderConfig>>;
   readonly saveProvider: (input: SaveProviderInput) => Promise<ProviderConfig>;
-  readonly testProvider: (
-    id: AiProviderId,
-  ) => Promise<RpcOutput<"ai.provider.test">>;
+  readonly testProvider: (id: AiProviderId) => Promise<RpcOutput<"ai.provider.test">>;
   readonly removeProvider: (id: AiProviderId) => Promise<ProviderConfig>;
   readonly chatGptStatus: () => Promise<ChatGptAuthStatus>;
   readonly chatGptSignIn: () => Promise<ChatGptAuthStatus>;
@@ -393,6 +413,8 @@ export interface AiService {
       replaceFromMessageId?: MessageId | undefined;
     },
     signal: AbortSignal,
+    /** `browser`: offer the desktop research browser tool. Only the desktop renderer may drive it. */
+    options?: { readonly browser?: boolean },
   ) => AsyncIterable<ChatEvent>;
   readonly cancelChat: (threadId: ThreadId) => boolean;
   readonly close?: () => void;

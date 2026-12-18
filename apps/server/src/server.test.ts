@@ -52,14 +52,30 @@ describe("SqliteSemesterStore", () => {
       const sem = await store.getSemester();
       const course = sem.courses[0]!;
 
-      const task = await store.createTask({ title: "Read ch. 4", courseId: course.id, due: { date: "2026-10-01", tz: "America/Toronto", dateOnly: true } });
-      const edited = await store.updateTask({ id: task.id, title: "Read ch. 4 and 5", courseId: null, due: null });
+      const task = await store.createTask({
+        title: "Read ch. 4",
+        courseId: course.id,
+        due: { date: "2026-10-01", tz: "America/Toronto", dateOnly: true },
+      });
+      const edited = await store.updateTask({
+        id: task.id,
+        title: "Read ch. 4 and 5",
+        courseId: null,
+        due: null,
+      });
       expect(edited.title).toBe("Read ch. 4 and 5");
       expect(edited.courseId).toBeUndefined();
       expect(edited.due).toBeUndefined();
-      expect((await store.getSemester()).tasks.find((t) => t.id === task.id)?.title).toBe("Read ch. 4 and 5");
+      expect((await store.getSemester()).tasks.find((t) => t.id === task.id)?.title).toBe(
+        "Read ch. 4 and 5",
+      );
 
-      const manual = await store.createAssessment({ courseId: course.id, title: "Bonus quiz", kind: "Quiz", weight: 2 });
+      const manual = await store.createAssessment({
+        courseId: course.id,
+        title: "Bonus quiz",
+        kind: "Quiz",
+        weight: 2,
+      });
       expect(await store.deleteAssessment(manual.id)).toBe(true);
       expect((await store.getSemester()).assessments.some((a) => a.id === manual.id)).toBe(false);
       const synced = sem.assessments.find((a) => a.sourceIds.length > 0 || a.brightspaceKey);
@@ -79,12 +95,25 @@ describe("SqliteSemesterStore", () => {
       expect((await store.getThread(thread.id))?.pinnedAt).toBe(pinned.pinnedAt);
       const unpinned = await store.setThreadPinned(thread.id, false);
       expect(unpinned.pinnedAt).toBeNull();
-      await expect(store.setThreadPinned("thr_missing" as never, true)).rejects.toThrow(/not found/i);
+      await expect(store.setThreadPinned("thr_missing" as never, true)).rejects.toThrow(
+        /not found/i,
+      );
 
       // Regenerate / edit: truncating from a message removes it and everything after it.
       const at = (s: number) => new Date(Date.UTC(2026, 9, 1, 12, 0, s)).toISOString();
       const msg = (id: string, role: "user" | "assistant", s: number) =>
-        store.appendMessage({ id: id as never, threadId: thread.id, role, content: id, verifiedSourceIds: [], unverifiedClaims: false, toolCalls: [], proposedChangeIds: [], contextItems: [], createdAt: at(s) });
+        store.appendMessage({
+          id: id as never,
+          threadId: thread.id,
+          role,
+          content: id,
+          verifiedSourceIds: [],
+          unverifiedClaims: false,
+          toolCalls: [],
+          proposedChangeIds: [],
+          contextItems: [],
+          createdAt: at(s),
+        });
       await msg("m1", "user", 1);
       await msg("m2", "assistant", 2);
       await msg("m3", "user", 3);
@@ -93,11 +122,30 @@ describe("SqliteSemesterStore", () => {
       expect((await store.getThread(thread.id))?.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
       await expect(store.truncateThread(thread.id, "m3" as never)).rejects.toThrow(/no longer/);
 
-      const settings = await store.updateSettings({ themeId: "grove", contrast: "more", textSize: "large", clock: "24h", reminders: true });
-      expect(settings).toMatchObject({ themeId: "grove", contrast: "more", textSize: "large", clock: "24h", reminders: true });
+      const settings = await store.updateSettings({
+        themeId: "grove",
+        contrast: "more",
+        textSize: "large",
+        clock: "24h",
+        reminders: true,
+      });
+      expect(settings).toMatchObject({
+        themeId: "grove",
+        contrast: "more",
+        textSize: "large",
+        clock: "24h",
+        reminders: true,
+      });
       expect((await store.getSettings()).themeId).toBe("grove");
       const afterPartial = await store.updateSettings({ theme: "light", themeId: undefined });
-      expect(afterPartial).toMatchObject({ theme: "light", themeId: "grove", contrast: "more", textSize: "large", clock: "24h", reminders: true });
+      expect(afterPartial).toMatchObject({
+        theme: "light",
+        themeId: "grove",
+        contrast: "more",
+        textSize: "large",
+        clock: "24h",
+        reminders: true,
+      });
     } finally {
       await store.close();
     }
@@ -111,7 +159,7 @@ describe("SqliteSemesterStore", () => {
       const initial = await store.getSemester();
       expect(initial.origin).toBe("demo");
       expect(initial.courses.length).toBe(4);
-      expect(initial.changes.filter((c) => c.status === "pending").length).toBe(2);
+      expect(initial.changes.filter((c) => c.status === "pending").length).toBe(3);
 
       // Approve the deadline extension change and verify assessment updated + receipt stored
       const dueChange = initial.changes.find((c) => c.field === "due")!;
@@ -162,21 +210,30 @@ describe("SqliteSemesterStore", () => {
 
       // New elite student AI tools execute deterministically
       const examTool = HAYZEN_TOOLS.find((x) => x.name === "get_exam_schedule")!;
-      const examRes = await (examTool.execute as (a: Record<string, unknown>, s: typeof store) => Promise<{ data: { exams: unknown[] } }>)({}, store);
+      const examRes = await (
+        examTool.execute as (
+          a: Record<string, unknown>,
+          s: typeof store,
+        ) => Promise<{ data: { exams: unknown[] } }>
+      )({}, store);
       expect(examRes.data.exams.length).toBeGreaterThan(0);
 
       const cgpaTool = HAYZEN_TOOLS.find((x) => x.name === "simulate_cgpa")!;
-      const cgpaRes = await (cgpaTool.execute as (a: Record<string, unknown>, s: typeof store) => Promise<{ data: { projectedGpa: number } }>)(
-        { plannedCourses: [{ credits: 0.5, expectedGrade: "A+" }] },
-        store,
-      );
+      const cgpaRes = await (
+        cgpaTool.execute as (
+          a: Record<string, unknown>,
+          s: typeof store,
+        ) => Promise<{ data: { projectedGpa: number } }>
+      )({ plannedCourses: [{ credits: 0.5, expectedGrade: "A+" }] }, store);
       expect(cgpaRes.data.projectedGpa).toBeGreaterThan(0);
 
       const slotsTool = HAYZEN_TOOLS.find((x) => x.name === "find_study_slots")!;
-      const slotsRes = await (slotsTool.execute as (a: Record<string, unknown>, s: typeof store) => Promise<{ data: { slots: unknown[] } }>)(
-        { minDurationMinutes: 60 },
-        store,
-      );
+      const slotsRes = await (
+        slotsTool.execute as (
+          a: Record<string, unknown>,
+          s: typeof store,
+        ) => Promise<{ data: { slots: unknown[] } }>
+      )({ minDurationMinutes: 60 }, store);
       expect(slotsRes.data.slots.length).toBeGreaterThan(0);
     } finally {
       await store.close();
@@ -239,7 +296,9 @@ describe("Loopback WS RPC security & MCP", () => {
 
       expect(hello.type).toBe("response");
       if (hello.type === "response" && hello.ok) {
-        expect((hello.result as { protocolVersion: number }).protocolVersion).toBe(PROTOCOL_VERSION);
+        expect((hello.result as { protocolVersion: number }).protocolVersion).toBe(
+          PROTOCOL_VERSION,
+        );
       }
 
       // 4. MCP is disabled by default (403)

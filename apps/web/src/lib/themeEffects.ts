@@ -27,11 +27,13 @@ export function ensureThemeLayers(doc: Document = document): void {
 }
 
 function effectsOn(root: HTMLElement): Set<string> {
-  if (!root.dataset.themePack || root.dataset.calm === "true" || root.dataset.contrast === "more") return new Set();
+  if (!root.dataset.themePack || root.dataset.calm === "true" || root.dataset.contrast === "more")
+    return new Set();
   return new Set((root.dataset.fx ?? "").split(" ").filter(Boolean));
 }
 
-const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+const reducedMotion = () =>
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 // ── ASCII field: hex glyphs flickering behind the app, like hayzen.ca at night ──
 const GLYPHS = "0123456789abcdef";
@@ -54,16 +56,25 @@ function startAsciiField(layer: HTMLElement, root: HTMLElement): () => void {
     ctx.clearRect(c * CELL, r * CELL, CELL, CELL);
     ctx.fillText(glyph(), c * CELL + CELL / 2, r * CELL + CELL / 2);
   };
-  const drawAll = () => {
+  let lastStyleSig = "";
+  const drawAll = (force = false) => {
+    const css = getComputedStyle(root);
+    const nextColor =
+      css.getPropertyValue("--hz-glow").trim() ||
+      css.getPropertyValue("--t-accent").trim() ||
+      "#888";
+    const nextAlpha = (Number.parseFloat(css.getPropertyValue("--hz-tex-alpha")) || 8) / 100;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const sig = `${nextColor}|${nextAlpha}|${w}|${h}|${dpr}`;
+    if (!force && sig === lastStyleSig) return;
+    lastStyleSig = sig;
     canvas.width = Math.ceil(w * dpr);
     canvas.height = Math.ceil(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(root);
-    color = css.getPropertyValue("--hz-glow").trim() || css.getPropertyValue("--t-accent").trim() || "#888";
-    alpha = (Number.parseFloat(css.getPropertyValue("--hz-tex-alpha")) || 8) / 100;
+    color = nextColor;
+    alpha = nextAlpha;
     ctx.font = `${CELL - 4}px ui-monospace, Consolas, monospace`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -71,9 +82,10 @@ function startAsciiField(layer: HTMLElement, root: HTMLElement): () => void {
     ctx.globalAlpha = alpha;
     cols = Math.ceil(w / CELL);
     rows = Math.ceil(h / CELL);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (Math.random() < 0.55) drawCell(c, r);
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) if (Math.random() < 0.55) drawCell(c, r);
   };
-  drawAll();
+  drawAll(true);
   // A few cells change every tick; nothing moves when motion is reduced or the window is hidden.
   const timer = window.setInterval(() => {
     if (document.hidden || reducedMotion()) return;
@@ -88,11 +100,11 @@ function startAsciiField(layer: HTMLElement, root: HTMLElement): () => void {
   let resizeTimer = 0;
   const onResize = () => {
     window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(drawAll, 150);
+    resizeTimer = window.setTimeout(() => drawAll(true), 150);
   };
   window.addEventListener("resize", onResize);
-  // Colours change with light/dark and the pack itself.
-  const obs = new MutationObserver(drawAll);
+  // Colours change with light/dark and the pack itself; skip redraws when only cursor/unrelated inline styles change.
+  const obs = new MutationObserver(() => drawAll(false));
   obs.observe(root, { attributes: true, attributeFilter: ["class", "style"] });
   return () => {
     window.clearInterval(timer);
@@ -126,7 +138,15 @@ function startCursorTrail(overlay: HTMLElement): () => void {
 }
 
 // ── Confetti when something gets ticked off ──
-const CONFETTI_COLORS = ["var(--t-accent)", "var(--hz-glow)", "var(--moss)", "var(--plum)", "var(--denim)", "var(--ochre)", "var(--rose)"];
+const CONFETTI_COLORS = [
+  "var(--t-accent)",
+  "var(--hz-glow)",
+  "var(--moss)",
+  "var(--plum)",
+  "var(--denim)",
+  "var(--ochre)",
+  "var(--rose)",
+];
 
 function isNowChecked(el: Element): boolean {
   if (el instanceof HTMLInputElement) return el.checked;
@@ -135,7 +155,9 @@ function isNowChecked(el: Element): boolean {
 
 function startConfetti(overlay: HTMLElement): () => void {
   const onClick = (e: MouseEvent) => {
-    const box = (e.target as Element | null)?.closest?.('[data-slot="checkbox"], [role="checkbox"], input[type="checkbox"]');
+    const box = (e.target as Element | null)?.closest?.(
+      '[data-slot="checkbox"], [role="checkbox"], input[type="checkbox"]',
+    );
     if (!box || reducedMotion()) return;
     const x = e.clientX;
     const y = e.clientY;
@@ -168,7 +190,8 @@ function startConfetti(overlay: HTMLElement): () => void {
 }
 
 const SCRIPTED = {
-  "ascii-field": (layer: HTMLElement, _overlay: HTMLElement, root: HTMLElement) => startAsciiField(layer, root),
+  "ascii-field": (layer: HTMLElement, _overlay: HTMLElement, root: HTMLElement) =>
+    startAsciiField(layer, root),
   "cursor-trail": (_layer: HTMLElement, overlay: HTMLElement) => startCursorTrail(overlay),
   confetti: (_layer: HTMLElement, overlay: HTMLElement) => startConfetti(overlay),
 } as const;
@@ -194,9 +217,13 @@ export function startThemeEffects(): void {
       }
     }
     for (const name of Object.keys(SCRIPTED) as Array<keyof typeof SCRIPTED>) {
-      if (want.has(name) && !running.has(name)) running.set(name, SCRIPTED[name](layer, overlay, root));
+      if (want.has(name) && !running.has(name))
+        running.set(name, SCRIPTED[name](layer, overlay, root));
     }
   };
-  new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ["data-fx", "data-calm", "data-contrast", "data-theme-pack"] });
+  new MutationObserver(sync).observe(root, {
+    attributes: true,
+    attributeFilter: ["data-fx", "data-calm", "data-contrast", "data-theme-pack"],
+  });
   sync();
 }

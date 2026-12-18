@@ -7,7 +7,6 @@
  * Dark/light follow the `.dark` class and `html[data-theme]`, both set by applyTheme().
  */
 
-
 /* ── Hayzen tokens, aliased onto t3code's design system ───────────────────────
  * Screens not yet rebuilt on the ported primitives keep their class names but take
  * t3code's colours. Course colours (moss, plum, …) are Hayzen's own.
@@ -64,7 +63,9 @@
 }
 html.desktop-overlay {
   --titlebar-h: max(40px, env(titlebar-area-height, 40px));
-  --titlebar-pad-right: calc(100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem);
+  --titlebar-pad-right: calc(
+    100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
+  );
 }
 html.desktop-mac {
   --titlebar-h: 48px;
@@ -127,7 +128,6 @@ html.desktop-mac {
   --shadow-pop: var(--shadow-pop);
   --shadow-composer: var(--shadow-composer);
 }
-
 
 /* ── Base ─────────────────────────────────────────────────────────────────── */
 @layer base {

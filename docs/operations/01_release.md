@@ -4,10 +4,10 @@
 
 Hayzen ships installers and auto-updates the way t3code does: GitHub Releases are the update feed, `electron-builder` makes the installers and `electron-updater` manifests, and installed apps update from them.
 
-| Track | How it ships | Version | GitHub release |
-| --- | --- | --- | --- |
-| **Stable** | Push a tag: `git tag v2.0.0 && git push origin v2.0.0` (or run **Release** from the Actions tab with channel `stable` and a version) | the tag, e.g. `2.0.0` or `2.0.0-alpha.2` | Published and marked **Latest**. hayzen.ca's download buttons and every Stable install follow it. |
-| **Nightly** | Automatic every night at 08:17 UTC when `main` moved since the last nightly (or run **Release** by hand with channel `nightly`) | `X.Y.(Z+1)-nightly.YYYYMMDD.RUN`, where `X.Y.Z` is `apps/desktop/package.json` | Prerelease, never Latest. Only the 10 newest are kept. Set the repository variable `PAUSE_NIGHTLY` to `true` to pause the schedule. |
+| Track       | How it ships                                                                                                                         | Version                                                                        | GitHub release                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Stable**  | Push a tag: `git tag v2.0.0 && git push origin v2.0.0` (or run **Release** from the Actions tab with channel `stable` and a version) | the tag, e.g. `2.0.0` or `2.0.0-alpha.2`                                       | Published and marked **Latest**. hayzen.ca's download buttons and every Stable install follow it.                                   |
+| **Nightly** | Automatic every night at 08:17 UTC when `main` moved since the last nightly (or run **Release** by hand with channel `nightly`)      | `X.Y.(Z+1)-nightly.YYYYMMDD.RUN`, where `X.Y.Z` is `apps/desktop/package.json` | Prerelease, never Latest. Only the 10 newest are kept. Set the repository variable `PAUSE_NIGHTLY` to `true` to pause the schedule. |
 
 [`.github/workflows/release.yml`](../../.github/workflows/release.yml) resolves the version, runs typecheck + tests, builds on Windows (NSIS x64), macOS (DMG + zip, arm64 and x64 in one job) and Linux (AppImage + .deb x64), boots each packaged app once against a throwaway data folder, then creates the release as a **draft**, uploads everything, and only then publishes it. Updaters never see a release whose manifest points at a file that isn't there yet.
 
@@ -30,11 +30,11 @@ Without certificates the workflow still ships working unsigned installers:
 
 To sign, add these repository secrets (Settings → Secrets and variables → Actions). The workflow picks them up automatically:
 
-| Secret | Used for |
-| --- | --- |
-| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD` | Developer ID Application certificate (base64 `.p12`) and its password |
-| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Notarization |
-| `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows code-signing certificate (base64 `.pfx`) and its password |
+| Secret                                                     | Used for                                                              |
+| ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`                     | Developer ID Application certificate (base64 `.p12`) and its password |
+| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | Notarization                                                          |
+| `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`                     | Windows code-signing certificate (base64 `.pfx`) and its password     |
 
 ### Building an installer locally
 
@@ -87,6 +87,7 @@ Before cutting a release or tagging `main`:
 ## Triaging Community University PRs
 
 When reviewing a new university manifest or connector PR:
+
 1. Check that **zero student PII** (student IDs, names, real grades, cookies, tokens) appears in code, fixtures, or PR screenshots.
 2. Verify all parsing logic is pure, deterministic, and covered by unit tests in `packages/core/src/`.
 3. Verify any new Banner/portal sync runs sequentially and never follows global SSO logout redirects (`p_idm_logout` / `wsignout1.0`).
@@ -95,6 +96,7 @@ When reviewing a new university manifest or connector PR:
 ## Handling Security Advisories
 
 Follow [SECURITY.md](../../SECURITY.md) and [.github/SECURITY.md](../../.github/SECURITY.md):
+
 - Reproduce against a temporary directory, never a live student install.
 - Prepare the fix privately (with a regression test) before disclosing advisory details publicly.
 - Update [SECURITY.md](../../SECURITY.md) in the same commit if a trust boundary changed.

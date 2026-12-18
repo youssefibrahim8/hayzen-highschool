@@ -25,9 +25,13 @@ it("requires approval for a tentative deferral, retains it on routine sync, and 
     const exam = exams[0]!;
     const date = addCalendarDays(exam.date, 15);
     const get = async () => (await store.getSemester()).exams.find((e) => e.id === exam.id);
-    expect((await call("university_guide")).data).toMatchObject({ url: "https://carleton.ca/registrar/deferral/" });
+    expect((await call("university_guide")).data).toMatchObject({
+      url: "https://carleton.ca/registrar/deferral/",
+    });
     const args = { examId: exam.id, date, status: "submitted" };
-    expect((await call("propose_exam_deferral", { ...args, startTime: "11:00" })).proposedChangeId).toBeUndefined();
+    expect(
+      (await call("propose_exam_deferral", { ...args, startTime: "11:00" })).proposedChangeId,
+    ).toBeUndefined();
     const id = (await call("propose_exam_deferral", args)).proposedChangeId as ChangeId;
     expect(id).toBeTruthy();
     expect(await get()).toEqual(exam);
@@ -50,7 +54,9 @@ it("requires approval for a tentative deferral, retains it on routine sync, and 
     });
     const changed = { ...exam, startTime: "10:00" };
     await store.applySisSync({ ...payload, exams: [changed] });
-    await expect(store.approveChange(second.proposedChangeId as ChangeId)).rejects.toThrow(/schedule changed/);
+    await expect(store.approveChange(second.proposedChangeId as ChangeId)).rejects.toThrow(
+      /schedule changed/,
+    );
     expect(await get()).toEqual(changed);
   } finally {
     await store.close();

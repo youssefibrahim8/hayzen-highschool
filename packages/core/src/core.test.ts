@@ -28,6 +28,8 @@ import {
 describe("time & DST handling (America/Toronto)", () => {
   it("parses UTC instants into America/Toronto dates across DST spring-forward and fall-back", () => {
     // 2026-03-08 is spring-forward in America/Toronto (EST -05:00 -> EDT -04:00)
+    expect(parseDueAt("2026-02-30T12:00:00Z")).toBeUndefined();
+    expect(parseDueAt("2026-04-31T23:59:00-04:00")).toBeUndefined();
     const beforeDst = parseDueAt("2026-03-08T04:30:00Z"); // 23:30 EST Mar 7
     const afterDst = parseDueAt("2026-03-08T07:30:00Z"); // 03:30 EDT Mar 8
     expect(beforeDst?.date).toBe("2026-03-07");
@@ -61,7 +63,10 @@ describe("time & DST handling (America/Toronto)", () => {
 describe("Brightspace title cleaning", () => {
   it("strips term, section, and delivery noise from course names", () => {
     expect(
-      cleanCourseTitle("Merged COMP 3005 A:B Database Management Systems (LEC) Fall 2026 [34469]", "COMP 3005"),
+      cleanCourseTitle(
+        "Merged COMP 3005 A:B Database Management Systems (LEC) Fall 2026 [34469]",
+        "COMP 3005",
+      ),
     ).toBe("Database Management Systems");
   });
 
@@ -77,7 +82,13 @@ describe("Brightspace title cleaning", () => {
   });
 
   it("never mistakes words ending in term-like digits for a term tag", () => {
-    for (const title of ["COMP 1405 HW25", "Deploy to AWS26", "Read PDF25", "Intro to OS25", "Chapter 3 Rainfall25"]) {
+    for (const title of [
+      "COMP 1405 HW25",
+      "Deploy to AWS26",
+      "Read PDF25",
+      "Intro to OS25",
+      "Chapter 3 Rainfall25",
+    ]) {
       expect(tidyTitle(title)).toBe(title);
     }
     expect(tidyTitle("COMP 1405 Fall 2023")).toBe("COMP 1405");
@@ -90,9 +101,12 @@ describe("Brightspace title cleaning", () => {
   });
 
   it("cleans uOttawa Brightspace names: section, [ LEC ], term codes, edge commas and title case", () => {
-    expect(cleanCourseTitle("BIO1130  A00  Introduction To Organismal Biology Ii  [ LEC ]  20269", "BIO 1130")).toBe(
-      "Introduction to Organismal Biology II",
-    );
+    expect(
+      cleanCourseTitle(
+        "BIO1130  A00  Introduction To Organismal Biology Ii  [ LEC ]  20269",
+        "BIO 1130",
+      ),
+    ).toBe("Introduction to Organismal Biology II");
     expect(cleanCourseTitle("MAT1341 - Introduction To Linear Algebra - W2027", "MAT 1341")).toBe(
       "Introduction to Linear Algebra",
     );
@@ -100,22 +114,40 @@ describe("Brightspace title cleaning", () => {
       "Introduction to Psychology",
     );
     // Words that only look like small words or numerals keep their case.
-    expect(cleanCourseTitle("COMP 1405 A Topics In AI Part A", "COMP 1405")).toBe("Topics in AI Part A");
-    expect(cleanCourseTitle("HIS 2101 Vikings And Visigoths", "HIS 2101")).toBe("Vikings and Visigoths");
+    expect(cleanCourseTitle("COMP 1405 A Topics In AI Part A", "COMP 1405")).toBe(
+      "Topics in AI Part A",
+    );
+    expect(cleanCourseTitle("HIS 2101 Vikings And Visigoths", "HIS 2101")).toBe(
+      "Vikings and Visigoths",
+    );
     // Subtitles keep their capital; mixed edge punctuation goes in one pass.
     expect(cleanCourseTitle("COMP 3005 Database Systems: The Relational Model", "COMP 3005")).toBe(
       "Database Systems: The Relational Model",
     );
-    expect(cleanCourseTitle("PHIL 2001 Ethics - On Duty And Virtue", "PHIL 2001")).toBe("Ethics - On Duty and Virtue");
-    expect(cleanCourseTitle("PSY1101E - Introduction to Psychology, - Fall 2026", "PSY 1101")).toBe("Introduction to Psychology");
+    expect(cleanCourseTitle("PHIL 2001 Ethics - On Duty And Virtue", "PHIL 2001")).toBe(
+      "Ethics - On Duty and Virtue",
+    );
+    expect(cleanCourseTitle("PSY1101E - Introduction to Psychology, - Fall 2026", "PSY 1101")).toBe(
+      "Introduction to Psychology",
+    );
     // Full-year tags written with season letters go as a whole.
-    for (const name of ["CSI4900 - Honours Project - F2026/W2027", "CSI4900 - Honours Project - F2026-W2027", "CSI4900 Honours Project F2026-27"]) {
+    for (const name of [
+      "CSI4900 - Honours Project - F2026/W2027",
+      "CSI4900 - Honours Project - F2026-W2027",
+      "CSI4900 Honours Project F2026-27",
+    ]) {
       expect(cleanCourseTitle(name, "CSI 4900")).toBe("Honours Project");
     }
     // A parenthesised season term goes with its parenthesis; a season before the title keeps the title.
-    expect(cleanCourseTitle("COMP 1405 A Introduction to Computer Science I (Fall 2026)", "COMP 1405")).toBe("Introduction to Computer Science I");
-    expect(cleanCourseTitle("COMP 2402 A Abstract Data Types (Winter 2027)", "COMP 2402")).toBe("Abstract Data Types");
-    expect(cleanCourseTitle("COMP 2402 Fall 2026 Abstract Data Types", "COMP 2402")).toBe("Abstract Data Types");
+    expect(
+      cleanCourseTitle("COMP 1405 A Introduction to Computer Science I (Fall 2026)", "COMP 1405"),
+    ).toBe("Introduction to Computer Science I");
+    expect(cleanCourseTitle("COMP 2402 A Abstract Data Types (Winter 2027)", "COMP 2402")).toBe(
+      "Abstract Data Types",
+    );
+    expect(cleanCourseTitle("COMP 2402 Fall 2026 Abstract Data Types", "COMP 2402")).toBe(
+      "Abstract Data Types",
+    );
   });
 
   it("cleans long hostile course names in linear time", () => {
@@ -222,7 +254,10 @@ describe("university grade scales", () => {
       qualityPoints: 0,
     });
     // No GPA hours on the transcript, so the letter grades decide: (9 + 2) / 2
-    expect(computeCgpaSummary([course("ITI 1120", "A"), course("MAT 1320", "D")], "uottawa").cumulativeGpa).toBe(5.5);
+    expect(
+      computeCgpaSummary([course("ITI 1120", "A"), course("MAT 1320", "D")], "uottawa")
+        .cumulativeGpa,
+    ).toBe(5.5);
   });
 });
 
@@ -239,7 +274,10 @@ describe("citations, KeyedLock, and selectToday", () => {
   });
 
   it("verifies [S:id] citations strictly against turn-returned sources", () => {
-    const check = verifyCitations("Moved to Friday [S:src_1] and syllabus [S:src_fake].", new Set(["src_1"]));
+    const check = verifyCitations(
+      "Moved to Friday [S:src_1] and syllabus [S:src_fake].",
+      new Set(["src_1"]),
+    );
     expect(check.verifiedSourceIds).toEqual(["src_1"]);
     expect(check.invalidSourceIds).toEqual(["src_fake"]);
   });
@@ -265,7 +303,7 @@ describe("citations, KeyedLock, and selectToday", () => {
     const now = new Date("2026-10-14T14:00:00-04:00");
     const demo = createDemoSemester(now);
     const today = selectToday(demo, now);
-    expect(today.pendingChanges.length).toBe(2);
+    expect(today.pendingChanges.length).toBe(3);
     expect(today.urgentAssessments.length).toBeGreaterThan(0);
     expect(today.openTasks.length).toBe(3);
   });

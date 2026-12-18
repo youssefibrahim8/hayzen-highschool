@@ -55,17 +55,20 @@ const KIND_SPECS: ReadonlyArray<{
   {
     kind: "Lab",
     categoryName: "Labs",
-    pattern: /\b(?:lab(?:oratory)?(?:\s+(?:report|exercise|assignment|submission|mark|grade|score))?s?|pre-?labs?|laboratoires?)\b/i,
+    pattern:
+      /\b(?:lab(?:oratory)?(?:\s+(?:report|exercise|assignment|submission|mark|grade|score))?s?|pre-?labs?|laboratoires?)\b/i,
   },
   {
     kind: "Quiz",
     categoryName: "Quizzes",
-    pattern: /\b(?:quiz(?:zes)?|mini-?quiz(?:zes)?|in-?class\s+quiz(?:zes)?|weekly\s+quiz(?:zes)?|clicker\s+quiz(?:zes)?)\b/i,
+    pattern:
+      /\b(?:quiz(?:zes)?|mini-?quiz(?:zes)?|in-?class\s+quiz(?:zes)?|weekly\s+quiz(?:zes)?|clicker\s+quiz(?:zes)?)\b/i,
   },
   {
     kind: "Assignment",
     categoryName: "Assignments",
-    pattern: /\b(?:assignments?|homeworks?|hw|problem\s+sets?|psets?|tutorials?(?:\s+(?:exercise|quiz|sheet|problem)s?)?|exercises?|worksheets?|devoirs?)\b/i,
+    pattern:
+      /\b(?:assignments?|homeworks?|hw|problem\s+sets?|psets?|tutorials?(?:\s+(?:exercise|quiz|sheet|problem)s?)?|exercises?|worksheets?|devoirs?)\b/i,
   },
   {
     kind: "Exam",
@@ -80,7 +83,9 @@ const KIND_SPECS: ReadonlyArray<{
 ];
 
 /** Infer an AssessmentKind + canonical plural category label from a category name or clause. */
-export function inferCategoryKind(text: string): { readonly kind: AssessmentKind; readonly categoryName: string } | null {
+export function inferCategoryKind(
+  text: string,
+): { readonly kind: AssessmentKind; readonly categoryName: string } | null {
   for (const spec of KIND_SPECS) {
     if (spec.pattern.test(text)) {
       return { kind: spec.kind, categoryName: spec.categoryName };
@@ -97,14 +102,20 @@ function extractClauseWeight(clause: string): number | undefined {
     if (!Number.isFinite(val) || val <= 0 || val > 100) continue;
     // Skip late penalty or passing threshold percentages ("10% per day", "at least 50%")
     const idx = m.index ?? 0;
-    const around = clause.slice(Math.max(0, idx - 18), Math.min(clause.length, idx + m[0].length + 18));
+    const around = clause.slice(
+      Math.max(0, idx - 18),
+      Math.min(clause.length, idx + m[0].length + 18),
+    );
     if (/per\s+day|penalty|late|at\s+least|minimum|pass/i.test(around)) continue;
     return val;
   }
   return undefined;
 }
 
-function extractClauseItemCount(clause: string, kindSpec: (typeof KIND_SPECS)[number]): number | undefined {
+function extractClauseItemCount(
+  clause: string,
+  kindSpec: (typeof KIND_SPECS)[number],
+): number | undefined {
   // Match "<count> <kind>" e.g. "5 Labs", "4 Assignments", "10 weekly quizzes"
   const re = new RegExp(
     `\\b(${NUM_TOKEN})\\s+(?:weekly\\s+|online\\s+|in-?class\\s+|graded\\s+)?(?:lab(?:oratory)?s?|lab\\s+reports?|quiz(?:zes)?|assignments?|homeworks?|problem\\s+sets?|tutorials?|tests?|midterms?|projects?)\\b`,
@@ -306,7 +317,8 @@ export function applyDropRulesToCourse(
       if (existing.dropLowest === 0 && rule.dropLowest > 0) {
         const catItems = nextAssessments.filter((a) => a.categoryId === existing.id);
         const hasWeightedItems =
-          existing.itemWeighting === "weighted" && catItems.some((a) => a.categoryWeight !== undefined);
+          existing.itemWeighting === "weighted" &&
+          catItems.some((a) => a.categoryWeight !== undefined);
         // Never silently overwrite unequal-weighted categories that have per-item shares.
         if (!hasWeightedItems && (catItems.length === 0 || catItems.length > rule.dropLowest)) {
           nextCategories[existingIdx] = {
@@ -351,7 +363,8 @@ export function applyDropRulesToCourse(
           allEqual &&
           Math.abs(existingCatWeight + totalAllFlat - rule.dropLowest * firstW - 100) < 0.5
         ) {
-          categoryWeight = Math.round((matchingItems.length - rule.dropLowest) * firstW * 100) / 100;
+          categoryWeight =
+            Math.round((matchingItems.length - rule.dropLowest) * firstW * 100) / 100;
         } else if (rawSum > 0 && rawSum <= 100) {
           categoryWeight = Math.round(rawSum * 100) / 100;
         }
@@ -388,7 +401,7 @@ export function applyDropRulesToCourse(
   }
 
   const nextGrading: CourseGradingRules = {
-    ...(course.grading ?? {}),
+    ...course.grading,
     categories: nextCategories,
   };
   return {

@@ -50,7 +50,10 @@ export function useDesktopUpdate() {
       setState(await b.setUpdateChannel(channel));
     } catch (e) {
       // ipcRenderer.invoke prefixes "Error invoking remote method '…': Error: ".
-      const msg = e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : "";
+      const msg =
+        e instanceof Error
+          ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
+          : "";
       setError(msg || "Couldn't switch update track.");
     }
   }, []);

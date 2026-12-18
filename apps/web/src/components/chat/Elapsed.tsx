@@ -12,7 +12,13 @@ export function formatElapsed(totalSeconds: number): string {
  * Seconds since `startedAt`, ticking once a second. Hidden for the first few seconds:
  * it exists to answer "is it still working?" on slow providers, not to decorate quick answers.
  */
-export function Elapsed({ startedAt, showAfterSeconds = 3 }: { readonly startedAt: number; readonly showAfterSeconds?: number }) {
+export function Elapsed({
+  startedAt,
+  showAfterSeconds = 3,
+}: {
+  readonly startedAt: number;
+  readonly showAfterSeconds?: number;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000);

@@ -18,7 +18,10 @@ async function requireFolder(store: SemesterStore, id: FolderId): Promise<NoteFo
   return folder;
 }
 
-async function requireNotebook(store: SemesterStore, id: MaterialId): Promise<CourseMaterial & { notebook: NonNullable<CourseMaterial["notebook"]> }> {
+async function requireNotebook(
+  store: SemesterStore,
+  id: MaterialId,
+): Promise<CourseMaterial & { notebook: NonNullable<CourseMaterial["notebook"]> }> {
   const material = await store.getMaterial(id);
   if (!material || material.sourceKind !== "notebook" || !material.notebook) {
     throw new HayzenRpcError("NotFound", `Notebook ${id} not found.`);
@@ -29,7 +32,12 @@ async function requireNotebook(store: SemesterStore, id: MaterialId): Promise<Co
 /** A new notebook lands in its folder's class unless a class is given. */
 export async function createNotebook(
   store: SemesterStore,
-  input: { title: string; courseId?: CourseId | undefined; folderId?: FolderId | undefined; paper: NotebookPaper },
+  input: {
+    title: string;
+    courseId?: CourseId | undefined;
+    folderId?: FolderId | undefined;
+    paper: NotebookPaper;
+  },
 ): Promise<CourseMaterial> {
   const folder = input.folderId ? await requireFolder(store, input.folderId) : undefined;
   const courseId = input.courseId ?? folder?.courseId;
@@ -68,8 +76,8 @@ export async function updateNotebook(
   }
   if (input.folderId) await requireFolder(store, input.folderId);
   const { courseId: _course, folderId: _folder, ...rest } = current;
-  const courseId = input.courseId === undefined ? current.courseId : input.courseId ?? undefined;
-  const folderId = input.folderId === undefined ? current.folderId : input.folderId ?? undefined;
+  const courseId = input.courseId === undefined ? current.courseId : (input.courseId ?? undefined);
+  const folderId = input.folderId === undefined ? current.folderId : (input.folderId ?? undefined);
   const pages = input.pages ? [...input.pages] : current.notebook.pages;
   return store.upsertMaterial({
     ...rest,
@@ -107,7 +115,11 @@ export async function saveFolder(
     for (const m of await store.listMaterials()) {
       if (m.folderId !== folder.id) continue;
       const { courseId: _course, ...rest } = m;
-      await store.upsertMaterial({ ...rest, ...(folder.courseId ? { courseId: folder.courseId } : {}), updatedAt: now });
+      await store.upsertMaterial({
+        ...rest,
+        ...(folder.courseId ? { courseId: folder.courseId } : {}),
+        updatedAt: now,
+      });
     }
   }
   return saved;

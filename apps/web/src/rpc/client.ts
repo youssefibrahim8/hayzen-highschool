@@ -43,9 +43,17 @@ export interface StreamHandlers<M extends RpcMethodName> {
 export interface RpcTransport {
   call<M extends UnaryMethodName>(method: M, input?: RpcInput<M>): Promise<RpcOutput<M>>;
   /** One-shot stream (e.g. `chat.send`). Returns a cancel function that also sends a `cancel` frame. */
-  stream<M extends StreamMethodName>(method: M, input: RpcInput<M>, handlers: StreamHandlers<M>): () => void;
+  stream<M extends StreamMethodName>(
+    method: M,
+    input: RpcInput<M>,
+    handlers: StreamHandlers<M>,
+  ): () => void;
   /** Durable subscription: automatically re-established after every reconnect. */
-  subscribe<M extends StreamMethodName>(method: M, input: RpcInput<M>, onEvent: (event: RpcOutput<M>) => void): () => void;
+  subscribe<M extends StreamMethodName>(
+    method: M,
+    input: RpcInput<M>,
+    onEvent: (event: RpcOutput<M>) => void,
+  ): () => void;
   onStatus(listener: (status: TransportStatus) => void): () => void;
   /**
    * Authenticated URL for a stored material blob (`/files/<sha256>?token=…` on the local server).
@@ -126,7 +134,10 @@ export class LiveRpcClient implements RpcTransport {
   private ready = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pending = new Map<string, Pending>();
-  private readonly queue: Array<{ readonly run: () => void; readonly onUnavailable: (err: HayzenRpcError) => void }> = [];
+  private readonly queue: Array<{
+    readonly run: () => void;
+    readonly onUnavailable: (err: HayzenRpcError) => void;
+  }> = [];
   private readonly subscriptions = new Set<Subscription>();
   private readonly listeners = new Set<(status: TransportStatus) => void>();
   private _status: TransportStatus = { kind: "connecting", attempt: 0 };
@@ -139,7 +150,11 @@ export class LiveRpcClient implements RpcTransport {
   }
 
   start(): void {
-    if (!this.stopped && this.socket && (this.socket.readyState === WebSocket.CONNECTING || this.socket.readyState === WebSocket.OPEN)) {
+    if (
+      !this.stopped &&
+      this.socket &&
+      (this.socket.readyState === WebSocket.CONNECTING || this.socket.readyState === WebSocket.OPEN)
+    ) {
       return;
     }
     this.stopped = false;
@@ -190,8 +205,12 @@ export class LiveRpcClient implements RpcTransport {
     return u.origin;
   }
 
-  async httpJson<T = unknown>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
-    if (!this.endpoint) throw asRpcError("Unavailable", "Not connected to the local Hayzen server.");
+  async httpJson<T = unknown>(
+    path: string,
+    init?: { method?: string; body?: unknown },
+  ): Promise<T> {
+    if (!this.endpoint)
+      throw asRpcError("Unavailable", "Not connected to the local Hayzen server.");
     const origin = this.httpOrigin();
     const res = await fetch(`${origin}${path}`, {
       method: init?.method ?? "GET",
@@ -202,7 +221,8 @@ export class LiveRpcClient implements RpcTransport {
       ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw asRpcError("Internal", (data as { error?: string }).error ?? `HTTP ${res.status}`);
+    if (!res.ok)
+      throw asRpcError("Internal", (data as { error?: string }).error ?? `HTTP ${res.status}`);
     return data as T;
   }
 
@@ -212,8 +232,12 @@ export class LiveRpcClient implements RpcTransport {
   }
 
   private get needsRetry(): boolean {
-    return this.stopped || this._status.kind === "incompatible" || this._status.kind === "unauthorized" ||
-      this._status.kind === "startup-error";
+    return (
+      this.stopped ||
+      this._status.kind === "incompatible" ||
+      this._status.kind === "unauthorized" ||
+      this._status.kind === "startup-error"
+    );
   }
 
   private nextId(): string {
@@ -311,9 +335,15 @@ export class LiveRpcClient implements RpcTransport {
       for (const entry of queued) entry.run();
     } catch (err) {
       if (this.stopped || this.socket !== socket || epoch !== this.connectEpoch) return;
-      if (err instanceof HayzenRpcError && (err.code === "Unauthorized" || err.code === "Internal")) {
+      if (
+        err instanceof HayzenRpcError &&
+        (err.code === "Unauthorized" || err.code === "Internal")
+      ) {
         this.failQueue(err.message);
-        this.setStatus({ kind: err.code === "Unauthorized" ? "unauthorized" : "startup-error", message: err.message });
+        this.setStatus({
+          kind: err.code === "Unauthorized" ? "unauthorized" : "startup-error",
+          message: err.message,
+        });
       }
       socket.close(1000, "handshake failed");
     }
@@ -376,12 +406,20 @@ export class LiveRpcClient implements RpcTransport {
     return true;
   }
 
-  private rawCall<M extends RpcMethodName>(method: M, params: unknown, socket: WebSocket): Promise<RpcOutput<M>> {
+  private rawCall<M extends RpcMethodName>(
+    method: M,
+    params: unknown,
+    socket: WebSocket,
+  ): Promise<RpcOutput<M>> {
     return new Promise<RpcOutput<M>>((resolve, reject) => {
       const id = this.nextId();
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) reject(asRpcError("Unavailable", `${method} timed out.`));
-      }, PROVIDER_TIMEOUTS[method] ?? (LONG_METHODS.has(method) ? LONG_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS));
+      const timer = setTimeout(
+        () => {
+          if (this.pending.delete(id)) reject(asRpcError("Unavailable", `${method} timed out.`));
+        },
+        PROVIDER_TIMEOUTS[method] ??
+          (LONG_METHODS.has(method) ? LONG_CALL_TIMEOUT_MS : CALL_TIMEOUT_MS),
+      );
       this.pending.set(id, {
         method,
         isStream: false,
@@ -408,7 +446,9 @@ export class LiveRpcClient implements RpcTransport {
       return;
     }
     if (this.needsRetry) {
-      onUnavailable(asRpcError("Unavailable", "Hayzen can't reach its local server from this window."));
+      onUnavailable(
+        asRpcError("Unavailable", "Hayzen can't reach its local server from this window."),
+      );
       return;
     }
     this.queue.push({ run, onUnavailable });
@@ -416,7 +456,9 @@ export class LiveRpcClient implements RpcTransport {
 
   call<M extends UnaryMethodName>(method: M, input?: RpcInput<M>): Promise<RpcOutput<M>> {
     if (PROVIDER_TIMEOUTS[method] && !this.ready) {
-      return Promise.reject(asRpcError("Unavailable", "Waiting for the local server. Try again once connected."));
+      return Promise.reject(
+        asRpcError("Unavailable", "Waiting for the local server. Try again once connected."),
+      );
     }
     return new Promise<RpcOutput<M>>((resolve, reject) => {
       this.whenReady(() => {
@@ -429,7 +471,11 @@ export class LiveRpcClient implements RpcTransport {
     });
   }
 
-  stream<M extends StreamMethodName>(method: M, input: RpcInput<M>, handlers: StreamHandlers<M>): () => void {
+  stream<M extends StreamMethodName>(
+    method: M,
+    input: RpcInput<M>,
+    handlers: StreamHandlers<M>,
+  ): () => void {
     const id = this.nextId();
     let cancelled = false;
     this.whenReady(
@@ -479,7 +525,11 @@ export class LiveRpcClient implements RpcTransport {
     }
   }
 
-  subscribe<M extends StreamMethodName>(method: M, input: RpcInput<M>, onEvent: (event: RpcOutput<M>) => void): () => void {
+  subscribe<M extends StreamMethodName>(
+    method: M,
+    input: RpcInput<M>,
+    onEvent: (event: RpcOutput<M>) => void,
+  ): () => void {
     const sub: Subscription = {
       method,
       input,
@@ -547,4 +597,3 @@ export function errorMessage(err: unknown): string {
 export function isUnavailable(err: unknown): boolean {
   return err instanceof HayzenRpcError && err.code === "Unavailable";
 }
-

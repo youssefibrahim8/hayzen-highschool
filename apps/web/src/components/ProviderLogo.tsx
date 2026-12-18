@@ -72,7 +72,13 @@ const LOGO: Readonly<Record<AiProviderId, Icon>> = {
 };
 
 /** The provider's own mark, sized like an icon. */
-export function ProviderLogo({ id, className }: { readonly id: AiProviderId; readonly className?: string }) {
+export function ProviderLogo({
+  id,
+  className,
+}: {
+  readonly id: AiProviderId;
+  readonly className?: string;
+}) {
   const Logo = LOGO[id];
   return <Logo aria-hidden="true" className={cn("size-4 shrink-0", className)} />;
 }

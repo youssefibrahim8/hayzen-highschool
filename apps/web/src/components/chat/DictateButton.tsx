@@ -50,9 +50,11 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
  */
 export function DictateButton(props: {
   readonly disabled?: boolean;
+  /** Why the button is off, shown in its tooltip. */
+  readonly disabledReason?: string | undefined;
   readonly onTranscript: (text: string) => void;
 }) {
-  const { disabled, onTranscript } = props;
+  const { disabled, disabledReason, onTranscript } = props;
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
@@ -103,7 +105,9 @@ export function DictateButton(props: {
         const joined = chunks.filter(Boolean).join(" ");
         if (joined) onTranscriptRef.current(joined);
       };
+      // A stopped recognizer still fires onend/onerror later; it must not clear a newer one's state.
       rec.onerror = (ev) => {
+        if (recRef.current !== rec) return;
         if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
           setNotice("Microphone permission was denied.");
         } else if (ev.error && ev.error !== "aborted" && ev.error !== "no-speech") {
@@ -113,6 +117,7 @@ export function DictateButton(props: {
         setListening(false);
       };
       rec.onend = () => {
+        if (recRef.current !== rec) return;
         recRef.current = null;
         setListening(false);
       };
@@ -170,7 +175,9 @@ export function DictateButton(props: {
           <Mic className="size-4" />
         </button>
       </TooltipTrigger>
-      <TooltipPopup>{notice ?? "Dictate"}</TooltipPopup>
+      <TooltipPopup>
+        {notice ?? (disabled && disabledReason ? disabledReason : "Dictate")}
+      </TooltipPopup>
     </Tooltip>
   );
 }

@@ -22,6 +22,11 @@ describe("iPad split panes", () => {
 
   it("never duplicates the left document when toggling split view back on", () => {
     const same: PaneSelection = { left: "notes", right: "notes", split: false, focus: "left" };
-    expect(toggleSplit(same, true)).toEqual({ left: "notes", right: null, split: true, focus: "right" });
+    expect(toggleSplit(same, true)).toEqual({
+      left: "notes",
+      right: null,
+      split: true,
+      focus: "right",
+    });
   });
 });

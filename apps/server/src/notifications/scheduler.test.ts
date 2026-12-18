@@ -19,21 +19,41 @@ afterEach(cleanupTempDirs);
 
 const NOW = new Date("2026-10-14T16:00:00Z"); // noon in Toronto
 
-function fakeStore(over: { settings?: Partial<AppSettings>; origin?: SemesterOrigin; semester?: Partial<SemesterView> } = {}) {
+function fakeStore(
+  over: {
+    settings?: Partial<AppSettings>;
+    origin?: SemesterOrigin;
+    semester?: Partial<SemesterView>;
+  } = {},
+) {
   const state = {
     settings: AppSettingsSchema.parse({ reminders: true, ...over.settings }),
     origin: over.origin ?? ("real" as SemesterOrigin),
     semester: {
       ...createDemoSemester(NOW),
       origin: "real",
-      courses: [{ id: "c1" as CourseId, code: "COMP 1405", name: "Intro", color: "denim", term: "Fall 2026", universityId: "carleton" }],
+      courses: [
+        {
+          id: "c1" as CourseId,
+          code: "COMP 1405",
+          name: "Intro",
+          color: "denim",
+          term: "Fall 2026",
+          universityId: "carleton",
+        },
+      ],
       assessments: [
         {
           id: "a1" as AssessmentId,
           courseId: "c1" as CourseId,
           title: "Assignment 1",
           kind: "Assignment",
-          due: { instant: "2026-10-15T03:59:00.000Z", date: "2026-10-14", tz: "America/Toronto", dateOnly: false },
+          due: {
+            instant: "2026-10-15T03:59:00.000Z",
+            date: "2026-10-14",
+            tz: "America/Toronto",
+            dateOnly: false,
+          },
           weight: 10,
           score: null,
           state: "upcoming",
@@ -73,9 +93,18 @@ describe("notification scheduler", () => {
     const dir = makeTempDir("hayzen-notify-");
     const { store } = fakeStore();
     const first = recorder();
-    const s1 = createNotificationScheduler({ store, notifier: first.notifier, dataDir: dir, now: () => NOW, autoStart: false });
+    const s1 = createNotificationScheduler({
+      store,
+      notifier: first.notifier,
+      dataDir: dir,
+      now: () => NOW,
+      autoStart: false,
+    });
     expect(await s1.check()).toBe(1);
-    expect(first.shown[0]).toMatchObject({ title: "COMP 1405 · Assignment 1", route: "/courses/c1" });
+    expect(first.shown[0]).toMatchObject({
+      title: "COMP 1405 · Assignment 1",
+      route: "/courses/c1",
+    });
     expect(await s1.check()).toBe(0);
     s1.close();
 
@@ -85,7 +114,13 @@ describe("notification scheduler", () => {
     expect(readFileSync(ledgerPath, "utf8")).not.toContain("Assignment 1");
 
     const second = recorder();
-    const s2 = createNotificationScheduler({ store, notifier: second.notifier, dataDir: dir, now: () => NOW, autoStart: false });
+    const s2 = createNotificationScheduler({
+      store,
+      notifier: second.notifier,
+      dataDir: dir,
+      now: () => NOW,
+      autoStart: false,
+    });
     expect(await s2.check()).toBe(0);
 
     s2.reset();
@@ -109,7 +144,18 @@ describe("notification scheduler", () => {
     await s.check();
     state.semester = {
       ...state.semester,
-      assessments: [{ id: "g1" as AssessmentId, courseId: "c1" as CourseId, title: "Quiz 1", kind: "Quiz", weight: 5, score: 90, state: "graded", sourceIds: [] }],
+      assessments: [
+        {
+          id: "g1" as AssessmentId,
+          courseId: "c1" as CourseId,
+          title: "Quiz 1",
+          kind: "Quiz",
+          weight: 5,
+          score: 90,
+          state: "graded",
+          sourceIds: [],
+        },
+      ],
     };
     state.settings = { ...state.settings, reminders: true };
     expect(await s.check()).toBe(0);

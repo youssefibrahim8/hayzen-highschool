@@ -4,7 +4,11 @@
  */
 export type Mode = "plan" | "study" | "ask";
 
-export const MODES: ReadonlyArray<{ readonly id: Mode; readonly label: string; readonly to: "/" | "/study" | "/ask" }> = [
+export const MODES: ReadonlyArray<{
+  readonly id: Mode;
+  readonly label: string;
+  readonly to: "/" | "/study" | "/ask";
+}> = [
   { id: "plan", label: "Plan", to: "/" },
   { id: "study", label: "Study", to: "/study" },
   { id: "ask", label: "Ask", to: "/ask" },

@@ -39,15 +39,44 @@ export const THEME_PACK_VERSION_PATTERN = /^\d{1,4}(?:\.\d{1,4}){0,2}$/;
  * The colours a theme sets for one appearance. canvas, card, ink and accent are required; every
  * other surface is derived from them like the stock palettes (styles/themes.css).
  */
-export const THEME_TOKEN_KEYS = ["canvas", "card", "ink", "accent", "accentInk", "onAccent", "muted", "line", "glow"] as const;
+export const THEME_TOKEN_KEYS = [
+  "canvas",
+  "card",
+  "ink",
+  "accent",
+  "accentInk",
+  "onAccent",
+  "muted",
+  "line",
+  "glow",
+] as const;
 export type ThemeTokenKey = (typeof THEME_TOKEN_KEYS)[number];
-export const THEME_REQUIRED_TOKEN_KEYS = ["canvas", "card", "ink", "accent"] as const satisfies ReadonlyArray<ThemeTokenKey>;
+export const THEME_REQUIRED_TOKEN_KEYS = [
+  "canvas",
+  "card",
+  "ink",
+  "accent",
+] as const satisfies ReadonlyArray<ThemeTokenKey>;
 
 /** Bundled or system font stacks. The stacks themselves live in theme-packs.css. */
-export const THEME_BODY_FONTS = ["system", "inter", "mono", "serif", "rounded", "slab", "retro-ui"] as const;
+export const THEME_BODY_FONTS = [
+  "system",
+  "inter",
+  "mono",
+  "serif",
+  "rounded",
+  "slab",
+  "retro-ui",
+] as const;
 export type ThemeBodyFont = (typeof THEME_BODY_FONTS)[number];
 /** Headings may also use the louder stacks; body text never does (readability). */
-export const THEME_DISPLAY_FONTS = [...THEME_BODY_FONTS, "condensed", "typewriter", "handwritten", "comic"] as const;
+export const THEME_DISPLAY_FONTS = [
+  ...THEME_BODY_FONTS,
+  "condensed",
+  "typewriter",
+  "handwritten",
+  "comic",
+] as const;
 export type ThemeDisplayFont = (typeof THEME_DISPLAY_FONTS)[number];
 
 export const THEME_RADII = ["none", "small", "default", "large", "pill"] as const;
@@ -106,8 +135,12 @@ const NUM_OR_PCT = String.raw`${NUM}%?`;
 const ANGLE = String.raw`${NUM}(?:deg)?`;
 // Modern space syntax or legacy comma syntax, opaque only (no alpha): alpha would make contrast
 // impossible to check and is never needed for a surface or text colour.
-const RGB = new RegExp(String.raw`^rgb\(\s*${NUM_OR_PCT}(?:\s+|\s*,\s*)${NUM_OR_PCT}(?:\s+|\s*,\s*)${NUM_OR_PCT}\s*\)$`);
-const HSL = new RegExp(String.raw`^hsl\(\s*${ANGLE}(?:\s+|\s*,\s*)${PCT}(?:\s+|\s*,\s*)${PCT}\s*\)$`);
+const RGB = new RegExp(
+  String.raw`^rgb\(\s*${NUM_OR_PCT}(?:\s+|\s*,\s*)${NUM_OR_PCT}(?:\s+|\s*,\s*)${NUM_OR_PCT}\s*\)$`,
+);
+const HSL = new RegExp(
+  String.raw`^hsl\(\s*${ANGLE}(?:\s+|\s*,\s*)${PCT}(?:\s+|\s*,\s*)${PCT}\s*\)$`,
+);
 const OKLCH = new RegExp(String.raw`^oklch\(\s*${NUM_OR_PCT}\s+${NUM_OR_PCT}\s+${ANGLE}\s*\)$`);
 
 /**
@@ -116,12 +149,18 @@ const OKLCH = new RegExp(String.raw`^oklch\(\s*${NUM_OR_PCT}\s+${NUM_OR_PCT}\s+$
  * braces, alpha) is refused, so a value can be handed to `style.setProperty` as-is.
  */
 export function isSafeThemeColor(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > THEME_PACK_LIMITS.color) return false;
+  if (typeof value !== "string" || value.length === 0 || value.length > THEME_PACK_LIMITS.color)
+    return false;
   return HEX.test(value) || RGB.test(value) || HSL.test(value) || OKLCH.test(value);
 }
 
 /** Plain text for names and descriptions: no control characters and no angle brackets. */
 export function isSafeThemeText(value: unknown, max: number): value is string {
   // eslint-disable-next-line no-control-regex
-  return typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f\u007f<>]/.test(value);
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= max &&
+    !/[\p{Cc}<>]/u.test(value)
+  );
 }

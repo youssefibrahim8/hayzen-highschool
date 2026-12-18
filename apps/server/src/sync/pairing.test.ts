@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeskView, MaterialId } from "@hayzen/contracts";
 import { importLocalMaterial } from "../materials/service.js";
-import { cleanupTempDirs, connectRpc, makeTempDir, startTestServer, stubAi } from "../test-support.js";
+import {
+  cleanupTempDirs,
+  connectRpc,
+  makeTempDir,
+  startTestServer,
+  stubAi,
+} from "../test-support.js";
 import {
   CURSOR_STALE_MS,
   INSTALL_TICKET_TTL_MS,
@@ -58,9 +64,15 @@ describe("pairing grants", () => {
   it("accepts a code typed with a space or dash", () => {
     const pairing = createPairingService();
     const spaced = pairing.createPairingGrant().code;
-    expect(pairing.redeemPairingGrant(` ${spaced.slice(0, 3)} ${spaced.slice(3)} `, "iPad", "ipados").deviceName).toBe("iPad");
+    expect(
+      pairing.redeemPairingGrant(` ${spaced.slice(0, 3)} ${spaced.slice(3)} `, "iPad", "ipados")
+        .deviceName,
+    ).toBe("iPad");
     const dashed = pairing.createPairingGrant().code;
-    expect(pairing.redeemPairingGrant(`${dashed.slice(0, 3)}-${dashed.slice(3)}`, "iPad 2", "ipados").deviceName).toBe("iPad 2");
+    expect(
+      pairing.redeemPairingGrant(`${dashed.slice(0, 3)}-${dashed.slice(3)}`, "iPad 2", "ipados")
+        .deviceName,
+    ).toBe("iPad 2");
   });
 
   it("burns every outstanding code after too many wrong guesses", () => {
@@ -68,13 +80,19 @@ describe("pairing grants", () => {
     const grant = pairing.createPairingGrant();
     const wrong = grant.code === "000000" ? "000001" : "000000";
     for (let i = 1; i < MAX_FAILED_REDEEMS; i++) {
-      expect(() => pairing.redeemPairingGrant(wrong, "x", "ios")).toThrow(/Invalid or already used/);
+      expect(() => pairing.redeemPairingGrant(wrong, "x", "ios")).toThrow(
+        /Invalid or already used/,
+      );
     }
     expect(() => pairing.redeemPairingGrant(wrong, "x", "ios")).toThrow(/Too many wrong codes/);
-    expect(() => pairing.redeemPairingGrant(grant.code, "iPad", "ipados")).toThrow(/Invalid or already used/);
+    expect(() => pairing.redeemPairingGrant(grant.code, "iPad", "ipados")).toThrow(
+      /Invalid or already used/,
+    );
 
     // A fresh QR code works again.
-    expect(pairing.redeemPairingGrant(pairing.createPairingGrant().code, "iPad", "ipados").deviceName).toBe("iPad");
+    expect(
+      pairing.redeemPairingGrant(pairing.createPairingGrant().code, "iPad", "ipados").deviceName,
+    ).toBe("iPad");
   });
 
   it("expires grants after the 5-minute TTL and burns them on failed attempts", () => {
@@ -83,7 +101,9 @@ describe("pairing grants", () => {
 
     const stillValid = pairing.createPairingGrant();
     clock.advance(PAIRING_GRANT_TTL_MS - 1);
-    expect(pairing.redeemPairingGrant(stillValid.code, "Tablet", "android").platform).toBe("android");
+    expect(pairing.redeemPairingGrant(stillValid.code, "Tablet", "android").platform).toBe(
+      "android",
+    );
 
     const expired = pairing.createPairingGrant();
     clock.advance(PAIRING_GRANT_TTL_MS);
@@ -91,10 +111,15 @@ describe("pairing grants", () => {
 
     // A grant consumed by a malformed redeem (missing name) cannot be retried.
     const burned = pairing.createPairingGrant();
-    expect(() => pairing.redeemPairingGrant(burned.code, "   ", "ios")).toThrow(expect.objectContaining({ code: "Invalid" }));
+    expect(() => pairing.redeemPairingGrant(burned.code, "   ", "ios")).toThrow(
+      expect.objectContaining({ code: "Invalid" }),
+    );
     expect(() => pairing.redeemPairingGrant(burned.code, "iPhone", "ios")).toThrow(/already used/);
 
-    expect(pairing.redeemPairingGrant(pairing.createPairingGrant().code, "Fridge", "toaster-os").platform).toBe("other");
+    expect(
+      pairing.redeemPairingGrant(pairing.createPairingGrant().code, "Fridge", "toaster-os")
+        .platform,
+    ).toBe("other");
   });
 });
 
@@ -108,10 +133,19 @@ describe("paired device tokens", () => {
     );
 
     // Every token resolves to its own device (no early-exit or first-match bias).
-    for (const d of devices) expect(pairing.verifyDeviceToken(d.deviceToken)?.deviceId).toBe(d.deviceId);
+    for (const d of devices)
+      expect(pairing.verifyDeviceToken(d.deviceToken)?.deviceId).toBe(d.deviceId);
 
-    const tampered = devices[0]!.deviceToken.slice(0, -1) + (devices[0]!.deviceToken.endsWith("A") ? "B" : "A");
-    for (const bad of [tampered, "", "hzd_", devices[0]!.deviceToken.slice(4), `${devices[0]!.deviceToken}x`, "x".repeat(10_000)]) {
+    const tampered =
+      devices[0]!.deviceToken.slice(0, -1) + (devices[0]!.deviceToken.endsWith("A") ? "B" : "A");
+    for (const bad of [
+      tampered,
+      "",
+      "hzd_",
+      devices[0]!.deviceToken.slice(4),
+      `${devices[0]!.deviceToken}x`,
+      "x".repeat(10_000),
+    ]) {
       expect(pairing.verifyDeviceToken(bad)).toBeNull();
     }
 
@@ -127,7 +161,14 @@ describe("paired device tokens", () => {
     // Public listing never leaks hashes.
     const listed = pairing.listDevices();
     expect(listed).toHaveLength(3);
-    for (const d of listed) expect(Object.keys(d).sort()).toEqual(["deviceId", "deviceName", "lastSeenAt", "pairedAt", "platform"]);
+    for (const d of listed)
+      expect(Object.keys(d).sort()).toEqual([
+        "deviceId",
+        "deviceName",
+        "lastSeenAt",
+        "pairedAt",
+        "platform",
+      ]);
 
     // Survives restart.
     const reloaded = createPairingService({ dataDir: dir, now: clock.now });
@@ -139,7 +180,9 @@ describe("paired device tokens", () => {
     const pairing = createPairingService({ dataDir: makeTempDir(), now: clock.now });
     const d = pairing.redeemPairingGrant(pairing.createPairingGrant().code, "iPad", "ipados");
     clock.advance(90_000);
-    expect(pairing.verifyDeviceToken(d.deviceToken)?.lastSeenAt).toBe(new Date(T0 + 90_000).toISOString());
+    expect(pairing.verifyDeviceToken(d.deviceToken)?.lastSeenAt).toBe(
+      new Date(T0 + 90_000).toISOString(),
+    );
     expect(pairing.listDevices()[0]!.pairedAt).toBe(new Date(T0).toISOString());
   });
 
@@ -166,7 +209,14 @@ describe("paired device tokens", () => {
 describe("listLanAddresses", () => {
   it("keeps private IPv4 LAN addresses and drops loopback, link-local, internal, and IPv6", () => {
     const iface = (address: string, family: string | number, internal = false) =>
-      ({ address, family, internal, netmask: "255.255.255.0", mac: "00:00:00:00:00:00", cidr: null }) as never;
+      ({
+        address,
+        family,
+        internal,
+        netmask: "255.255.255.0",
+        mac: "00:00:00:00:00:00",
+        cidr: null,
+      }) as never;
     const addrs = listLanAddresses({
       lo: [iface("127.0.0.1", "IPv4", true), iface("::1", "IPv6", true)],
       wifi: [iface("192.168.1.42", "IPv4"), iface("fe80::1", "IPv6")],
@@ -180,7 +230,14 @@ describe("listLanAddresses", () => {
 
   it("ranks Wi-Fi and Ethernet ahead of Tailscale and virtual adapters (WSL, Hyper-V, Docker)", () => {
     const iface = (address: string) =>
-      ({ address, family: "IPv4", internal: false, netmask: "255.255.255.0", mac: "00:00:00:00:00:00", cidr: null }) as never;
+      ({
+        address,
+        family: "IPv4",
+        internal: false,
+        netmask: "255.255.255.0",
+        mac: "00:00:00:00:00:00",
+        cidr: null,
+      }) as never;
     const ranked = listRankedLanAddresses({
       "vEthernet (WSL (Hyper-V firewall))": [iface("172.24.80.1")],
       docker0: [iface("172.17.0.1")],
@@ -199,7 +256,11 @@ describe("listLanAddresses", () => {
 });
 
 describe("desk link views", () => {
-  const pane = (pageNumber: number, offset = 0) => ({ materialId: "mat_demo_fsm", pageNumber, offset });
+  const pane = (pageNumber: number, offset = 0) => ({
+    materialId: "mat_demo_fsm",
+    pageNumber,
+    offset,
+  });
 
   it("broadcasts view changes and prunes stale or revoked devices", () => {
     const clock = makeClock();
@@ -208,9 +269,17 @@ describe("desk link views", () => {
     const seen: DeskView[] = [];
     const unsubscribe = pairing.subscribeDeskViews((v) => seen.push(v));
 
-    pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: ipad.deviceName, panes: [pane(3)] });
+    pairing.updateDeskView({
+      deviceId: ipad.deviceId,
+      deviceName: ipad.deviceName,
+      panes: [pane(3)],
+    });
     clock.advance(1_000);
-    pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: ipad.deviceName, panes: [pane(4, 0.5), { materialId: "nb_1", pageNumber: 2 }] });
+    pairing.updateDeskView({
+      deviceId: ipad.deviceId,
+      deviceName: ipad.deviceName,
+      panes: [pane(4, 0.5), { materialId: "nb_1", pageNumber: 2 }],
+    });
     expect(seen.map((v) => v.panes[0]!.pageNumber)).toEqual([3, 4]);
     expect(pairing.getDeskViews()).toEqual([
       {
@@ -221,8 +290,18 @@ describe("desk link views", () => {
       },
     ]);
 
-    for (const panes of [[], [pane(1), pane(2), pane(3)], [{ materialId: "", pageNumber: 1 }], [pane(0)], [pane(1.5)], [pane(1, 2)], "nope"]) {
-      expect(() => pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: "iPad", panes })).toThrow();
+    for (const panes of [
+      [],
+      [pane(1), pane(2), pane(3)],
+      [{ materialId: "", pageNumber: 1 }],
+      [pane(0)],
+      [pane(1.5)],
+      [pane(1, 2)],
+      "nope",
+    ]) {
+      expect(() =>
+        pairing.updateDeskView({ deviceId: ipad.deviceId, deviceName: "iPad", panes }),
+      ).toThrow();
     }
 
     clock.advance(CURSOR_STALE_MS + 1);
@@ -253,15 +332,26 @@ describe("HTTP pairing → paired device access", () => {
       });
       expect(hostile.status).toBe(403);
 
-      const preflight = await fetch(`${rpc.httpUrl}/pair/grant`, { method: "OPTIONS", headers: { origin: "app://hayzen" } });
+      const preflight = await fetch(`${rpc.httpUrl}/pair/grant`, {
+        method: "OPTIONS",
+        headers: { origin: "app://hayzen" },
+      });
       expect(preflight.status).toBe(204);
       expect(preflight.headers.get("access-control-allow-origin")).toBe("app://hayzen");
       expect(preflight.headers.get("access-control-allow-headers")).toContain("authorization");
 
-      const grantRes = await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: { ...desktop, origin: "app://hayzen" } });
+      const grantRes = await fetch(`${rpc.httpUrl}/pair/grant`, {
+        method: "POST",
+        headers: { ...desktop, origin: "app://hayzen" },
+      });
       expect(grantRes.status).toBe(200);
       expect(grantRes.headers.get("access-control-allow-origin")).toBe("app://hayzen");
-      const grant = (await grantRes.json()) as { code: string; expiresAt: string; lanUrls: string[]; qrPayload: string };
+      const grant = (await grantRes.json()) as {
+        code: string;
+        expiresAt: string;
+        lanUrls: string[];
+        qrPayload: string;
+      };
       expect(grant.lanUrls).toEqual([]); // loopback-bound server never advertises unreachable LAN URLs
       expect(Date.parse(grant.expiresAt)).toBeGreaterThan(Date.now());
       const qr = new URL(grant.qrPayload);
@@ -277,12 +367,21 @@ describe("HTTP pairing → paired device access", () => {
         });
       const redeemedRes = await redeem(grant.code);
       expect(redeemedRes.status).toBe(200);
-      const paired = (await redeemedRes.json()) as { deviceId: string; deviceToken: string; wsPath: string; filesPath: string };
+      const paired = (await redeemedRes.json()) as {
+        deviceId: string;
+        deviceToken: string;
+        wsPath: string;
+        filesPath: string;
+      };
       expect(paired).toMatchObject({ wsPath: "/rpc", filesPath: "/files" });
       const replay = await redeem(grant.code);
       expect(replay.status).toBe(401);
       expect(((await replay.json()) as { code: string }).code).toBe("Unauthorized");
-      const badBody = await fetch(`${rpc.httpUrl}/pair/redeem`, { method: "POST", headers: json, body: "[1,2]" });
+      const badBody = await fetch(`${rpc.httpUrl}/pair/redeem`, {
+        method: "POST",
+        headers: json,
+        body: "[1,2]",
+      });
       expect(badBody.status).toBe(400);
       await badBody.arrayBuffer();
 
@@ -292,11 +391,17 @@ describe("HTTP pairing → paired device access", () => {
       const deviceListing = await fetch(`${rpc.httpUrl}/devices`, { headers: device });
       expect(deviceListing.status).toBe(401);
       await deviceListing.arrayBuffer();
-      const listed = (await (await fetch(`${rpc.httpUrl}/devices`, { headers: desktop })).json()) as {
+      const listed = (await (
+        await fetch(`${rpc.httpUrl}/devices`, { headers: desktop })
+      ).json()) as {
         devices: Array<Record<string, unknown>>;
       };
       expect(listed.devices).toHaveLength(1);
-      expect(listed.devices[0]).toMatchObject({ deviceId: paired.deviceId, deviceName: "Study iPad", platform: "ipados" });
+      expect(listed.devices[0]).toMatchObject({
+        deviceId: paired.deviceId,
+        deviceName: "Study iPad",
+        platform: "ipados",
+      });
       expect(JSON.stringify(listed)).not.toContain("tokenHash");
 
       // ── Paired device streams a PDF blob with byte ranges ──
@@ -306,10 +411,14 @@ describe("HTTP pairing → paired device access", () => {
         content: "paired-device-bytes",
         isBase64: false,
       });
-      const ranged = await fetch(`${rpc.httpUrl}/files/${mat.sha256}`, { headers: { ...device, range: "bytes=0-5" } });
+      const ranged = await fetch(`${rpc.httpUrl}/files/${mat.sha256}`, {
+        headers: { ...device, range: "bytes=0-5" },
+      });
       expect(ranged.status).toBe(206);
       expect(await ranged.text()).toBe("paired");
-      const viaQuery = await fetch(`${rpc.httpUrl}/files/${mat.sha256}?token=${encodeURIComponent(paired.deviceToken)}`);
+      const viaQuery = await fetch(
+        `${rpc.httpUrl}/files/${mat.sha256}?token=${encodeURIComponent(paired.deviceToken)}`,
+      );
       expect(viaQuery.status).toBe(200);
       await viaQuery.arrayBuffer();
 
@@ -344,28 +453,53 @@ describe("HTTP pairing → paired device access", () => {
       const desktopClient = await connectRpc(rpc.wsUrl, rpc.token, "app://hayzen");
       expect((await desktopClient.call("desk.subscribe")).ok).toBe(true);
       expect((await client.call("desk.subscribe")).ok).toBe(true);
-      const moved = await client.call("desk.update", { panes: [{ materialId: "mat_demo_fsm", pageNumber: 2, offset: 0.25 }], deviceName: "Spoofed" });
+      const moved = await client.call("desk.update", {
+        panes: [{ materialId: "mat_demo_fsm", pageNumber: 2, offset: 0.25 }],
+        deviceName: "Spoofed",
+      });
       expect(moved.ok).toBe(true);
-      expect((await client.call("desk.update", { panes: [{ materialId: "mat_demo_fsm", pageNumber: -1 }] })).ok).toBe(false);
+      expect(
+        (
+          await client.call("desk.update", {
+            panes: [{ materialId: "mat_demo_fsm", pageNumber: -1 }],
+          })
+        ).ok,
+      ).toBe(false);
       await vi.waitFor(() => expect(desktopClient.events).toHaveLength(1));
       expect(desktopClient.events[0]!.event).toMatchObject({
         deviceId: paired.deviceId,
         deviceName: "Study iPad",
         panes: [{ materialId: "mat_demo_fsm", pageNumber: 2, offset: 0.25 }],
       });
-      expect((await desktopClient.call("desk.update", { panes: [{ materialId: "mat_demo_fsm", pageNumber: 7 }] })).ok).toBe(true);
+      expect(
+        (
+          await desktopClient.call("desk.update", {
+            panes: [{ materialId: "mat_demo_fsm", pageNumber: 7 }],
+          })
+        ).ok,
+      ).toBe(true);
       await vi.waitFor(() => expect(client.events).toHaveLength(1));
-      expect(client.events[0]!.event).toMatchObject({ deviceId: "desktop", panes: [{ pageNumber: 7 }] });
+      expect(client.events[0]!.event).toMatchObject({
+        deviceId: "desktop",
+        panes: [{ pageNumber: 7 }],
+      });
 
       // ── Ask Hayzen from the device: only conversations it started ──
       const thread = await server.store.createThread("Desktop-only planning");
-      const foreign = await client.call("chat.send", { threadId: thread.id, prompt: "Show me this thread" });
+      const foreign = await client.call("chat.send", {
+        threadId: thread.id,
+        prompt: "Show me this thread",
+      });
       expect(foreign.ok).toBe(false);
       if (!foreign.ok) expect(foreign.error.code).toBe("Unauthorized");
       const stopForeign = await client.call("chat.cancel", { threadId: thread.id });
       expect(stopForeign.ok).toBe(false);
       const streamChat = vi.spyOn(stubAi, "streamChat");
-      const asked = await client.call("chat.send", { prompt: "What is a Mealy machine?", providerId: "ollama", model: "anything" });
+      const asked = await client.call("chat.send", {
+        prompt: "What is a Mealy machine?",
+        providerId: "ollama",
+        model: "anything",
+      });
       expect(asked.ok).toBe(true);
       // The desktop picks the provider; a device can't reach a disabled one.
       expect(streamChat.mock.calls[0]![0]).not.toHaveProperty("providerId");
@@ -373,10 +507,16 @@ describe("HTTP pairing → paired device access", () => {
       streamChat.mockRestore();
 
       // ── Revocation disconnects and locks the device out everywhere ──
-      const revoke = await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, { method: "DELETE", headers: desktop });
+      const revoke = await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, {
+        method: "DELETE",
+        headers: desktop,
+      });
       expect(revoke.status).toBe(200);
       expect(await client.closed).toBe(4401);
-      const again = await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, { method: "DELETE", headers: desktop });
+      const again = await fetch(`${rpc.httpUrl}/devices/${paired.deviceId}`, {
+        method: "DELETE",
+        headers: desktop,
+      });
       expect(again.status).toBe(404);
       await again.arrayBuffer();
 
@@ -402,7 +542,9 @@ describe("HTTP pairing → paired device access", () => {
     const json = { "content-type": "application/json" };
     try {
       // Loopback-only by default.
-      const before = (await (await fetch(`${rpc.httpUrl}/pair/status`, { headers: desktop })).json()) as {
+      const before = (await (
+        await fetch(`${rpc.httpUrl}/pair/status`, { headers: desktop })
+      ).json()) as {
         lanEnabled: boolean;
         lanPort: number | null;
       };
@@ -419,7 +561,11 @@ describe("HTTP pairing → paired device access", () => {
         body: JSON.stringify({ enabled: true }),
       });
       expect(enabledRes.status).toBe(200);
-      const enabled = (await enabledRes.json()) as { lanEnabled: boolean; lanPort: number | null; lanUrls: string[] };
+      const enabled = (await enabledRes.json()) as {
+        lanEnabled: boolean;
+        lanPort: number | null;
+        lanUrls: string[];
+      };
       expect(enabled.lanEnabled).toBe(true);
       expect(enabled.lanPort).toBeGreaterThan(0);
       expect(existsSync(join(server.dir, LAN_MARKER_FILE))).toBe(true);
@@ -429,13 +575,27 @@ describe("HTTP pairing → paired device access", () => {
       // LAN listener serves the iPad app, blocks desktop admin routes & /mcp, and rejects the desktop launch token.
       expect((await fetch(`${lanBase}/ipad/manifest.webmanifest`)).status).toBe(200);
       expect((await fetch(`${lanBase}/mcp`)).status).toBe(403);
-      expect((await fetch(`${lanBase}/pair/grant`, { method: "POST", headers: desktop })).status).toBe(403);
-      expect((await fetch(`${lanBase}/pair/lan`, { method: "POST", headers: { ...desktop, ...json }, body: '{"enabled":false}' })).status).toBe(403);
+      expect(
+        (await fetch(`${lanBase}/pair/grant`, { method: "POST", headers: desktop })).status,
+      ).toBe(403);
+      expect(
+        (
+          await fetch(`${lanBase}/pair/lan`, {
+            method: "POST",
+            headers: { ...desktop, ...json },
+            body: '{"enabled":false}',
+          })
+        ).status,
+      ).toBe(403);
       expect((await fetch(`${lanBase}/devices`, { headers: desktop })).status).toBe(403);
-      await expect(connectRpc(`ws://127.0.0.1:${enabled.lanPort}/rpc`, rpc.token)).rejects.toBe(401);
+      await expect(connectRpc(`ws://127.0.0.1:${enabled.lanPort}/rpc`, rpc.token)).rejects.toBe(
+        401,
+      );
 
       // Mint grant on loopback, redeem + connect over the LAN listener.
-      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })).json()) as {
+      const grant = (await (
+        await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: desktop })
+      ).json()) as {
         code: string;
         lanEnabled: boolean;
         lanPort: number;
@@ -450,7 +610,10 @@ describe("HTTP pairing → paired device access", () => {
           body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }),
         })
       ).json()) as { deviceToken: string };
-      const ipadWs = await connectRpc(`ws://127.0.0.1:${enabled.lanPort}/rpc`, redeemed.deviceToken);
+      const ipadWs = await connectRpc(
+        `ws://127.0.0.1:${enabled.lanPort}/rpc`,
+        redeemed.deviceToken,
+      );
       expect((await ipadWs.call("server.hello")).ok).toBe(true);
 
       // Turning LAN off disconnects paired devices with 1001 (preserving their token), removes marker, and leaves desktop WS open.
@@ -502,19 +665,33 @@ describe("/ipad companion app hosting", () => {
 
       // The rest of the desktop build, and anything outside it, stays unreachable.
       expect((await fetch(`${base}/ipad/index.html`)).status).toBe(200);
-      expect(await (await fetch(`${base}/ipad/index.html`)).text()).toContain("<title>iPad</title>");
+      expect(await (await fetch(`${base}/ipad/index.html`)).text()).toContain(
+        "<title>iPad</title>",
+      );
       expect((await fetch(`${base}/ipad/secret.txt`)).status).toBe(404);
       expect((await fetch(`${base}/ipad/assets/..%2Fsecret.txt`)).status).toBe(404);
       expect((await fetch(`${base}/ipad/assets/..%2F..%2Fpaired-devices.json`)).status).toBe(404);
       expect((await fetch(`${base}/ipad/`, { method: "POST" })).status).toBe(405);
 
-      const manifest = (await (await fetch(`${base}/ipad/manifest.webmanifest?start=${encodeURIComponent("/ipad/?install=AbCdEf123_-x")}`)).json()) as {
+      const manifest = (await (
+        await fetch(
+          `${base}/ipad/manifest.webmanifest?start=${encodeURIComponent("/ipad/?install=AbCdEf123_-x")}`,
+        )
+      ).json()) as {
         start_url: string;
         scope: string;
         display: string;
       };
-      expect(manifest).toMatchObject({ start_url: "/ipad/?install=AbCdEf123_-x", scope: "/ipad/", display: "standalone" });
-      const hostile = (await (await fetch(`${base}/ipad/manifest.webmanifest?start=${encodeURIComponent("https://evil.example/")}`)).json()) as { start_url: string };
+      expect(manifest).toMatchObject({
+        start_url: "/ipad/?install=AbCdEf123_-x",
+        scope: "/ipad/",
+        display: "standalone",
+      });
+      const hostile = (await (
+        await fetch(
+          `${base}/ipad/manifest.webmanifest?start=${encodeURIComponent("https://evil.example/")}`,
+        )
+      ).json()) as { start_url: string };
       expect(hostile.start_url).toBe("/ipad/");
     } finally {
       await server.close();
@@ -537,22 +714,45 @@ describe("/ipad companion app hosting", () => {
     const { rpc } = server;
     const json = { "content-type": "application/json" };
     try {
-      const grant = (await (await fetch(`${rpc.httpUrl}/pair/grant`, { method: "POST", headers: { authorization: `Bearer ${rpc.token}` } })).json()) as { code: string };
+      const grant = (await (
+        await fetch(`${rpc.httpUrl}/pair/grant`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${rpc.token}` },
+        })
+      ).json()) as { code: string };
       const safari = (await (
-        await fetch(`${rpc.httpUrl}/pair/redeem`, { method: "POST", headers: json, body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }) })
+        await fetch(`${rpc.httpUrl}/pair/redeem`, {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({ code: grant.code, deviceName: "iPad", platform: "ipados" }),
+        })
       ).json()) as { deviceId: string; deviceToken: string };
 
       // Only a paired device can mint an install ticket; the desktop token and strangers can't.
       expect((await fetch(`${rpc.httpUrl}/pair/install`, { method: "POST" })).status).toBe(401);
-      expect((await fetch(`${rpc.httpUrl}/pair/install`, { method: "POST", headers: { authorization: `Bearer ${rpc.token}` } })).status).toBe(401);
-      const ticketRes = await fetch(`${rpc.httpUrl}/pair/install`, { method: "POST", headers: { authorization: `Bearer ${safari.deviceToken}` } });
+      expect(
+        (
+          await fetch(`${rpc.httpUrl}/pair/install`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${rpc.token}` },
+          })
+        ).status,
+      ).toBe(401);
+      const ticketRes = await fetch(`${rpc.httpUrl}/pair/install`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${safari.deviceToken}` },
+      });
       expect(ticketRes.status).toBe(200);
       const { ticket } = (await ticketRes.json()) as { ticket: string };
       expect(ticket).toMatch(/^[A-Za-z0-9_-]{24}$/);
 
       const safariWs = await connectRpc(`${rpc.wsUrl}`, safari.deviceToken);
       const installed = (await (
-        await fetch(`${rpc.httpUrl}/pair/redeem`, { method: "POST", headers: json, body: JSON.stringify({ installTicket: ticket }) })
+        await fetch(`${rpc.httpUrl}/pair/redeem`, {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({ installTicket: ticket }),
+        })
       ).json()) as { deviceId: string; deviceToken: string };
       expect(installed.deviceId).toBe(safari.deviceId);
       expect(installed.deviceToken).not.toBe(safari.deviceToken);
@@ -563,7 +763,11 @@ describe("/ipad companion app hosting", () => {
       expect((await homeWs.call("server.hello")).ok).toBe(true);
       homeWs.close();
 
-      const reuse = await fetch(`${rpc.httpUrl}/pair/redeem`, { method: "POST", headers: json, body: JSON.stringify({ installTicket: ticket }) });
+      const reuse = await fetch(`${rpc.httpUrl}/pair/redeem`, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ installTicket: ticket }),
+      });
       expect(reuse.status).toBe(401);
       expect(server.rpc.pairing.listDevices()).toHaveLength(1);
     } finally {
@@ -581,11 +785,17 @@ describe("install tickets", () => {
     const stale = pairing.createInstallTicket(device.deviceId);
     expect(Date.parse(stale.expiresAt)).toBe(T0 + INSTALL_TICKET_TTL_MS);
     clock.advance(INSTALL_TICKET_TTL_MS);
-    expect(() => pairing.redeemInstallTicket(stale.code)).toThrow(expect.objectContaining({ code: "Unauthorized" }));
+    expect(() => pairing.redeemInstallTicket(stale.code)).toThrow(
+      expect.objectContaining({ code: "Unauthorized" }),
+    );
 
     const revoked = pairing.createInstallTicket(device.deviceId);
     pairing.revokeDevice(device.deviceId);
-    expect(() => pairing.redeemInstallTicket(revoked.code)).toThrow(expect.objectContaining({ code: "Unauthorized" }));
-    expect(() => pairing.createInstallTicket(device.deviceId)).toThrow(expect.objectContaining({ code: "Unauthorized" }));
+    expect(() => pairing.redeemInstallTicket(revoked.code)).toThrow(
+      expect.objectContaining({ code: "Unauthorized" }),
+    );
+    expect(() => pairing.createInstallTicket(device.deviceId)).toThrow(
+      expect.objectContaining({ code: "Unauthorized" }),
+    );
   });
 });

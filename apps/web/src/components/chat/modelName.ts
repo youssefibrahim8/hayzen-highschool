@@ -18,11 +18,15 @@ const BRANDS: Readonly<Record<string, string>> = {
 const FAMILY_PREFIX = "Claude ";
 
 function words(slug: string): string[] {
-  const parts = slug.replace(/-\d{8}$/, "").split("-").filter(Boolean);
+  const parts = slug
+    .replace(/-\d{8}$/, "")
+    .split("-")
+    .filter(Boolean);
   const merged: string[] = [];
   for (const part of parts) {
     const prev = merged.at(-1);
-    if (prev !== undefined && /^\d{1,2}$/.test(part) && /^\d{1,2}(\.\d{1,2})?$/.test(prev)) merged[merged.length - 1] = `${prev}.${part}`;
+    if (prev !== undefined && /^\d{1,2}$/.test(part) && /^\d{1,2}(\.\d{1,2})?$/.test(prev))
+      merged[merged.length - 1] = `${prev}.${part}`;
     else merged.push(part);
   }
   return merged;
@@ -42,12 +46,15 @@ export function modelFullName(slug: string): string {
   const ws = words(id);
   const named = ws.map(word);
   // "GPT-6.2" keeps its dash, as OpenAI writes it.
-  if (ws[0] === "gpt" && ws[1] && /^\d/.test(ws[1])) return [`GPT-${ws[1]}`, ...named.slice(2)].join(" ");
+  if (ws[0] === "gpt" && ws[1] && /^\d/.test(ws[1]))
+    return [`GPT-${ws[1]}`, ...named.slice(2)].join(" ");
   const full = named.join(" ");
   return /^(opus|sonnet|haiku)\b/.test(id) ? `Claude ${full}` : full;
 }
 
 export function modelShortName(slug: string): string {
   const full = modelFullName(slug);
-  return full.startsWith(FAMILY_PREFIX) && full.length > FAMILY_PREFIX.length ? full.slice(FAMILY_PREFIX.length) : full;
+  return full.startsWith(FAMILY_PREFIX) && full.length > FAMILY_PREFIX.length
+    ? full.slice(FAMILY_PREFIX.length)
+    : full;
 }

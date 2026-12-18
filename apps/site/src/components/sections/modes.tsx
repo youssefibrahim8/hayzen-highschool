@@ -38,9 +38,15 @@ export function Modes() {
   return (
     <section id="modes" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-24 sm:py-32">
       <p className="eyebrow">The app</p>
-      <h2 className="mt-3 max-w-3xl font-display text-4xl font-bold text-balance sm:text-6xl">Three tabs. That's the whole app.</h2>
+      <h2 className="mt-3 max-w-3xl font-display text-4xl font-bold text-balance sm:text-6xl">
+        Three tabs. That's the whole app.
+      </h2>
 
-      <div role="tablist" aria-label="Hayzen modes" className="mt-12 flex items-end gap-1 border-b-[1.5px] border-border">
+      <div
+        role="tablist"
+        aria-label="Hayzen modes"
+        className="mt-12 flex items-end gap-1 border-b-[1.5px] border-border"
+      >
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -52,7 +58,9 @@ export function Modes() {
             onClick={() => setActive(m.id)}
             className={cn(
               "-mb-[1.5px] rounded-t-xl border-[1.5px] px-5 py-2.5 font-display text-[19px] font-bold transition-colors sm:px-7",
-              m.id === active ? "border-border border-b-black bg-black text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+              m.id === active
+                ? "border-border border-b-black bg-black text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
             {m.label}
@@ -63,9 +71,18 @@ export function Modes() {
       <div id="mode-panel" role="tabpanel" aria-labelledby={`tab-${mode.id}`} className="pt-10">
         <div className="grid gap-3 lg:grid-cols-[1fr_1.3fr] lg:items-end lg:gap-12">
           <h3 className="font-display text-3xl font-bold sm:text-4xl">{mode.title}</h3>
-          <p className="max-w-[56ch] text-[16px] leading-relaxed text-muted-foreground">{mode.body}</p>
+          <p className="max-w-[56ch] text-[16px] leading-relaxed text-muted-foreground">
+            {mode.body}
+          </p>
         </div>
-        <img key={mode.id} src={mode.shot} width={1440} height={900} alt={mode.alt} className="shot mt-10 animate-rise [animation-duration:0.5s]" />
+        <img
+          key={mode.id}
+          src={mode.shot}
+          width={1440}
+          height={900}
+          alt={mode.alt}
+          className="shot mt-10 animate-rise [animation-duration:0.5s]"
+        />
       </div>
     </section>
   );

@@ -1,30 +1,47 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
-import {
-  HayzenRpcError,
-  type AnnotationColor,
-  type AnnotationId,
-  type AnnotationKind,
-  type AnnotationLayer,
-  type AnnotationOp,
-  type AnnotationTag,
-  type AssessmentId,
-  type CourseId,
-  type CourseMaterial,
-  type Flashcard,
-  type FlashcardId,
-  type FolderId,
-  type FsrsRating,
-  type InkStroke,
-  type MaterialAnnotation,
-  type MaterialId,
-  type MaterialPage,
-  type MaterialSearchHit,
-  type NormalizedRect,
-  type NoteFolder,
-  type SemesterView,
+import type { DatabaseSync, StatementSync } from "node:sqlite";
+import { HayzenRpcError } from "@hayzen/contracts/protocol";
+import type {
+  AnnotationColor,
+  AnnotationId,
+  AnnotationKind,
+  AnnotationLayer,
+  AnnotationOp,
+  AnnotationTag,
+  AssessmentId,
+  CourseId,
+  CourseMaterial,
+  Flashcard,
+  FlashcardId,
+  FolderId,
+  FsrsRating,
+  InkStroke,
+  MaterialAnnotation,
+  MaterialId,
+  MaterialPage,
+  MaterialSearchHit,
+  NormalizedRect,
+  NoteFolder,
+  SemesterView,
 } from "@hayzen/contracts";
-import { scheduleFlashcardReview, segmentTextDocument } from "@hayzen/core";
+import { scheduleFlashcardReview } from "@hayzen/core/fsrs";
+import { segmentTextDocument } from "@hayzen/core/materials";
+
+const stmtCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
+
+function stmt(db: DatabaseSync, sql: string): StatementSync {
+  let map = stmtCache.get(db);
+  if (!map) {
+    map = new Map();
+    stmtCache.set(db, map);
+  }
+  let s = map.get(sql);
+  if (!s) {
+    s = db.prepare(sql);
+    map.set(sql, s);
+  }
+  return s;
+}
 
 export function seedDemoStudyData(db: DatabaseSync, semester: SemesterView): void {
   const now = new Date().toISOString();
@@ -90,12 +107,18 @@ export function seedDemoStudyData(db: DatabaseSync, semester: SemesterView): voi
   const insMat = db.prepare(
     "INSERT OR REPLACE INTO materials (id, course_id, sha256, updated_at, json) VALUES (?, ?, ?, ?, ?)",
   );
-  const delFts = db.prepare("DELETE FROM material_chunks_fts WHERE material_id = ?");
-  const insPage = db.prepare(
-    "INSERT OR REPLACE INTO material_pages (material_id, page_number, heading, text_content) VALUES (?, ?, ?, ?)",
+  const delFts = stmt(
+    db,
+    "DELETE FROM material_chunks_fts WHERE rowid IN (SELECT rowid FROM material_pages WHERE material_id = ?)",
   );
-  const insFts = db.prepare(
-    "INSERT INTO material_chunks_fts (material_id, course_id, page_number, heading, content) VALUES (?, ?, ?, ?, ?)",
+  const delPages = stmt(db, "DELETE FROM material_pages WHERE material_id = ?");
+  const insPage = stmt(
+    db,
+    "INSERT INTO material_pages (material_id, page_number, heading, text_content) VALUES (?, ?, ?, ?)",
+  );
+  const insFts = stmt(
+    db,
+    "INSERT INTO material_chunks_fts (rowid, material_id, course_id, page_number, heading, content) VALUES (?, ?, ?, ?, ?, ?)",
   );
 
   // SAVEPOINT nests safely: seedSemester() calls this inside its own transaction,
@@ -118,111 +141,130 @@ export function seedDemoStudyData(db: DatabaseSync, semester: SemesterView): voi
         createdAt: now,
         updatedAt: now,
       };
-      insMat.run(mat.id, mat.courseId ?? null, null, mat.updatedAt, JSON.stringify(mat));
       delFts.run(mat.id);
+      delPages.run(mat.id);
+      insMat.run(mat.id, mat.courseId ?? null, null, mat.updatedAt, JSON.stringify(mat));
       for (const p of pages) {
-        insPage.run(mat.id, p.pageNumber, p.heading ?? null, p.textContent);
-        insFts.run(mat.id, mat.courseId ?? "", String(p.pageNumber), p.heading ?? "", p.textContent);
+        const res = insPage.run(mat.id, p.pageNumber, p.heading ?? null, p.textContent);
+        insFts.run(
+          res.lastInsertRowid,
+          mat.id,
+          mat.courseId ?? "",
+          String(p.pageNumber),
+          p.heading ?? "",
+          p.textContent,
+        );
       }
     }
 
-  const demoAnnotations: MaterialAnnotation[] = [
-    {
-      id: "ann_demo_1" as AnnotationId,
-      materialId: "mat_demo_bplustree" as MaterialId,
-      courseId: comp.id,
-      pageNumber: 1,
-      kind: "highlight",
-      layer: "student",
-      color: "red",
-      tag: "confused",
-      quote: "Unlike leaf splits (copy up), splitting an internal node PUSHES UP the middle key",
-      comment: "Wait — when deleting from an internal node, does borrowing rotate through the parent too?",
-      rects: [],
-      strokes: [],
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: "ann_demo_2" as AnnotationId,
-      materialId: "mat_demo_fsm" as MaterialId,
-      courseId: sysc!.id,
-      pageNumber: 1,
-      kind: "highlight",
-      layer: "student",
-      color: "blue",
-      tag: "exam",
-      quote: "Violating hold time CANNOT be fixed by slowing down the clock frequency!",
-      comment: "Prof emphasized this twice in lecture — almost certainly on the midterm.",
-      rects: [],
-      strokes: [],
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
+    const demoAnnotations: MaterialAnnotation[] = [
+      {
+        id: "ann_demo_1" as AnnotationId,
+        materialId: "mat_demo_bplustree" as MaterialId,
+        courseId: comp.id,
+        pageNumber: 1,
+        kind: "highlight",
+        layer: "student",
+        color: "red",
+        tag: "confused",
+        quote: "Unlike leaf splits (copy up), splitting an internal node PUSHES UP the middle key",
+        comment:
+          "Wait — when deleting from an internal node, does borrowing rotate through the parent too?",
+        rects: [],
+        strokes: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "ann_demo_2" as AnnotationId,
+        materialId: "mat_demo_fsm" as MaterialId,
+        courseId: sysc!.id,
+        pageNumber: 1,
+        kind: "highlight",
+        layer: "student",
+        color: "blue",
+        tag: "exam",
+        quote: "Violating hold time CANNOT be fixed by slowing down the clock frequency!",
+        comment: "Prof emphasized this twice in lecture — almost certainly on the midterm.",
+        rects: [],
+        strokes: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
 
-  const insAnn = db.prepare(
-    "INSERT OR REPLACE INTO annotations (id, material_id, course_id, page_number, layer, tag, updated_at, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  );
-  for (const a of demoAnnotations) {
-    insAnn.run(a.id, a.materialId, a.courseId ?? null, a.pageNumber, a.layer, a.tag, a.updatedAt, JSON.stringify(a));
-  }
+    const insAnn = db.prepare(
+      "INSERT OR REPLACE INTO annotations (id, material_id, course_id, page_number, layer, tag, updated_at, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    for (const a of demoAnnotations) {
+      insAnn.run(
+        a.id,
+        a.materialId,
+        a.courseId ?? null,
+        a.pageNumber,
+        a.layer,
+        a.tag,
+        a.updatedAt,
+        JSON.stringify(a),
+      );
+    }
 
-  const demoCards: Flashcard[] = [
-    {
-      id: "fc_demo_1" as FlashcardId,
-      courseId: comp.id,
-      materialId: "mat_demo_bplustree" as MaterialId,
-      pageNumber: 1,
-      annotationId: "ann_demo_1" as AnnotationId,
-      front: "In a B+ tree, what is the key difference between a leaf node split and an internal node split?",
-      back: "Leaf split COPIES UP the smallest key of the new right leaf (key stays in leaf). Internal node split PUSHES UP the middle key (key moves out of both children).",
-      tags: [comp.code, "indexing"],
-      state: "new",
-      dueAt: now,
-      stability: 0,
-      difficulty: 5,
-      reps: 0,
-      lapses: 0,
-      createdAt: now,
-    },
-    {
-      id: "fc_demo_2" as FlashcardId,
-      courseId: sysc!.id,
-      materialId: "mat_demo_fsm" as MaterialId,
-      pageNumber: 1,
-      annotationId: "ann_demo_2" as AnnotationId,
-      front: "Can you fix a flip-flop hold-time violation by reducing the clock frequency?",
-      back: "No. Hold time (T_hold <= T_cq_min + T_comb_min) does not depend on clock period T_clk. You must add combinational delay or fix clock skew.",
-      tags: [sysc!.code, "timing"],
-      state: "new",
-      dueAt: now,
-      stability: 0,
-      difficulty: 5,
-      reps: 0,
-      lapses: 0,
-      createdAt: now,
-    },
-    {
-      id: "fc_demo_3" as FlashcardId,
-      courseId: comp.id,
-      materialId: "mat_demo_bplustree" as MaterialId,
-      pageNumber: 1,
-      front: "What is the I/O cost of a range scan of K records in a B+ tree of height log_B(N)?",
-      back: "O(log_B N + K/B) — descend once to the starting leaf, then follow sequential leaf sibling pointers.",
-      tags: [comp.code, "complexity"],
-      state: "new",
-      dueAt: now,
-      stability: 0,
-      difficulty: 5,
-      reps: 0,
-      lapses: 0,
-      createdAt: now,
-    },
-  ];
-  const insCard = db.prepare(
-    "INSERT OR REPLACE INTO flashcards (id, course_id, material_id, due_at, json) VALUES (?, ?, ?, ?, ?)",
-  );
+    const demoCards: Flashcard[] = [
+      {
+        id: "fc_demo_1" as FlashcardId,
+        courseId: comp.id,
+        materialId: "mat_demo_bplustree" as MaterialId,
+        pageNumber: 1,
+        annotationId: "ann_demo_1" as AnnotationId,
+        front:
+          "In a B+ tree, what is the key difference between a leaf node split and an internal node split?",
+        back: "Leaf split COPIES UP the smallest key of the new right leaf (key stays in leaf). Internal node split PUSHES UP the middle key (key moves out of both children).",
+        tags: [comp.code, "indexing"],
+        state: "new",
+        dueAt: now,
+        stability: 0,
+        difficulty: 5,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+      },
+      {
+        id: "fc_demo_2" as FlashcardId,
+        courseId: sysc!.id,
+        materialId: "mat_demo_fsm" as MaterialId,
+        pageNumber: 1,
+        annotationId: "ann_demo_2" as AnnotationId,
+        front: "Can you fix a flip-flop hold-time violation by reducing the clock frequency?",
+        back: "No. Hold time (T_hold <= T_cq_min + T_comb_min) does not depend on clock period T_clk. You must add combinational delay or fix clock skew.",
+        tags: [sysc!.code, "timing"],
+        state: "new",
+        dueAt: now,
+        stability: 0,
+        difficulty: 5,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+      },
+      {
+        id: "fc_demo_3" as FlashcardId,
+        courseId: comp.id,
+        materialId: "mat_demo_bplustree" as MaterialId,
+        pageNumber: 1,
+        front: "What is the I/O cost of a range scan of K records in a B+ tree of height log_B(N)?",
+        back: "O(log_B N + K/B) — descend once to the starting leaf, then follow sequential leaf sibling pointers.",
+        tags: [comp.code, "complexity"],
+        state: "new",
+        dueAt: now,
+        stability: 0,
+        difficulty: 5,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+      },
+    ];
+    const insCard = db.prepare(
+      "INSERT OR REPLACE INTO flashcards (id, course_id, material_id, due_at, json) VALUES (?, ?, ?, ?, ?)",
+    );
     for (const c of demoCards) {
       insCard.run(c.id, c.courseId ?? null, c.materialId ?? null, c.dueAt, JSON.stringify(c));
     }
@@ -240,13 +282,19 @@ export function seedDemoStudyData(db: DatabaseSync, semester: SemesterView): voi
 
 export function listMaterialsDb(db: DatabaseSync, courseId?: CourseId): CourseMaterial[] {
   const rows = courseId
-    ? (db.prepare("SELECT json FROM materials WHERE course_id = ? ORDER BY updated_at DESC").all(courseId) as { json: string }[])
-    : (db.prepare("SELECT json FROM materials ORDER BY updated_at DESC").all() as { json: string }[]);
+    ? (stmt(db, "SELECT json FROM materials WHERE course_id = ? ORDER BY updated_at DESC").all(
+        courseId,
+      ) as { json: string }[])
+    : (stmt(db, "SELECT json FROM materials ORDER BY updated_at DESC").all() as {
+        json: string;
+      }[]);
   return rows.map((r) => JSON.parse(r.json) as CourseMaterial);
 }
 
 export function getMaterialDb(db: DatabaseSync, id: MaterialId): CourseMaterial | null {
-  const row = db.prepare("SELECT json FROM materials WHERE id = ?").get(id) as { json: string } | undefined;
+  const row = stmt(db, "SELECT json FROM materials WHERE id = ?").get(id) as
+    | { json: string }
+    | undefined;
   return row ? (JSON.parse(row.json) as CourseMaterial) : null;
 }
 
@@ -256,10 +304,11 @@ export function getMaterialBySha256Db(
   courseId?: CourseId,
 ): CourseMaterial | null {
   const row = courseId
-    ? (db
-        .prepare("SELECT json FROM materials WHERE sha256 = ? AND course_id = ? LIMIT 1")
-        .get(sha256, courseId) as { json: string } | undefined)
-    : (db.prepare("SELECT json FROM materials WHERE sha256 = ? LIMIT 1").get(sha256) as
+    ? (stmt(db, "SELECT json FROM materials WHERE sha256 = ? AND course_id = ? LIMIT 1").get(
+        sha256,
+        courseId,
+      ) as { json: string } | undefined)
+    : (stmt(db, "SELECT json FROM materials WHERE sha256 = ? LIMIT 1").get(sha256) as
         | { json: string }
         | undefined);
   return row ? (JSON.parse(row.json) as CourseMaterial) : null;
@@ -273,10 +322,11 @@ export function upsertMaterialDb(
 ): { material: CourseMaterial; revision: number } {
   db.exec("BEGIN IMMEDIATE;");
   try {
-    const prevRow = db.prepare("SELECT course_id FROM materials WHERE id = ?").get(material.id) as
+    const prevRow = stmt(db, "SELECT course_id FROM materials WHERE id = ?").get(material.id) as
       | { course_id: string | null }
       | undefined;
-    db.prepare(
+    stmt(
+      db,
       `INSERT INTO materials (id, course_id, sha256, updated_at, json)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
@@ -284,32 +334,67 @@ export function upsertMaterialDb(
          sha256 = excluded.sha256,
          updated_at = excluded.updated_at,
          json = excluded.json`,
-    ).run(material.id, material.courseId ?? null, material.sha256 ?? null, material.updatedAt, JSON.stringify(material));
+    ).run(
+      material.id,
+      material.courseId ?? null,
+      material.sha256 ?? null,
+      material.updatedAt,
+      JSON.stringify(material),
+    );
 
     if (pages) {
-      db.prepare("DELETE FROM material_pages WHERE material_id = ?").run(material.id);
-      db.prepare("DELETE FROM material_chunks_fts WHERE material_id = ?").run(material.id);
-      const insPage = db.prepare(
+      stmt(
+        db,
+        "DELETE FROM material_chunks_fts WHERE rowid IN (SELECT rowid FROM material_pages WHERE material_id = ?)",
+      ).run(material.id);
+      stmt(db, "DELETE FROM material_pages WHERE material_id = ?").run(material.id);
+      const insPage = stmt(
+        db,
         "INSERT INTO material_pages (material_id, page_number, heading, text_content) VALUES (?, ?, ?, ?)",
       );
-      const insFts = db.prepare(
-        "INSERT INTO material_chunks_fts (material_id, course_id, page_number, heading, content) VALUES (?, ?, ?, ?, ?)",
+      const insFts = stmt(
+        db,
+        "INSERT INTO material_chunks_fts (rowid, material_id, course_id, page_number, heading, content) VALUES (?, ?, ?, ?, ?, ?)",
       );
       for (const p of pages) {
-        insPage.run(material.id, p.pageNumber, p.heading ?? null, p.textContent);
-        insFts.run(material.id, material.courseId ?? "", String(p.pageNumber), p.heading ?? "", p.textContent);
+        const res = insPage.run(material.id, p.pageNumber, p.heading ?? null, p.textContent);
+        insFts.run(
+          res.lastInsertRowid,
+          material.id,
+          material.courseId ?? "",
+          String(p.pageNumber),
+          p.heading ?? "",
+          p.textContent,
+        );
       }
     } else if (prevRow && (prevRow.course_id ?? "") !== (material.courseId ?? "")) {
       // Keep FTS course_id in sync when a material moves between courses without re-extracting pages.
-      const existingPages = db
-        .prepare("SELECT page_number, heading, text_content FROM material_pages WHERE material_id = ?")
-        .all(material.id) as Array<{ page_number: number; heading: string | null; text_content: string }>;
-      db.prepare("DELETE FROM material_chunks_fts WHERE material_id = ?").run(material.id);
-      const insFts = db.prepare(
-        "INSERT INTO material_chunks_fts (material_id, course_id, page_number, heading, content) VALUES (?, ?, ?, ?, ?)",
+      const existingPages = stmt(
+        db,
+        "SELECT rowid, page_number, heading, text_content FROM material_pages WHERE material_id = ?",
+      ).all(material.id) as Array<{
+        rowid: number;
+        page_number: number;
+        heading: string | null;
+        text_content: string;
+      }>;
+      stmt(
+        db,
+        "DELETE FROM material_chunks_fts WHERE rowid IN (SELECT rowid FROM material_pages WHERE material_id = ?)",
+      ).run(material.id);
+      const insFts = stmt(
+        db,
+        "INSERT INTO material_chunks_fts (rowid, material_id, course_id, page_number, heading, content) VALUES (?, ?, ?, ?, ?, ?)",
       );
       for (const p of existingPages) {
-        insFts.run(material.id, material.courseId ?? "", String(p.page_number), p.heading ?? "", p.text_content);
+        insFts.run(
+          p.rowid,
+          material.id,
+          material.courseId ?? "",
+          String(p.page_number),
+          p.heading ?? "",
+          p.text_content,
+        );
       }
     }
 
@@ -330,9 +415,12 @@ export function deleteMaterialDb(
 ): { deleted: boolean; revision: number } {
   db.exec("BEGIN IMMEDIATE;");
   try {
-    db.prepare("DELETE FROM material_chunks_fts WHERE material_id = ?").run(id);
-    db.prepare("DELETE FROM annotation_ops WHERE material_id = ?").run(id);
-    const res = db.prepare("DELETE FROM materials WHERE id = ?").run(id);
+    stmt(
+      db,
+      "DELETE FROM material_chunks_fts WHERE rowid IN (SELECT rowid FROM material_pages WHERE material_id = ?)",
+    ).run(id);
+    stmt(db, "DELETE FROM annotation_ops WHERE material_id = ?").run(id);
+    const res = stmt(db, "DELETE FROM materials WHERE id = ?").run(id);
     const deleted = Number(res.changes) > 0;
     const revision = deleted ? bumpRevision() : getRevision();
     db.exec("COMMIT;");
@@ -344,7 +432,9 @@ export function deleteMaterialDb(
 }
 
 export function listFoldersDb(db: DatabaseSync): NoteFolder[] {
-  const rows = db.prepare("SELECT json FROM note_folders ORDER BY updated_at DESC").all() as Array<{ json: string }>;
+  const rows = stmt(db, "SELECT json FROM note_folders ORDER BY updated_at DESC").all() as Array<{
+    json: string;
+  }>;
   return rows.map((r) => JSON.parse(r.json) as NoteFolder);
 }
 
@@ -353,11 +443,20 @@ export function upsertFolderDb(
   bumpRevision: () => number,
   folder: NoteFolder,
 ): { folder: NoteFolder; revision: number } {
-  db.prepare(
-    `INSERT INTO note_folders (id, course_id, updated_at, json) VALUES (?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET course_id = excluded.course_id, updated_at = excluded.updated_at, json = excluded.json`,
-  ).run(folder.id, folder.courseId ?? null, folder.updatedAt, JSON.stringify(folder));
-  return { folder, revision: bumpRevision() };
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    stmt(
+      db,
+      `INSERT INTO note_folders (id, course_id, updated_at, json) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET course_id = excluded.course_id, updated_at = excluded.updated_at, json = excluded.json`,
+    ).run(folder.id, folder.courseId ?? null, folder.updatedAt, JSON.stringify(folder));
+    const revision = bumpRevision();
+    db.exec("COMMIT;");
+    return { folder, revision };
+  } catch (err) {
+    db.exec("ROLLBACK;");
+    throw err;
+  }
 }
 
 export function deleteFolderDb(
@@ -366,9 +465,17 @@ export function deleteFolderDb(
   getRevision: () => number,
   id: FolderId,
 ): { deleted: boolean; revision: number } {
-  const res = db.prepare("DELETE FROM note_folders WHERE id = ?").run(id);
-  const deleted = Number(res.changes) > 0;
-  return { deleted, revision: deleted ? bumpRevision() : getRevision() };
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    const res = stmt(db, "DELETE FROM note_folders WHERE id = ?").run(id);
+    const deleted = Number(res.changes) > 0;
+    const revision = deleted ? bumpRevision() : getRevision();
+    db.exec("COMMIT;");
+    return { deleted, revision };
+  } catch (err) {
+    db.exec("ROLLBACK;");
+    throw err;
+  }
 }
 
 const MAX_READ_PAGES_RANGE = 50;
@@ -381,16 +488,16 @@ export function readMaterialPagesDb(
 ): MaterialPage[] {
   const safeStart = Number.isFinite(startPage) ? Math.floor(startPage) : 1;
   const start = Math.max(1, safeStart);
-  const rawEnd = endPage !== undefined && Number.isFinite(endPage) ? Math.floor(endPage) : start + 4;
+  const rawEnd =
+    endPage !== undefined && Number.isFinite(endPage) ? Math.floor(endPage) : start + 4;
   const end = Math.min(start + MAX_READ_PAGES_RANGE - 1, Math.max(start, rawEnd));
-  const rows = db
-    .prepare(
-      `SELECT material_id, page_number, heading, text_content
+  const rows = stmt(
+    db,
+    `SELECT material_id, page_number, heading, text_content
        FROM material_pages
        WHERE material_id = ? AND page_number >= ? AND page_number <= ?
        ORDER BY page_number ASC`,
-    )
-    .all(materialId, start, end) as Array<{
+  ).all(materialId, start, end) as Array<{
     material_id: string;
     page_number: number;
     heading: string | null;
@@ -413,7 +520,8 @@ export function searchMaterialsDb(
     limit?: number | undefined;
   },
 ): MaterialSearchHit[] {
-  const rawLimit = input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
+  const rawLimit =
+    input.limit !== undefined && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10;
   const limit = Math.max(1, Math.min(30, rawLimit));
   const terms = input.query
     .trim()
@@ -423,7 +531,6 @@ export function searchMaterialsDb(
   if (terms.length === 0) return [];
 
   const ftsQuery = terms.map((t) => `"${t.replace(/"/g, "")}"*`).join(" OR ");
-  const matMap = new Map<string, CourseMaterial>(listMaterialsDb(db).map((m) => [m.id, m]));
 
   try {
     const clauses = ["material_chunks_fts MATCH ?"];
@@ -438,17 +545,16 @@ export function searchMaterialsDb(
     }
     params.push(limit);
 
-    const rows = db
-      .prepare(
-        `SELECT material_id, course_id, page_number, heading,
-                snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
-                bm25(material_chunks_fts) AS rank
-         FROM material_chunks_fts
-         WHERE ${clauses.join(" AND ")}
-         ORDER BY rank ASC
-         LIMIT ?`,
-      )
-      .all(...params) as Array<{
+    const rows = stmt(
+      db,
+      `SELECT material_id, course_id, page_number, heading,
+              snippet(material_chunks_fts, 4, '[', ']', '…', 24) AS snippet,
+              bm25(material_chunks_fts) AS rank
+       FROM material_chunks_fts
+       WHERE ${clauses.join(" AND ")}
+       ORDER BY rank ASC
+       LIMIT ?`,
+    ).all(...params) as Array<{
       material_id: string;
       course_id: string;
       page_number: string;
@@ -456,6 +562,15 @@ export function searchMaterialsDb(
       snippet: string;
       rank: number;
     }>;
+
+    if (rows.length === 0) return [];
+    const distinctIds = [...new Set(rows.map((r) => r.material_id))];
+    const matMap = new Map<string, CourseMaterial>();
+    const getMat = stmt(db, "SELECT json FROM materials WHERE id = ?");
+    for (const id of distinctIds) {
+      const mRow = getMat.get(id) as { json: string } | undefined;
+      if (mRow) matMap.set(id, JSON.parse(mRow.json) as CourseMaterial);
+    }
 
     return rows.map((r) => {
       const mat = matMap.get(r.material_id);
@@ -502,15 +617,16 @@ export function listAnnotationsDb(
     params.push(filter.layer);
   }
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-  const rows = db
-    .prepare(`SELECT json FROM annotations ${where} ORDER BY page_number ASC, updated_at DESC`)
-    .all(...params) as { json: string }[];
+  const rows = stmt(
+    db,
+    `SELECT json FROM annotations ${where} ORDER BY page_number ASC, updated_at DESC`,
+  ).all(...params) as { json: string }[];
   return rows.map((r) => JSON.parse(r.json) as MaterialAnnotation);
 }
 
 export function upsertAnnotationDb(
   db: DatabaseSync,
-  bumpRevision: () => number,
+  getRevision: () => number,
   input: {
     id?: AnnotationId | undefined;
     materialId: MaterialId;
@@ -534,7 +650,7 @@ export function upsertAnnotationDb(
   if (!mat) throw new HayzenRpcError("NotFound", `Material ${input.materialId} not found.`);
   const now = new Date().toISOString();
   const id = input.id ?? (`ann_${randomUUID().slice(0, 12)}` as AnnotationId);
-  const existingRow = db.prepare("SELECT json FROM annotations WHERE id = ?").get(id) as
+  const existingRow = stmt(db, "SELECT json FROM annotations WHERE id = ?").get(id) as
     | { json: string }
     | undefined;
   const existing = existingRow ? (JSON.parse(existingRow.json) as MaterialAnnotation) : null;
@@ -545,26 +661,62 @@ export function upsertAnnotationDb(
   const annotation: MaterialAnnotation = {
     id,
     materialId: input.materialId,
-    ...(input.courseId ?? mat.courseId ? { courseId: (input.courseId ?? mat.courseId)! } : {}),
+    ...((input.courseId ?? mat.courseId) ? { courseId: (input.courseId ?? mat.courseId)! } : {}),
     pageNumber: Math.max(1, input.pageNumber),
     kind: input.kind,
     layer: input.layer ?? existing?.layer ?? (input.kind === "ai_note" ? "ai" : "student"),
     color: input.color ?? existing?.color ?? "yellow",
     tag: input.tag ?? existing?.tag ?? "key",
-    ...(input.quote !== undefined ? { quote: input.quote } : existing?.quote !== undefined ? { quote: existing.quote } : {}),
-    ...(input.comment !== undefined ? { comment: input.comment } : existing?.comment !== undefined ? { comment: existing.comment } : {}),
-    ...(input.ocrText !== undefined ? { ocrText: input.ocrText } : existing?.ocrText !== undefined ? { ocrText: existing.ocrText } : {}),
+    ...(input.quote !== undefined
+      ? { quote: input.quote }
+      : existing?.quote !== undefined
+        ? { quote: existing.quote }
+        : {}),
+    ...(input.comment !== undefined
+      ? { comment: input.comment }
+      : existing?.comment !== undefined
+        ? { comment: existing.comment }
+        : {}),
+    ...(input.ocrText !== undefined
+      ? { ocrText: input.ocrText }
+      : existing?.ocrText !== undefined
+        ? { ocrText: existing.ocrText }
+        : {}),
     rects: [...(input.rects ?? existing?.rects ?? [])],
     strokes: [...(input.strokes ?? existing?.strokes ?? [])],
-    ...(input.audioOffsetMs !== undefined ? { audioOffsetMs: input.audioOffsetMs } : existing?.audioOffsetMs !== undefined ? { audioOffsetMs: existing.audioOffsetMs } : {}),
-    ...(input.linkedAssessmentId !== undefined ? { linkedAssessmentId: input.linkedAssessmentId } : existing?.linkedAssessmentId !== undefined ? { linkedAssessmentId: existing.linkedAssessmentId } : {}),
+    ...(input.audioOffsetMs !== undefined
+      ? { audioOffsetMs: input.audioOffsetMs }
+      : existing?.audioOffsetMs !== undefined
+        ? { audioOffsetMs: existing.audioOffsetMs }
+        : {}),
+    ...(input.linkedAssessmentId !== undefined
+      ? { linkedAssessmentId: input.linkedAssessmentId }
+      : existing?.linkedAssessmentId !== undefined
+        ? { linkedAssessmentId: existing.linkedAssessmentId }
+        : {}),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
 
+  const annJson = JSON.stringify(annotation);
+  const opId = `op_${randomUUID().slice(0, 12)}`;
+  const deviceId = input.deviceId ?? "desktop";
+  const opBase = {
+    opId,
+    deviceId,
+    materialId: annotation.materialId,
+    annotationId: annotation.id,
+    opType: "upsert" as const,
+    annotation,
+    createdAt: now,
+  };
+  // Embed the already-serialized annotation JSON once; seq is stored in the PK column and attached on read.
+  const opJson = `{"opId":${JSON.stringify(opId)},"deviceId":${JSON.stringify(deviceId)},"materialId":${JSON.stringify(annotation.materialId)},"annotationId":${JSON.stringify(annotation.id)},"opType":"upsert","annotation":${annJson},"createdAt":${JSON.stringify(now)}}`;
+
   db.exec("BEGIN IMMEDIATE;");
   try {
-    db.prepare(
+    stmt(
+      db,
       `INSERT INTO annotations (id, material_id, course_id, page_number, layer, tag, updated_at, json)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
@@ -582,30 +734,18 @@ export function upsertAnnotationDb(
       annotation.layer,
       annotation.tag,
       annotation.updatedAt,
-      JSON.stringify(annotation),
+      annJson,
     );
 
-    const opId = `op_${randomUUID().slice(0, 12)}`;
-    const deviceId = input.deviceId ?? "desktop";
-    const opBase = {
-      opId,
-      deviceId,
-      materialId: annotation.materialId,
-      annotationId: annotation.id,
-      opType: "upsert" as const,
-      annotation,
-      createdAt: now,
-    };
-    const ins = db
-      .prepare("INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)")
-      .run(opId, annotation.materialId, annotation.id, JSON.stringify({ ...opBase, seq: 0 }));
+    const ins = stmt(
+      db,
+      "INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)",
+    ).run(opId, annotation.materialId, annotation.id, opJson);
     const seq = Number(ins.lastInsertRowid);
     const op: AnnotationOp = { ...opBase, seq };
-    db.prepare("UPDATE annotation_ops SET json = ? WHERE seq = ?").run(JSON.stringify(op), seq);
 
-    const revision = bumpRevision();
     db.exec("COMMIT;");
-    return { annotation, op, revision };
+    return { annotation, op, revision: getRevision() };
   } catch (err) {
     db.exec("ROLLBACK;");
     throw err;
@@ -614,12 +754,11 @@ export function upsertAnnotationDb(
 
 export function deleteAnnotationDb(
   db: DatabaseSync,
-  bumpRevision: () => number,
   getRevision: () => number,
   id: AnnotationId,
   deviceId = "desktop",
 ): { deleted: boolean; op?: AnnotationOp | undefined; revision: number } {
-  const existingRow = db.prepare("SELECT json FROM annotations WHERE id = ?").get(id) as
+  const existingRow = stmt(db, "SELECT json FROM annotations WHERE id = ?").get(id) as
     | { json: string }
     | undefined;
   if (!existingRow) return { deleted: false, revision: getRevision() };
@@ -628,7 +767,7 @@ export function deleteAnnotationDb(
 
   db.exec("BEGIN IMMEDIATE;");
   try {
-    db.prepare("DELETE FROM annotations WHERE id = ?").run(id);
+    stmt(db, "DELETE FROM annotations WHERE id = ?").run(id);
     const opId = `op_${randomUUID().slice(0, 12)}`;
     const opBase = {
       opId,
@@ -638,16 +777,15 @@ export function deleteAnnotationDb(
       opType: "delete" as const,
       createdAt: now,
     };
-    const ins = db
-      .prepare("INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)")
-      .run(opId, existing.materialId, id, JSON.stringify({ ...opBase, seq: 0 }));
+    const ins = stmt(
+      db,
+      "INSERT INTO annotation_ops (op_id, material_id, annotation_id, json) VALUES (?, ?, ?, ?)",
+    ).run(opId, existing.materialId, id, JSON.stringify(opBase));
     const seq = Number(ins.lastInsertRowid);
     const op: AnnotationOp = { ...opBase, seq };
-    db.prepare("UPDATE annotation_ops SET json = ? WHERE seq = ?").run(JSON.stringify(op), seq);
 
-    const revision = bumpRevision();
     db.exec("COMMIT;");
-    return { deleted: true, op, revision };
+    return { deleted: true, op, revision: getRevision() };
   } catch (err) {
     db.exec("ROLLBACK;");
     throw err;
@@ -660,13 +798,15 @@ export function listAnnotationOpsDb(
   materialId?: MaterialId,
 ): AnnotationOp[] {
   const rows = materialId
-    ? (db
-        .prepare("SELECT json FROM annotation_ops WHERE seq > ? AND material_id = ? ORDER BY seq ASC LIMIT 500")
-        .all(sinceSeq, materialId) as { json: string }[])
-    : (db
-        .prepare("SELECT json FROM annotation_ops WHERE seq > ? ORDER BY seq ASC LIMIT 500")
-        .all(sinceSeq) as { json: string }[]);
-  return rows.map((r) => JSON.parse(r.json) as AnnotationOp);
+    ? (stmt(
+        db,
+        "SELECT seq, json FROM annotation_ops WHERE seq > ? AND material_id = ? ORDER BY seq ASC LIMIT 500",
+      ).all(sinceSeq, materialId) as { seq: number; json: string }[])
+    : (stmt(
+        db,
+        "SELECT seq, json FROM annotation_ops WHERE seq > ? ORDER BY seq ASC LIMIT 500",
+      ).all(sinceSeq) as { seq: number; json: string }[]);
+  return rows.map((r) => ({ ...(JSON.parse(r.json) as AnnotationOp), seq: Number(r.seq) }));
 }
 
 export function listFlashcardsDb(
@@ -692,7 +832,9 @@ export function listFlashcardsDb(
     params.push(new Date().toISOString());
   }
   const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-  const rows = db.prepare(`SELECT json FROM flashcards ${where} ORDER BY due_at ASC`).all(...params) as {
+  const rows = stmt(db, `SELECT json FROM flashcards ${where} ORDER BY due_at ASC`).all(
+    ...params,
+  ) as {
     json: string;
   }[];
   return rows.map((r) => JSON.parse(r.json) as Flashcard);
@@ -715,7 +857,8 @@ export function createFlashcardsDb(
   const created: Flashcard[] = [];
   db.exec("BEGIN IMMEDIATE;");
   try {
-    const ins = db.prepare(
+    const ins = stmt(
+      db,
       "INSERT INTO flashcards (id, course_id, material_id, due_at, json) VALUES (?, ?, ?, ?, ?)",
     );
     for (const c of cards) {
@@ -736,7 +879,13 @@ export function createFlashcardsDb(
         lapses: 0,
         createdAt: now,
       };
-      ins.run(card.id, card.courseId ?? null, card.materialId ?? null, card.dueAt, JSON.stringify(card));
+      ins.run(
+        card.id,
+        card.courseId ?? null,
+        card.materialId ?? null,
+        card.dueAt,
+        JSON.stringify(card),
+      );
       created.push(card);
     }
     const revision = bumpRevision();
@@ -756,7 +905,7 @@ export function reviewFlashcardDb(
 ): { card: Flashcard; revision: number } {
   db.exec("BEGIN IMMEDIATE;");
   try {
-    const row = db.prepare("SELECT json FROM flashcards WHERE id = ?").get(id) as
+    const row = stmt(db, "SELECT json FROM flashcards WHERE id = ?").get(id) as
       | { json: string }
       | undefined;
     if (!row) throw new HayzenRpcError("NotFound", `Flashcard ${id} not found.`);
@@ -772,7 +921,7 @@ export function reviewFlashcardDb(
       dueAt: next.dueAt,
       lastReviewedAt: next.lastReviewedAt,
     };
-    db.prepare("UPDATE flashcards SET due_at = ?, json = ? WHERE id = ?").run(
+    stmt(db, "UPDATE flashcards SET due_at = ?, json = ? WHERE id = ?").run(
       updated.dueAt,
       JSON.stringify(updated),
       id,
@@ -794,7 +943,7 @@ export function deleteFlashcardDb(
 ): { deleted: boolean; revision: number } {
   db.exec("BEGIN IMMEDIATE;");
   try {
-    const res = db.prepare("DELETE FROM flashcards WHERE id = ?").run(id);
+    const res = stmt(db, "DELETE FROM flashcards WHERE id = ?").run(id);
     const deleted = Number(res.changes) > 0;
     const revision = deleted ? bumpRevision() : getRevision();
     db.exec("COMMIT;");

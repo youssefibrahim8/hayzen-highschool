@@ -1,6 +1,13 @@
 import type { Course, CourseMaterial } from "@hayzen/contracts";
 import { NotebookPen, PanelLeft, Plus, X } from "lucide-react";
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 
 export type Side = "left" | "right";
@@ -63,17 +70,35 @@ export function PaneBar({
       <div
         className={cx(
           "-mb-[1.5px] flex h-[27px] min-w-0 max-w-full items-center gap-2 rounded-t-[9px] border-[1.5px] border-b-0 pr-1.5 pl-3 text-[0.8rem]",
-          focused ? "hz-desk border-input text-foreground" : "border-transparent text-muted-foreground",
+          focused
+            ? "hz-desk border-input text-foreground"
+            : "border-transparent text-muted-foreground",
         )}
       >
-        {course && <span className={cx("flex-none font-mono text-xs font-bold", color?.text)}>{course.code}</span>}
-        <span className="min-w-0 truncate font-display text-sm font-bold">{material?.title ?? "Empty"}</span>
+        {course && (
+          <span className={cx("flex-none font-mono text-xs font-bold", color?.text)}>
+            {course.code}
+          </span>
+        )}
+        <span className="min-w-0 truncate font-display text-sm font-bold">
+          {material?.title ?? "Empty"}
+        </span>
         {material && count > 0 && (
-          <span className={cx("flex-none tabular-nums", focused ? "text-muted-foreground" : "text-muted-foreground/70")}>
+          <span
+            className={cx(
+              "flex-none tabular-nums",
+              focused ? "text-muted-foreground" : "text-muted-foreground/70",
+            )}
+          >
             {page} / {count}
           </span>
         )}
-        <button type="button" aria-label="Close this side" onClick={onClose} className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground/70 hover:bg-accent hover:text-foreground">
+        <button
+          type="button"
+          aria-label="Close this side"
+          onClick={onClose}
+          className="grid size-6 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground/70 hover:bg-accent hover:text-foreground"
+        >
           <X className="size-3.5" />
         </button>
       </div>
@@ -100,12 +125,18 @@ export function EmptyPane({
   return (
     <div className="hz-desk flex flex-1 items-center justify-center p-6">
       <div className="w-full max-w-xs">
-        <p className="font-display text-xl font-bold">{heading ?? (course ? `Notes for ${course.code}` : "Your notes")}</p>
+        <p className="font-display text-xl font-bold">
+          {heading ?? (course ? `Notes for ${course.code}` : "Your notes")}
+        </p>
         {notebooks.length > 0 && (
           <ul className="mt-4 overflow-hidden rounded-xl border-[1.5px] border-border bg-card">
             {notebooks.slice(0, 5).map((m) => (
               <li key={m.id} className="border-b-[1.5px] border-border last:border-b-0">
-                <button type="button" onClick={() => onOpen(m)} className="flex min-h-12 w-full cursor-pointer items-center gap-3 px-3.5 text-left text-sm font-medium hover:bg-accent">
+                <button
+                  type="button"
+                  onClick={() => onOpen(m)}
+                  className="flex min-h-12 w-full cursor-pointer items-center gap-3 px-3.5 text-left text-sm font-medium hover:bg-accent"
+                >
                   <NotebookPen className="size-4 flex-none text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate">{m.title}</span>
                 </button>
@@ -121,7 +152,11 @@ export function EmptyPane({
           >
             <Plus className="size-4" /> New notebook
           </button>
-          <button type="button" onClick={onLibrary} className="flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
+          <button
+            type="button"
+            onClick={onLibrary}
+            className="flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
             <PanelLeft className="size-4" /> Library
           </button>
         </div>
@@ -134,7 +169,15 @@ export function EmptyPane({
  * The bar between the two sides. Dragging shows a guide line and resizes on release, so the PDF
  * pages re-render once, not on every finger move.
  */
-export function SplitDivider({ container, ratio, onRatio }: { readonly container: RefObject<HTMLDivElement | null>; readonly ratio: number; readonly onRatio: (r: number) => void }) {
+export function SplitDivider({
+  container,
+  ratio,
+  onRatio,
+}: {
+  readonly container: RefObject<HTMLDivElement | null>;
+  readonly ratio: number;
+  readonly onRatio: (r: number) => void;
+}) {
   const [drag, setDrag] = useState<number | null>(null);
   const dragging = useRef(false);
   const ratioAt = (e: PointerEvent<HTMLDivElement>) => {
@@ -165,7 +208,13 @@ export function SplitDivider({ container, ratio, onRatio }: { readonly container
       >
         <span aria-hidden className="h-10 w-1 rounded-full bg-muted-foreground/50" />
       </div>
-      {drag !== null && <span aria-hidden className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-primary" style={{ left: `${drag * 100}%` }} />}
+      {drag !== null && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-primary"
+          style={{ left: `${drag * 100}%` }}
+        />
+      )}
     </>
   );
 }
@@ -184,7 +233,12 @@ export function PaneFrame({
   readonly className?: string;
 }) {
   return (
-    <section data-pane={side} onPointerDownCapture={onFocus} style={style} className={cx("flex min-h-0 min-w-0 flex-col", className)}>
+    <section
+      data-pane={side}
+      onPointerDownCapture={onFocus}
+      style={style}
+      className={cx("flex min-h-0 min-w-0 flex-col", className)}
+    >
       {children}
     </section>
   );

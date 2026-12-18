@@ -121,7 +121,11 @@ describe("Banner SSB & Carleton parsers", () => {
       </table>
     `;
     const meetings = parseBannerDetailSchedule(html)[0]!.meetings;
-    const slots = findFreeStudySlots(meetings, { days: ["Mon"], dayStart: "08:30", dayEnd: "17:00" });
+    const slots = findFreeStudySlots(meetings, {
+      days: ["Mon"],
+      dayStart: "08:30",
+      dayEnd: "17:00",
+    });
     expect(slots).toEqual([
       { day: "Mon", startTime: "08:30", endTime: "09:45", durationMinutes: 75 },
       { day: "Mon", startTime: "11:45", endTime: "17:00", durationMinutes: 315 },
@@ -141,7 +145,13 @@ describe("Banner SSB & Carleton parsers", () => {
     expect(audit.requirements).toHaveLength(2);
     expect(audit.requirements[0]!.status).toBe("complete");
     expect(audit.requirements[1]!.remainingCourses).toContain("ECOR 3800");
-    expect(listUniversitySummaries().find((u) => u.id === "carleton")?.capabilities.singleSso).toBe(true);
+    const incomplete = parseUAchieveAuditHtml(
+      `<div class="requirement incomplete"><div class="reqTitle">Physics</div><div>NEEDS: 1.0 credit</div></div>`,
+    );
+    expect(incomplete.requirements[0]!.status).toBe("incomplete");
+    expect(listUniversitySummaries().find((u) => u.id === "carleton")?.capabilities.singleSso).toBe(
+      true,
+    );
   });
 
   it("parses real Banner 8 captiontext detail schedules inside nested plaintable wrappers without duplicating rows", () => {
@@ -251,10 +261,14 @@ describe("Banner SSB & Carleton parsers", () => {
     });
 
     expect(
-      parseBannerMetaRefresh('<meta http-equiv="refresh" content="0;url=/prod/bwskfshd.P_CrseSchdDetl">'),
+      parseBannerMetaRefresh(
+        '<meta http-equiv="refresh" content="0;url=/prod/bwskfshd.P_CrseSchdDetl">',
+      ),
     ).toBe("/prod/bwskfshd.P_CrseSchdDetl");
     expect(
-      parseBannerMetaRefresh('<meta http-equiv="refresh" content="0;url=/prod/twbkwbis.p_idm_logout">'),
+      parseBannerMetaRefresh(
+        '<meta http-equiv="refresh" content="0;url=/prod/twbkwbis.p_idm_logout">',
+      ),
     ).toBeNull();
   });
 
@@ -268,7 +282,10 @@ describe("Banner SSB & Carleton parsers", () => {
     `;
     const parsed = parseUAchieveAuditHtml(auditHtml);
     expect(parsed.program).toBe("B.Eng. Software Engineering");
-    expect(parsed.requirements.map((r) => r.title)).toEqual(["First Year Core", "Complementary Studies"]);
+    expect(parsed.requirements.map((r) => r.title)).toEqual([
+      "First Year Core",
+      "Complementary Studies",
+    ]);
 
     expect(
       isBannerSessionExpired(
@@ -289,7 +306,9 @@ describe("Banner SSB & Carleton parsers", () => {
     `;
     expect(isBannerSessionExpired(authedWithExitLink)).toBe(false);
     expect(
-      isBannerSessionExpired('<meta http-equiv="refresh" content="0;url=/prod/twbkwbis.p_idm_logout">'),
+      isBannerSessionExpired(
+        '<meta http-equiv="refresh" content="0;url=/prod/twbkwbis.p_idm_logout">',
+      ),
     ).toBe(true);
     expect(isBannerSessionExpired("<title>User Login</title>")).toBe(true);
   });
@@ -318,9 +337,19 @@ describe("Banner SSB & Carleton parsers", () => {
     expect(parsed.overallGpa).toBeUndefined();
     expect(parsed.majorGpa).toBe(10.85);
     expect(parsed.requirements).toHaveLength(3);
-    expect(parsed.requirements[0]).toMatchObject({ title: "Core CS Courses", status: "complete", remainingCourses: [] });
-    expect(parsed.requirements[1]).toMatchObject({ title: "Upper-Year Electives", status: "in_progress" });
-    expect(parsed.requirements[2]).toMatchObject({ title: "Breadth Requirement", status: "incomplete" });
+    expect(parsed.requirements[0]).toMatchObject({
+      title: "Core CS Courses",
+      status: "complete",
+      remainingCourses: [],
+    });
+    expect(parsed.requirements[1]).toMatchObject({
+      title: "Upper-Year Electives",
+      status: "in_progress",
+    });
+    expect(parsed.requirements[2]).toMatchObject({
+      title: "Breadth Requirement",
+      status: "incomplete",
+    });
   });
 
   it("rejects prototype-key grade names in CGPA simulation and handles midnight-crossing meetings & duplicate days in study slots", () => {
@@ -362,7 +391,9 @@ describe("Banner SSB & Carleton parsers", () => {
       bufferMinutes: 15,
     });
     // 18:00-19:15 (75m) is free; 19:15-21:00 is blocked by the midnight-crossing lab, and Mon is not duplicated.
-    expect(slots).toEqual([{ day: "Mon", startTime: "18:00", endTime: "19:15", durationMinutes: 75 }]);
+    expect(slots).toEqual([
+      { day: "Mon", startTime: "18:00", endTime: "19:15", durationMinutes: 75 },
+    ]);
   });
 
   it("parses Banner 8 detail schedules whose ddtitle <th> has no <tr> wrapper and whose CRN uses <ACRONYM>", () => {
@@ -497,5 +528,24 @@ describe("Banner SSB & Carleton parsers", () => {
       delivery: "in_person",
       alternate: false,
     });
+  });
+});
+
+describe("hostile portal HTML", () => {
+  it("strips unclosed style tags and term options in linear time", async () => {
+    const { stripHtml } = await import("./html-text.js");
+    const started = performance.now();
+    stripHtml("<style>".repeat(40_000) + "<p>Fall</p>");
+    parseBannerTermOptions("<select name=term_in>" + "<option value=202630>Fall".repeat(40_000));
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(stripHtml("<p>a</p><style>.x{}</style><script>bad()</script>b")).toBe("a b");
+    expect(
+      parseBannerTermOptions(
+        '<select name="term_in"><option value="202630">Fall 2026</option><option value="202710">Winter 2027</option></select>',
+      ),
+    ).toEqual([
+      { code: "202630", label: "Fall 2026" },
+      { code: "202710", label: "Winter 2027" },
+    ]);
   });
 });

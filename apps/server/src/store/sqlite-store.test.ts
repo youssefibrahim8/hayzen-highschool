@@ -92,6 +92,194 @@ parentPort.on("message", (msg) => {
   });
 });
 
+describe("Assessment change conflicts", () => {
+  it("refuses to approve a change whose old value is stale and to undo one that a newer edit superseded", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const course = (await store.getSemester()).courses[0]!;
+      const asmt = await store.createAssessment({
+        courseId: course.id,
+        title: "Lab report",
+        kind: "Assignment",
+        weight: 5,
+      });
+      const propose = (oldValue: number, newValue: number) =>
+        store.proposeChange({
+          courseId: course.id,
+          entityType: "assessment",
+          entityId: asmt.id,
+          entityTitle: asmt.title,
+          field: "weight",
+          oldValue,
+          newValue,
+          oldDisplay: `${oldValue}%`,
+          newDisplay: `${newValue}%`,
+          reason: "Outline",
+          proposedBy: "ai_assistant",
+          sourceIds: [],
+        });
+      const weightNow = async () =>
+        (await store.getSemester()).assessments.find((a) => a.id === asmt.id)!.weight;
+
+      const stale = await propose(5, 10);
+      await store.updateAssessment({ id: asmt.id, weight: 7 });
+      await expect(store.approveChange(stale.id)).rejects.toThrow(/changed since/);
+      expect(await weightNow()).toBe(7);
+
+      const first = await propose(7, 12);
+      await store.approveChange(first.id);
+      const second = await propose(12, 15);
+      await store.approveChange(second.id);
+      await expect(store.undoChange(first.id)).rejects.toThrow(/changed after/);
+      expect(await weightNow()).toBe(15);
+
+      await store.undoChange(second.id);
+      await store.undoChange(first.id);
+      expect(await weightNow()).toBe(7);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("Assessment score edits", () => {
+  it("returns a graded assessment to upcoming when its score is cleared", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const course = (await store.getSemester()).courses[0]!;
+      const asmt = await store.createAssessment({
+        courseId: course.id,
+        title: "Lab report",
+        kind: "Assignment",
+        weight: 5,
+      });
+      expect((await store.updateAssessment({ id: asmt.id, score: 88 })).state).toBe("graded");
+      const cleared = await store.updateAssessment({ id: asmt.id, score: null });
+      expect(cleared.score).toBeNull();
+      expect(cleared.state).toBe("upcoming");
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("Assessment categories", () => {
+  it("files a new assessment under one of its course's grading categories and refuses unknown ones", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const course = (await store.getSemester()).courses.find(
+        (c) => (c.grading?.categories?.length ?? 0) > 0,
+      )!;
+      const category = course.grading!.categories![0]!;
+      const asmt = await store.createAssessment({
+        courseId: course.id,
+        title: "Bonus lab",
+        kind: "Lab",
+        weight: null,
+        categoryId: category.id,
+      });
+      expect(asmt.categoryId).toBe(category.id);
+      await expect(
+        store.createAssessment({
+          courseId: course.id,
+          title: "Stray",
+          kind: "Lab",
+          weight: null,
+          categoryId: "cat_nope" as never,
+        }),
+      ).rejects.toThrow(/no grading category/);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("Brightspace duplicate retirement", () => {
+  it("removes a quiz folded into its dropbox and hands its notes, score and tasks to the dropbox", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const semester = await store.getSemester();
+      const course = semester.courses[0]!;
+      const synced = (id: string, title: string) => ({
+        id: id as never,
+        courseId: course.id,
+        title,
+        kind: "Assignment" as const,
+        weight: null,
+        score: null,
+        state: "upcoming" as const,
+        sourceIds: [],
+        brightspaceKey: id,
+      });
+      const base = {
+        universityId: semester.universityId,
+        courses: [course],
+        sources: [],
+        proposedChanges: [],
+      };
+      await store.applyBrightspaceSync({
+        ...base,
+        assessments: [
+          synced("asmt_bs_1_drop_11", "Assignment 1"),
+          synced("asmt_bs_1_quiz_21", "Assignment 1"),
+        ],
+        syncedAt: "2026-10-01T12:00:00.000Z",
+      });
+      await store.updateAssessment({
+        id: "asmt_bs_1_quiz_21" as never,
+        notes: "Question 4 was tricky",
+        score: 80,
+      });
+      const task = await store.createTask({
+        title: "Redo question 4",
+        assessmentId: "asmt_bs_1_quiz_21" as never,
+      });
+      const change = await store.proposeChange({
+        courseId: course.id,
+        entityType: "assessment",
+        entityId: "asmt_bs_1_quiz_21",
+        entityTitle: "Assignment 1",
+        field: "weight",
+        oldValue: null,
+        newValue: 5,
+        oldDisplay: "Not set",
+        newDisplay: "5%",
+        reason: "Outline lists Assignment 1 at 5%.",
+        proposedBy: "brightspace_sync",
+        sourceIds: [],
+      });
+
+      await store.applyBrightspaceSync({
+        ...base,
+        assessments: [synced("asmt_bs_1_drop_11", "Assignment 1")],
+        retiredAssessments: [
+          { id: "asmt_bs_1_quiz_21" as never, into: "asmt_bs_1_drop_11" as never },
+        ],
+        syncedAt: "2026-10-02T12:00:00.000Z",
+      });
+
+      const after = await store.getSemester();
+      const items = after.assessments.filter(
+        (a) => a.title === "Assignment 1" && a.courseId === course.id,
+      );
+      expect(items.map((a) => a.id)).toEqual(["asmt_bs_1_drop_11"]);
+      expect(items[0]).toMatchObject({
+        notes: "Question 4 was tricky",
+        score: 80,
+        state: "graded",
+      });
+      expect(after.tasks.find((t) => t.id === task.id)?.assessmentId).toBe("asmt_bs_1_drop_11");
+      expect((await store.approveChange(change.id)).change.status).toBe("approved");
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("SQLite direct store lifecycle", () => {
   it("opens the database on first use, and a store closed before any use never opens one", async () => {
     const unusedDir = join(makeTempDir(), "unused");

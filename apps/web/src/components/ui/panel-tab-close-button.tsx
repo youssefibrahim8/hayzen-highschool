@@ -5,7 +5,15 @@ import type { ReactNode } from "react";
  * Tab glyph that turns into a close "×" while its tab is hovered or the button is focused.
  * Adapted from t3code apps/web/src/components/ui/panel-tab-close-button.tsx (MIT).
  */
-export function PanelTabCloseButton({ children, label, onClick }: { readonly children: ReactNode; readonly label: string; readonly onClick: () => void }) {
+export function PanelTabCloseButton({
+  children,
+  label,
+  onClick,
+}: {
+  readonly children: ReactNode;
+  readonly label: string;
+  readonly onClick: () => void;
+}) {
   return (
     <button
       type="button"
@@ -17,7 +25,9 @@ export function PanelTabCloseButton({ children, label, onClick }: { readonly chi
         onClick();
       }}
     >
-      <span className="relative flex size-3 items-center justify-center group-hover/tab:hidden group-focus-visible/close:hidden">{children}</span>
+      <span className="relative flex size-3 items-center justify-center group-hover/tab:hidden group-focus-visible/close:hidden">
+        {children}
+      </span>
       <X className="hidden size-3 group-hover/tab:block group-focus-visible/close:block" />
     </button>
   );

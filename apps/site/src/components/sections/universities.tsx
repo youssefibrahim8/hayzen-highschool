@@ -16,8 +16,9 @@ export function Universities() {
             Carleton and uOttawa today. <span className="text-muted-foreground">Yours next.</span>
           </h2>
           <p className="mt-4 max-w-[46ch] text-[16px] leading-relaxed text-muted-foreground">
-            Hayzen talks to the systems universities already use. Adding a school is a short config file, not a rewrite. If your
-            school runs Brightspace or Banner, most of the work is already done.
+            Hayzen talks to the systems universities already use. Adding a school is a short config
+            file, not a rewrite. If your school runs Brightspace or Banner, most of the work is
+            already done.
           </p>
 
           <ul className="mt-8 space-y-3">
@@ -28,7 +29,10 @@ export function Universities() {
                   <div className="font-medium">{u.name}</div>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {u.systems.map((s) => (
-                      <span key={s} className="rounded-md border border-white/10 px-1.5 py-0.5 font-mono text-[11px] text-white/60">
+                      <span
+                        key={s}
+                        className="rounded-md border border-white/10 px-1.5 py-0.5 font-mono text-[11px] text-white/60"
+                      >
                         {s}
                       </span>
                     ))}

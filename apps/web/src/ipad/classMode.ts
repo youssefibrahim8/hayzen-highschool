@@ -11,9 +11,18 @@ export type ClassBar =
   | { readonly kind: "soon"; readonly class: TodayMeeting; readonly startsIn: number };
 
 /** The class the iPad should be ready for: the one in progress, or the next one starting within the lead time. */
-export function classBar(next: TodayMeeting | null, minutesOfDay: number, lead = CLASS_LEAD_MINUTES): ClassBar | null {
+export function classBar(
+  next: TodayMeeting | null,
+  minutesOfDay: number,
+  lead = CLASS_LEAD_MINUTES,
+): ClassBar | null {
   if (!next?.course) return null;
-  if (next.status === "in_progress") return { kind: "now", class: next, minutesLeft: Math.max(0, clockToMinutes(next.meeting.endTime) - minutesOfDay) };
+  if (next.status === "in_progress")
+    return {
+      kind: "now",
+      class: next,
+      minutesLeft: Math.max(0, clockToMinutes(next.meeting.endTime) - minutesOfDay),
+    };
   if (next.status !== "upcoming") return null;
   const startsIn = clockToMinutes(next.meeting.startTime) - minutesOfDay;
   return startsIn <= lead ? { kind: "soon", class: next, startsIn } : null;
@@ -31,8 +40,12 @@ export function classMaterials(
   notebookTitle: string,
 ): { readonly lecture: CourseMaterial | null; readonly notebook: CourseMaterial | null } {
   const mine = materials.filter((m) => m.courseId === courseId);
-  const lecture = mine.filter((m) => m.sourceKind !== "notebook" && isWritable(m)).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
-  const notebook = mine.find((m) => m.sourceKind === "notebook" && m.title === notebookTitle) ?? null;
+  const lecture =
+    mine
+      .filter((m) => m.sourceKind !== "notebook" && isWritable(m))
+      .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  const notebook =
+    mine.find((m) => m.sourceKind === "notebook" && m.title === notebookTitle) ?? null;
   return { lecture, notebook };
 }
 
@@ -44,11 +57,20 @@ export function deskShelf(
   materials: ReadonlyArray<CourseMaterial>,
   courseId: CourseId | null,
   limit = 5,
-): { readonly notes: ReadonlyArray<CourseMaterial>; readonly lectures: ReadonlyArray<CourseMaterial> } {
+): {
+  readonly notes: ReadonlyArray<CourseMaterial>;
+  readonly lectures: ReadonlyArray<CourseMaterial>;
+} {
   const mine = courseId ? materials.filter((m) => m.courseId === courseId) : materials;
   return {
-    notes: mine.filter((m) => m.sourceKind === "notebook").toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit),
-    lectures: mine.filter((m) => m.sourceKind !== "notebook" && isWritable(m)).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit),
+    notes: mine
+      .filter((m) => m.sourceKind === "notebook")
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, limit),
+    lectures: mine
+      .filter((m) => m.sourceKind !== "notebook" && isWritable(m))
+      .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit),
   };
 }
 

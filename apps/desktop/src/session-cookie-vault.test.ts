@@ -64,7 +64,9 @@ describe("toCookieSetDetails", () => {
   });
 
   it("keeps domain cookies scoped to the parent domain", () => {
-    const [saved] = pickSessionCookies([cookie({ domain: ".carleton.ca", hostOnly: false, path: "/adfs" })]);
+    const [saved] = pickSessionCookies([
+      cookie({ domain: ".carleton.ca", hostOnly: false, path: "/adfs" }),
+    ]);
     const details = toCookieSetDetails(saved!);
     expect(details.url).toBe("https://carleton.ca/adfs");
     expect(details.domain).toBe(".carleton.ca");
@@ -85,7 +87,10 @@ describe("createSessionCookieVault", () => {
   });
 
   it("never writes cookies when OS encryption is unavailable", () => {
-    createSessionCookieVault(dir, xorCipher(false)).save("carleton", pickSessionCookies([cookie({})]));
+    createSessionCookieVault(dir, xorCipher(false)).save(
+      "carleton",
+      pickSessionCookies([cookie({})]),
+    );
     expect(readdirSync(dir)).toEqual([]);
   });
 

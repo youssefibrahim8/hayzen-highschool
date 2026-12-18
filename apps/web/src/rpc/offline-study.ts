@@ -1,5 +1,4 @@
-import { HayzenRpcError } from "@hayzen/contracts/protocol";
-import { NOTEBOOK_MIME_TYPE } from "@hayzen/contracts";
+import { HayzenRpcError, NOTEBOOK_MIME_TYPE } from "@hayzen/contracts/protocol";
 import type {
   AnnotationColor,
   AnnotationId,
@@ -89,7 +88,10 @@ export class OfflineStudyData {
   private cards = new Map<string, Flashcard>();
   private folders = new Map<string, NoteFolder>();
   private readonly blobUrls = new Map<string, string>();
-  private readonly listeners = new Set<{ readonly materialId?: string; readonly onEvent: (op: AnnotationOp) => void }>();
+  private readonly listeners = new Set<{
+    readonly materialId?: string;
+    readonly onEvent: (op: AnnotationOp) => void;
+  }>();
   private opSeq = 0;
   private idSeq = 0;
 
@@ -122,8 +124,22 @@ export class OfflineStudyData {
     if (!comp || !sysc) return;
     const now = new Date().toISOString();
     const docs = [
-      { id: "mat_demo_bplustree", course: comp, modulePath: "Week 4 / Lecture Notes", title: "Lecture 4: B+ Trees & Query Indexing", fileName: "L04_BPlus_Trees.md", text: LECTURE_MD },
-      { id: "mat_demo_fsm", course: sysc, modulePath: "Midterm Prep / Summary Sheets", title: "Midterm Formula & FSM Sheet", fileName: "Midterm_FSM_Timing.md", text: FORMULA_MD },
+      {
+        id: "mat_demo_bplustree",
+        course: comp,
+        modulePath: "Week 4 / Lecture Notes",
+        title: "Lecture 4: B+ Trees & Query Indexing",
+        fileName: "L04_BPlus_Trees.md",
+        text: LECTURE_MD,
+      },
+      {
+        id: "mat_demo_fsm",
+        course: sysc,
+        modulePath: "Midterm Prep / Summary Sheets",
+        title: "Midterm Formula & FSM Sheet",
+        fileName: "Midterm_FSM_Timing.md",
+        text: FORMULA_MD,
+      },
     ];
     for (const d of docs) {
       const pages = segmentTextDocument(d.text).map<MaterialPage>((p) => ({
@@ -164,8 +180,17 @@ export class OfflineStudyData {
       updatedAt: now,
     });
 
-    const ann = (a: Omit<MaterialAnnotation, "createdAt" | "updatedAt" | "rects" | "strokes"> & Partial<Pick<MaterialAnnotation, "rects" | "strokes">>) => {
-      const full: MaterialAnnotation = { rects: [], strokes: [], createdAt: now, updatedAt: now, ...a };
+    const ann = (
+      a: Omit<MaterialAnnotation, "createdAt" | "updatedAt" | "rects" | "strokes"> &
+        Partial<Pick<MaterialAnnotation, "rects" | "strokes">>,
+    ) => {
+      const full: MaterialAnnotation = {
+        rects: [],
+        strokes: [],
+        createdAt: now,
+        updatedAt: now,
+        ...a,
+      };
       this.annotations.set(full.id, full);
     };
     ann({
@@ -178,7 +203,8 @@ export class OfflineStudyData {
       color: "red",
       tag: "confused",
       quote: "splitting an internal node PUSHES UP the middle key",
-      comment: "Wait — when deleting from an internal node, does borrowing rotate through the parent too?",
+      comment:
+        "Wait — when deleting from an internal node, does borrowing rotate through the parent too?",
     });
     ann({
       id: "ann_demo_key_1" as AnnotationId,
@@ -201,7 +227,8 @@ export class OfflineStudyData {
       color: "purple",
       tag: "exam",
       quote: "O(log_B N + K/B) I/Os",
-      comment: "Past COMP 3005 midterms asked for this exact range-scan cost. Be ready to derive it from tree height plus leaf pages touched.",
+      comment:
+        "Past COMP 3005 midterms asked for this exact range-scan cost. Be ready to derive it from tree height plus leaf pages touched.",
     });
     ann({
       id: "ann_demo_ink_1" as AnnotationId,
@@ -262,8 +289,22 @@ export class OfflineStudyData {
       quote: "T_clk >= T_cq + T_comb_max + T_setup",
     });
 
-    const card = (c: Omit<Flashcard, "state" | "stability" | "difficulty" | "reps" | "lapses" | "createdAt" | "dueAt"> & { dueAt?: string }) => {
-      const full: Flashcard = { state: "new", stability: 0, difficulty: 5, reps: 0, lapses: 0, createdAt: now, dueAt: now, ...c };
+    const card = (
+      c: Omit<
+        Flashcard,
+        "state" | "stability" | "difficulty" | "reps" | "lapses" | "createdAt" | "dueAt"
+      > & { dueAt?: string },
+    ) => {
+      const full: Flashcard = {
+        state: "new",
+        stability: 0,
+        difficulty: 5,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+        dueAt: now,
+        ...c,
+      };
       this.cards.set(full.id, full);
     };
     card({
@@ -272,7 +313,8 @@ export class OfflineStudyData {
       materialId: "mat_demo_bplustree" as MaterialId,
       pageNumber: this.pageOf("mat_demo_bplustree", "PUSHES UP"),
       annotationId: "ann_demo_1" as AnnotationId,
-      front: "In a B+ tree, what is the key difference between a leaf node split and an internal node split?",
+      front:
+        "In a B+ tree, what is the key difference between a leaf node split and an internal node split?",
       back: "Leaf split COPIES UP the smallest key of the new right leaf (key stays in leaf). Internal node split PUSHES UP the middle key (key moves out of both children).",
       tags: [comp.code, "indexing"],
     });
@@ -323,13 +365,21 @@ export class OfflineStudyData {
     }
   }
 
-  subscribe(input: { readonly materialId?: string | undefined } | undefined, onEvent: (op: AnnotationOp) => void): () => void {
+  subscribe(
+    input: { readonly materialId?: string | undefined } | undefined,
+    onEvent: (op: AnnotationOp) => void,
+  ): () => void {
     const entry = { ...(input?.materialId ? { materialId: input.materialId } : {}), onEvent };
     this.listeners.add(entry);
     return () => this.listeners.delete(entry);
   }
 
-  private op(annotationId: AnnotationId, materialId: MaterialId, opType: "upsert" | "delete", annotation?: MaterialAnnotation): AnnotationOp {
+  private op(
+    annotationId: AnnotationId,
+    materialId: MaterialId,
+    opType: "upsert" | "delete",
+    annotation?: MaterialAnnotation,
+  ): AnnotationOp {
     this.opSeq += 1;
     return {
       seq: this.opSeq,
@@ -344,7 +394,10 @@ export class OfflineStudyData {
   }
 
   /** `{ handled: false }` for methods it doesn't own, so the transport falls through to its own switch. */
-  async handle(method: string, p: Record<string, unknown>): Promise<{ readonly handled: true; readonly value: unknown } | { readonly handled: false }> {
+  async handle(
+    method: string,
+    p: Record<string, unknown>,
+  ): Promise<{ readonly handled: true; readonly value: unknown } | { readonly handled: false }> {
     const done = (value: unknown) => ({ handled: true as const, value });
     switch (method) {
       case "materials.list": {
@@ -357,8 +410,12 @@ export class OfflineStudyData {
         return done(this.requireMaterial(p.id));
       case "materials.download": {
         const m = this.requireMaterial(p.id);
-        if (m.sha256 || m.downloadState === "cached" || m.downloadState === "indexed") return done(m);
-        throw new HayzenRpcError("Unavailable", "Downloading from Brightspace needs the Hayzen desktop app. This is an offline preview.");
+        if (m.sha256 || m.downloadState === "cached" || m.downloadState === "indexed")
+          return done(m);
+        throw new HayzenRpcError(
+          "Unavailable",
+          "Downloading from Brightspace needs the Hayzen desktop app. This is an offline preview.",
+        );
       }
       case "materials.import":
         return done(await this.importMaterial(p as RpcInput<"materials.import">));
@@ -366,16 +423,27 @@ export class OfflineStudyData {
         this.requireMaterial(p.materialId);
         const start = Math.max(1, Number(p.startPage ?? 1));
         const end = typeof p.endPage === "number" ? Math.max(start, p.endPage) : start + 4;
-        return done((this.pages.get(String(p.materialId)) ?? []).filter((x) => x.pageNumber >= start && x.pageNumber <= end));
+        return done(
+          (this.pages.get(String(p.materialId)) ?? []).filter(
+            (x) => x.pageNumber >= start && x.pageNumber <= end,
+          ),
+        );
       }
       case "materials.search": {
-        const q = String(p.query ?? "").trim().toLowerCase();
+        const q = String(p.query ?? "")
+          .trim()
+          .toLowerCase();
         const limit = typeof p.limit === "number" ? p.limit : 10;
         const hits: MaterialSearchHit[] = [];
         if (q) {
           for (const [materialId, pages] of this.pages) {
             const mat = this.materials.get(materialId);
-            if (!mat || (p.courseId && mat.courseId !== p.courseId) || (p.materialId && materialId !== p.materialId)) continue;
+            if (
+              !mat ||
+              (p.courseId && mat.courseId !== p.courseId) ||
+              (p.materialId && materialId !== p.materialId)
+            )
+              continue;
             for (const page of pages) {
               const idx = page.textContent.toLowerCase().indexOf(q);
               if (idx < 0) continue;
@@ -399,7 +467,8 @@ export class OfflineStudyData {
         const existing = this.materials.get(id);
         const existed = this.materials.delete(id);
         this.pages.delete(id);
-        for (const a of [...this.annotations.values()]) if (a.materialId === id) this.annotations.delete(a.id);
+        for (const a of this.annotations.values())
+          if (a.materialId === id) this.annotations.delete(a.id);
         if (existed && existing?.sha256) {
           const stillUsed = [...this.materials.values()].some((m) => m.sha256 === existing.sha256);
           if (!stillUsed) {
@@ -440,8 +509,10 @@ export class OfflineStudyData {
         const current = this.requireMaterial(input.id);
         if (!current.notebook) throw new HayzenRpcError("NotFound", "Notebook not found.");
         const { courseId: _c, folderId: _f, ...rest } = current;
-        const courseId = input.courseId === undefined ? current.courseId : input.courseId ?? undefined;
-        const folderId = input.folderId === undefined ? current.folderId : input.folderId ?? undefined;
+        const courseId =
+          input.courseId === undefined ? current.courseId : (input.courseId ?? undefined);
+        const folderId =
+          input.folderId === undefined ? current.folderId : (input.folderId ?? undefined);
         const pages = input.pages ?? current.notebook.pages;
         const next: CourseMaterial = {
           ...rest,
@@ -457,7 +528,8 @@ export class OfflineStudyData {
         return done(next);
       }
       case "notebooks.delete": {
-        if (this.materials.get(String(p.id))?.sourceKind !== "notebook") throw new HayzenRpcError("NotFound", "Notebook not found.");
+        if (this.materials.get(String(p.id))?.sourceKind !== "notebook")
+          throw new HayzenRpcError("NotFound", "Notebook not found.");
         return this.handle("materials.delete", p);
       }
       case "folders.list":
@@ -475,15 +547,18 @@ export class OfflineStudyData {
           updatedAt: now,
         };
         this.folders.set(folder.id, folder);
-        for (const m of [...this.materials.values()]) {
+        for (const m of this.materials.values()) {
           if (m.folderId !== folder.id) continue;
           const { courseId: _c, ...rest } = m;
-          this.materials.set(m.id, { ...rest, ...(folder.courseId ? { courseId: folder.courseId } : {}) });
+          this.materials.set(m.id, {
+            ...rest,
+            ...(folder.courseId ? { courseId: folder.courseId } : {}),
+          });
         }
         return done(folder);
       }
       case "folders.delete": {
-        for (const m of [...this.materials.values()]) {
+        for (const m of this.materials.values()) {
           if (m.folderId !== p.id) continue;
           const { folderId: _f, ...rest } = m;
           this.materials.set(m.id, rest);
@@ -510,7 +585,7 @@ export class OfflineStudyData {
         const prev = input.id ? this.annotations.get(input.id) : undefined;
         const tag = input.tag ?? prev?.tag ?? "key";
         const next: MaterialAnnotation = {
-          ...(prev ?? {}),
+          ...prev,
           id: (input.id ?? this.nextId("ann")) as AnnotationId,
           materialId: mat.id,
           pageNumber: input.pageNumber,
@@ -522,12 +597,16 @@ export class OfflineStudyData {
           strokes: input.strokes ?? prev?.strokes ?? [],
           createdAt: prev?.createdAt ?? now,
           updatedAt: now,
-          ...((input.courseId ?? mat.courseId) ? { courseId: (input.courseId ?? mat.courseId) as CourseId } : {}),
+          ...((input.courseId ?? mat.courseId)
+            ? { courseId: (input.courseId ?? mat.courseId) as CourseId }
+            : {}),
           ...(input.quote !== undefined ? { quote: input.quote } : {}),
           ...(input.comment !== undefined ? { comment: input.comment } : {}),
           ...(input.ocrText !== undefined ? { ocrText: input.ocrText } : {}),
           ...(input.audioOffsetMs !== undefined ? { audioOffsetMs: input.audioOffsetMs } : {}),
-          ...(input.linkedAssessmentId !== undefined ? { linkedAssessmentId: input.linkedAssessmentId } : {}),
+          ...(input.linkedAssessmentId !== undefined
+            ? { linkedAssessmentId: input.linkedAssessmentId }
+            : {}),
         } as MaterialAnnotation;
         this.annotations.set(next.id, next);
         const op = this.op(next.id, next.materialId, "upsert", next);
@@ -632,7 +711,10 @@ export class OfflineStudyData {
       pageCount = 1;
     }
     if (sha256 && !this.blobUrls.has(sha256) && typeof URL.createObjectURL === "function") {
-      this.blobUrls.set(sha256, URL.createObjectURL(new Blob([bytes as BlobPart], { type: input.mimeType })));
+      this.blobUrls.set(
+        sha256,
+        URL.createObjectURL(new Blob([bytes as BlobPart], { type: input.mimeType })),
+      );
     }
     const material: CourseMaterial = {
       id,

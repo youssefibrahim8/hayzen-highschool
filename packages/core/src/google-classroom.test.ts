@@ -107,7 +107,15 @@ describe("Google Classroom parsing", () => {
 
   it("reads proto3 times with omitted zero fields as midnight UTC", () => {
     const w = parseClassroomCourseWork({
-      courseWork: [{ id: "1", courseId: "2", title: "T", dueDate: { year: 2026, month: 1, day: 5 }, dueTime: {} }],
+      courseWork: [
+        {
+          id: "1",
+          courseId: "2",
+          title: "T",
+          dueDate: { year: 2026, month: 1, day: 5 },
+          dueTime: {},
+        },
+      ],
     }).items[0]!;
     expect(w.dueTime).toEqual({ hours: 0, minutes: 0 });
   });
@@ -134,20 +142,35 @@ describe("Google Classroom parsing", () => {
           assignedGrade: 34,
           submissionHistory: [
             { stateHistory: { state: "TURNED_IN", stateTimestamp: "2026-11-02T20:00:00Z" } },
-            { stateHistory: { state: "RECLAIMED_BY_STUDENT", stateTimestamp: "2026-11-02T21:00:00Z" } },
+            {
+              stateHistory: {
+                state: "RECLAIMED_BY_STUDENT",
+                stateTimestamp: "2026-11-02T21:00:00Z",
+              },
+            },
             { stateHistory: { state: "TURNED_IN", stateTimestamp: "2026-11-03T01:00:00Z" } },
             { gradeHistory: { pointsEarned: 34 } },
           ],
         },
       ],
     }).items;
-    expect(subs[0]).toMatchObject({ courseWorkId: "11", state: "RETURNED", assignedGrade: 34, turnedInAt: "2026-11-03T01:00:00.000Z" });
+    expect(subs[0]).toMatchObject({
+      courseWorkId: "11",
+      state: "RETURNED",
+      assignedGrade: 34,
+      turnedInAt: "2026-11-03T01:00:00.000Z",
+    });
   });
 
   it("drops unpublished announcements", () => {
     const page = parseClassroomAnnouncements({
       announcements: [
-        { id: "a1", text: "Test moved to Friday\nBring a calculator.", state: "PUBLISHED", creationTime: "2026-11-18T14:00:00Z" },
+        {
+          id: "a1",
+          text: "Test moved to Friday\nBring a calculator.",
+          state: "PUBLISHED",
+          creationTime: "2026-11-18T14:00:00Z",
+        },
         { id: "a2", text: "Draft", state: "DRAFT", creationTime: "2026-11-18T14:00:00Z" },
       ],
     });
@@ -181,9 +204,19 @@ describe("selectActiveClassroomCourses", () => {
       ],
     }).items;
     const work = new Map<string, ClassroomCourseWork[]>([
-      ["2", parseClassroomCourseWork({ courseWork: [{ id: "9", courseId: "2", title: "Essay", updateTime: "2026-10-30T12:00:00Z" }] }).items],
+      [
+        "2",
+        parseClassroomCourseWork({
+          courseWork: [
+            { id: "9", courseId: "2", title: "Essay", updateTime: "2026-10-30T12:00:00Z" },
+          ],
+        }).items,
+      ],
     ]);
-    expect(selectActiveClassroomCourses(courses, work, { now: NOW }).map((c) => c.id)).toEqual(["3", "2"]);
+    expect(selectActiveClassroomCourses(courses, work, { now: NOW }).map((c) => c.id)).toEqual([
+      "3",
+      "2",
+    ]);
   });
 });
 
@@ -191,9 +224,30 @@ describe("buildClassroomSync", () => {
   const courses = parseClassroomCourses(coursesPage).items;
   const englishWork = parseClassroomCourseWork({
     courseWork: [
-      { id: "21", courseId: "700000000002", title: "Essay 1", maxPoints: 20, gradeCategory: { id: "c1" }, dueDate: { year: 2026, month: 10, day: 1 } },
-      { id: "22", courseId: "700000000002", title: "Presentation", maxPoints: 30, gradeCategory: { id: "c1" }, dueDate: { year: 2026, month: 12, day: 5 } },
-      { id: "23", courseId: "700000000002", title: "Final exam", maxPoints: 100, gradeCategory: { id: "c2" }, dueDate: { year: 2027, month: 1, day: 25 } },
+      {
+        id: "21",
+        courseId: "700000000002",
+        title: "Essay 1",
+        maxPoints: 20,
+        gradeCategory: { id: "c1" },
+        dueDate: { year: 2026, month: 10, day: 1 },
+      },
+      {
+        id: "22",
+        courseId: "700000000002",
+        title: "Presentation",
+        maxPoints: 30,
+        gradeCategory: { id: "c1" },
+        dueDate: { year: 2026, month: 12, day: 5 },
+      },
+      {
+        id: "23",
+        courseId: "700000000002",
+        title: "Final exam",
+        maxPoints: 100,
+        gradeCategory: { id: "c2" },
+        dueDate: { year: 2027, month: 1, day: 25 },
+      },
     ],
   }).items;
   const out = buildClassroomSync({
@@ -208,18 +262,35 @@ describe("buildClassroomSync", () => {
         parseClassroomSubmissions({
           studentSubmissions: [
             { courseWorkId: "11", state: "RETURNED", assignedGrade: 34 },
-            { courseWorkId: "12", state: "TURNED_IN", submissionHistory: [{ stateHistory: { state: "TURNED_IN", stateTimestamp: "2026-11-19T22:00:00Z" } }] },
+            {
+              courseWorkId: "12",
+              state: "TURNED_IN",
+              submissionHistory: [
+                { stateHistory: { state: "TURNED_IN", stateTimestamp: "2026-11-19T22:00:00Z" } },
+              ],
+            },
             { courseWorkId: "13", state: "CREATED" },
           ],
         }).items,
       ],
-      ["700000000002", parseClassroomSubmissions({ studentSubmissions: [{ courseWorkId: "21", state: "RETURNED", assignedGrade: 16 }] }).items],
+      [
+        "700000000002",
+        parseClassroomSubmissions({
+          studentSubmissions: [{ courseWorkId: "21", state: "RETURNED", assignedGrade: 16 }],
+        }).items,
+      ],
     ]),
     announcementsByCourse: new Map([
       [
         "700000000001",
         parseClassroomAnnouncements({
-          announcements: [{ id: "a1", text: "Test moved to Friday\nBring a calculator.", creationTime: "2026-11-18T14:00:00Z" }],
+          announcements: [
+            {
+              id: "a1",
+              text: "Test moved to Friday\nBring a calculator.",
+              creationTime: "2026-11-18T14:00:00Z",
+            },
+          ],
         }).items,
       ],
     ]),
@@ -239,10 +310,20 @@ describe("buildClassroomSync", () => {
   it("maps submissions to states and returned grades to percent scores", () => {
     const byId = new Map(out.assessments.map((a) => [a.id, a]));
     const test = byId.get("asmt_gc_700000000001_11" as never)!;
-    expect(test).toMatchObject({ kind: "Exam", state: "graded", score: 85, displayedGrade: "34/40", submissionTracked: true });
+    expect(test).toMatchObject({
+      kind: "Exam",
+      state: "graded",
+      score: 85,
+      displayedGrade: "34/40",
+      submissionTracked: true,
+    });
     expect(test.due?.date).toBe("2026-11-03");
     const hw = byId.get("asmt_gc_700000000001_12" as never)!;
-    expect(hw).toMatchObject({ state: "submitted", submittedAt: "2026-11-19T22:00:00.000Z", score: null });
+    expect(hw).toMatchObject({
+      state: "submitted",
+      submittedAt: "2026-11-19T22:00:00.000Z",
+      score: null,
+    });
     const ticket = byId.get("asmt_gc_700000000001_13" as never)!;
     // Past due by 10 days, not handed in: still actionable (inside the late window), and a question → Quiz.
     expect(ticket).toMatchObject({ kind: "Quiz", state: "upcoming", weight: null });
@@ -286,9 +367,18 @@ describe("high-school school profiles", () => {
   it("lists Ontario VLE boards as secondary schools on Brightspace with Classroom available", () => {
     const summaries = listUniversitySummaries();
     const ocdsb = summaries.find((s) => s.id === "ocdsb")!;
-    expect(ocdsb).toMatchObject({ level: "secondary", region: "Ontario", signInProvider: "microsoft" });
+    expect(ocdsb).toMatchObject({
+      level: "secondary",
+      region: "Ontario",
+      signInProvider: "microsoft",
+    });
     expect(ocdsb.drivers).toEqual(["brightspace_d2l", "google_classroom"]);
-    expect(ocdsb.capabilities).toMatchObject({ lms: true, timetable: false, degreeAudit: false, googleClassroom: true });
+    expect(ocdsb.capabilities).toMatchObject({
+      lms: true,
+      timetable: false,
+      degreeAudit: false,
+      googleClassroom: true,
+    });
     expect(getUniversity("tdsb").lms?.origin).toBe("https://tdsb.elearningontario.ca");
     expect(summaries.filter((s) => s.region === "Ontario").length).toBeGreaterThanOrEqual(50);
   });

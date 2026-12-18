@@ -7,6 +7,7 @@ import {
   type ConnectionProvider,
   type Course,
   type CourseMaterial,
+  type DueAt,
   type Source,
   type SyncProgressEvent,
   type UniversityId,
@@ -18,6 +19,7 @@ import {
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
+  getLocalParts,
   auditEntryUrl,
   isBannerSessionExpired,
   isPeopleSoftSessionExpired,
@@ -43,6 +45,16 @@ import {
   parseCourseBrightspacePayload,
 } from "./parser.js";
 
+/** Local wall-clock due ("2026-10-15 23:59", or the date alone when no time is known), so a same-day time move still counts as a change. */
+function dueDisplay(due: DueAt | undefined): string {
+  if (!due) return "";
+  if (!due.dateOnly && due.instant && Number.isFinite(Date.parse(due.instant))) {
+    const local = getLocalParts(new Date(due.instant), due.tz);
+    return `${local.date} ${local.time}`;
+  }
+  return due.date ?? due.instant ?? "";
+}
+
 class SsoReauthRequiredError extends Error {
   constructor() {
     super("Brightspace session expired — please sign in again.");
@@ -60,7 +72,10 @@ export interface BrightspaceService {
   readonly status: () => Promise<Connection>;
   /** Fast, zero-window cookie check to transition stale `connected` rows to `needs_reauth` when cookies are gone. */
   readonly reconcileSessionState: (universityId?: UniversityId) => Promise<void>;
-  readonly connect: (universityId?: UniversityId, platform?: ConnectionProvider) => Promise<Connection>;
+  readonly connect: (
+    universityId?: UniversityId,
+    platform?: ConnectionProvider,
+  ) => Promise<Connection>;
   readonly syncNow: (
     universityId?: UniversityId,
     signal?: AbortSignal,
@@ -78,6 +93,8 @@ export function createBrightspaceService(deps: {
 }): BrightspaceService {
   const lock = new KeyedLock();
   const progressListeners = new Set<(event: SyncProgressEvent) => void>();
+  const versionsCache = new Map<UniversityId, { lp: string; le: string; at: number }>();
+  const VERSIONS_TTL_MS = 60 * 60 * 1000;
   let activeOperations = 0;
 
   const emit = (event: SyncProgressEvent) => {
@@ -99,23 +116,29 @@ export function createBrightspaceService(deps: {
   const reconcileSessionState = async (requestedUniversity?: UniversityId): Promise<void> => {
     if (!deps.bridge?.hasSessionCookies || activeOperations > 0) return;
     const universityId = await resolveUniversity(requestedUniversity);
+    const sem = await deps.store.getSemester();
+    const stale = sem.connections.filter(
+      (conn) =>
+        conn.universityId === universityId &&
+        (conn.state === "connected" ||
+          conn.state === "syncing" ||
+          conn.state === "waiting_for_signin"),
+    );
+    if (stale.length === 0) return;
+
     const hasCookies = await deps.bridge.hasSessionCookies(universityId).catch(() => true);
     if (hasCookies) return;
 
-    const sem = await deps.store.getSemester();
     const now = new Date().toISOString();
     const uni = getUniversity(universityId);
-    for (const conn of sem.connections) {
-      if (conn.universityId !== universityId) continue;
-      if (conn.state === "connected" || conn.state === "syncing" || conn.state === "waiting_for_signin") {
-        await deps.store.saveConnection(
-          transitionConnection(conn, conn.provider, universityId, {
-            kind: "needs_reauth",
-            attemptAt: now,
-            error: `Sign in to ${uni.shortName} to sync.`,
-          })!,
-        );
-      }
+    for (const conn of stale) {
+      await deps.store.saveConnection(
+        transitionConnection(conn, conn.provider, universityId, {
+          kind: "needs_reauth",
+          attemptAt: now,
+          error: `Sign in to ${uni.shortName} to sync.`,
+        })!,
+      );
     }
   };
 
@@ -149,204 +172,231 @@ export function createBrightspaceService(deps: {
 
     async connect(requestedUniversity, requestedPlatform) {
       return lock.run("university-sync", async () => {
-      if (!deps.bridge) {
-        throw new HayzenRpcError(
-          "Unavailable",
-          "Embedded Brightspace browser is available in the Hayzen Desktop app.",
-        );
-      }
-      const universityId = await resolveUniversity(requestedUniversity);
-      await deps.store.updateSettings({ universityId });
-      const uni = getUniversity(universityId);
-      const targetPlatform: ConnectionProvider = requestedPlatform ?? "brightspace";
-      if (targetPlatform === "google_classroom") {
-        throw new HayzenRpcError("Invalid", "Google Classroom connects through classroom.connect, not the school sign-in window.");
-      }
-      if (targetPlatform === "brightspace" && !uni.lms) {
-        throw new HayzenRpcError("Invalid", `${uni.name} has no school LMS to sign in to. Connect Google Classroom instead.`);
-      }
-
-      const prevSemester = await deps.store.getSemester();
-      const prevByProvider = new Map(prevSemester.connections.map((c) => [c.provider, c]));
-      const prevTarget = prevByProvider.get(targetPlatform);
-
-      const waiting: Connection = {
-        provider: targetPlatform,
-        universityId,
-        state: "waiting_for_signin",
-        ...(prevTarget?.lastSuccessAt ? { lastSuccessAt: prevTarget.lastSuccessAt } : {}),
-        lastAttemptAt: new Date().toISOString(),
-        courseCount: prevTarget?.courseCount ?? 0,
-      };
-      await deps.store.saveConnection(waiting);
-
-      activeOperations += 1;
-      try {
-        await deps.bridge.openSignInWindow(universityId, targetPlatform);
-        const now = new Date().toISOString();
-
-        // 1. Verify Brightspace session in the shared cookie jar
-        const prevBs = prevByProvider.get("brightspace");
-        const bsSignedIn = await deps.bridge.checkSession(universityId);
-        let bsConn: Connection;
-        if (bsSignedIn) {
-          bsConn = transitionConnection(prevBs, "brightspace", universityId, {
-            kind: "connected",
-            syncedAt: now,
-            courseCount: prevBs?.courseCount ?? 0,
-          })!;
-        } else if (targetPlatform === "brightspace") {
-          bsConn = {
-            provider: "brightspace",
-            universityId,
-            state: "disconnected",
-            ...(prevBs?.lastSuccessAt ? { lastSuccessAt: prevBs.lastSuccessAt } : {}),
-            lastAttemptAt: now,
-            courseCount: prevBs?.courseCount ?? 0,
-          };
-        } else {
-          bsConn = transitionConnection(prevBs, "brightspace", universityId, {
-            kind: "needs_reauth",
-            attemptAt: now,
-            error: "Brightspace session still needs sign-in.",
-          })!;
-        }
-        bsConn = await deps.store.saveConnection(bsConn);
-
-        let sisConn: Connection | undefined = prevByProvider.get("banner_sis");
-        let auditConn: Connection | undefined = prevByProvider.get("uachieve_audit");
-
-        // 2. Silently establish SIS and Degree Audit sessions using the same SSO cookie jar
-        //    before reporting connected, so one sign-in covers every platform.
-        const shouldWarmPortals = Boolean(deps.bridge.fetchPortalPage) && (bsSignedIn || targetPlatform !== "brightspace");
-        if (shouldWarmPortals && deps.bridge.fetchPortalPage) {
-          try {
-            if (uni.sis) {
-              const sis = uni.sis;
-              const prevSis = prevByProvider.get("banner_sis");
-              const isPeopleSoft = sis.driver === "peoplesoft_cs";
-              const sessionExpired = isPeopleSoft ? isPeopleSoftSessionExpired : isBannerSessionExpired;
-              const path = isPeopleSoft
-                ? `${sis.componentBase}${sis.studentCenter}`
-                : `${sis.basePath.replace(/\/$/, "")}/${(sis.detailScheduleProc ?? "bwskfshd.P_CrseSchdDetl").replace(/^\//, "")}`;
-              try {
-                const res = await deps.bridge.fetchPortalPage(universityId, {
-                  entryUrl: sisEntryUrl(uni)!,
-                  expectedOrigin: sis.origin,
-                  path,
-                  method: "GET",
-                  // Banner only: a stale SESSID would bounce through p_idm_logout. PeopleSoft re-enters cleanly.
-                  clearOriginCookiesBeforeEntry: !isPeopleSoft,
-                });
-                if (!res.redirectedToSso && res.status === 200 && !sessionExpired(res.html)) {
-                  sisConn = await deps.store.saveConnection(
-                    transitionConnection(prevSis, "banner_sis", universityId, {
-                      kind: "connected",
-                      syncedAt: now,
-                      courseCount: prevSis?.courseCount ?? 0,
-                    })!,
-                  );
-                } else if (res.redirectedToSso || res.status === 401 || sessionExpired(res.html)) {
-                  sisConn = await deps.store.saveConnection(
-                    transitionConnection(prevSis, "banner_sis", universityId, {
-                      kind: "needs_reauth",
-                      attemptAt: now,
-                      error: `Could not auto-authenticate ${uni.portalName}. Sign in again to refresh SSO.`,
-                    })!,
-                  );
-                } else {
-                  sisConn = await deps.store.saveConnection(
-                    transitionConnection(prevSis, "banner_sis", universityId, {
-                      kind: "error",
-                      attemptAt: now,
-                      error: `${uni.portalName} returned HTTP ${res.status}.`,
-                    })!,
-                  );
-                }
-              } catch (err) {
-                sisConn = await deps.store.saveConnection(
-                  transitionConnection(prevSis, "banner_sis", universityId, {
-                    kind: "error",
-                    attemptAt: now,
-                    error: err instanceof Error ? err.message : `Failed to establish ${uni.portalName} session.`,
-                  })!,
-                );
-              }
-            }
-
-            if (uni.audit) {
-              const audit = uni.audit;
-              const prevAudit = prevByProvider.get("uachieve_audit");
-              const auditUrl = auditEntryUrl(uni)!;
-              try {
-                const res = await deps.bridge.fetchPortalPage(universityId, {
-                  entryUrl: auditUrl,
-                  expectedOrigin: audit.origin,
-                  path: auditUrl.slice(audit.origin.length),
-                  method: "GET",
-                });
-                const samlBounce =
-                  /name\s*=\s*["'](?:SAMLRequest|SAMLResponse|wresult)["']/i.test(res.html.slice(0, 4000)) ||
-                  (audit.driver === "peoplesoft_cs" && isPeopleSoftSessionExpired(res.html));
-                if (!res.redirectedToSso && !samlBounce && res.status === 200) {
-                  auditConn = await deps.store.saveConnection(
-                    transitionConnection(prevAudit, "uachieve_audit", universityId, {
-                      kind: "connected",
-                      syncedAt: now,
-                      courseCount: prevAudit?.courseCount ?? 0,
-                    })!,
-                  );
-                } else if (res.redirectedToSso || samlBounce || res.status === 401) {
-                  auditConn = await deps.store.saveConnection(
-                    transitionConnection(prevAudit, "uachieve_audit", universityId, {
-                      kind: "needs_reauth",
-                      attemptAt: now,
-                      error: "Could not auto-authenticate degree audit. Sign in again to refresh SSO.",
-                    })!,
-                  );
-                } else {
-                  auditConn = await deps.store.saveConnection(
-                    transitionConnection(prevAudit, "uachieve_audit", universityId, {
-                      kind: "error",
-                      attemptAt: now,
-                      error: `Degree audit returned HTTP ${res.status}.`,
-                    })!,
-                  );
-                }
-              } catch (err) {
-                auditConn = await deps.store.saveConnection(
-                  transitionConnection(prevAudit, "uachieve_audit", universityId, {
-                    kind: "error",
-                    attemptAt: now,
-                    error: err instanceof Error ? err.message : "Failed to establish degree audit session.",
-                  })!,
-                );
-              }
-            }
-          } finally {
-            await deps.bridge.endSync?.().catch(() => undefined);
-          }
-        }
-
-        if (targetPlatform === "banner_sis" && sisConn) return sisConn;
-        if (targetPlatform === "uachieve_audit" && auditConn) return auditConn;
-        return bsConn;
-      } finally {
-        activeOperations = Math.max(0, activeOperations - 1);
-        const latest = await deps.store.getSemester().catch(() => null);
-        if (latest) {
-          const stuck = latest.connections.find(
-            (c) => c.provider === targetPlatform && c.state === "waiting_for_signin",
+        if (!deps.bridge) {
+          throw new HayzenRpcError(
+            "Unavailable",
+            "Embedded Brightspace browser is available in the Hayzen Desktop app.",
           );
-          if (stuck) {
-            await deps.store
-              .saveConnection(
-                finalizeInterruptedConnection(stuck, new Date().toISOString(), "Sign-in was interrupted."),
-              )
-              .catch(() => undefined);
+        }
+        const universityId = await resolveUniversity(requestedUniversity);
+        await deps.store.updateSettings({ universityId });
+        const uni = getUniversity(universityId);
+        const targetPlatform: ConnectionProvider = requestedPlatform ?? "brightspace";
+        if (targetPlatform === "google_classroom") {
+          throw new HayzenRpcError(
+            "Invalid",
+            "Google Classroom connects through classroom.connect, not the school sign-in window.",
+          );
+        }
+        if (targetPlatform === "brightspace" && !uni.lms) {
+          throw new HayzenRpcError(
+            "Invalid",
+            `${uni.name} has no school LMS to sign in to. Connect Google Classroom instead.`,
+          );
+        }
+
+        const prevSemester = await deps.store.getSemester();
+        const prevByProvider = new Map(prevSemester.connections.map((c) => [c.provider, c]));
+        const prevTarget = prevByProvider.get(targetPlatform);
+
+        const waiting: Connection = {
+          provider: targetPlatform,
+          universityId,
+          state: "waiting_for_signin",
+          ...(prevTarget?.lastSuccessAt ? { lastSuccessAt: prevTarget.lastSuccessAt } : {}),
+          lastAttemptAt: new Date().toISOString(),
+          courseCount: prevTarget?.courseCount ?? 0,
+        };
+        await deps.store.saveConnection(waiting);
+
+        activeOperations += 1;
+        try {
+          await deps.bridge.openSignInWindow(universityId, targetPlatform);
+          const now = new Date().toISOString();
+
+          // 1. Verify Brightspace session in the shared cookie jar
+          const prevBs = prevByProvider.get("brightspace");
+          const bsSignedIn = await deps.bridge.checkSession(universityId);
+          let bsConn: Connection;
+          if (bsSignedIn) {
+            bsConn = transitionConnection(prevBs, "brightspace", universityId, {
+              kind: "connected",
+              syncedAt: now,
+              courseCount: prevBs?.courseCount ?? 0,
+            })!;
+          } else if (targetPlatform === "brightspace") {
+            bsConn = {
+              provider: "brightspace",
+              universityId,
+              state: "disconnected",
+              ...(prevBs?.lastSuccessAt ? { lastSuccessAt: prevBs.lastSuccessAt } : {}),
+              lastAttemptAt: now,
+              courseCount: prevBs?.courseCount ?? 0,
+            };
+          } else {
+            bsConn = transitionConnection(prevBs, "brightspace", universityId, {
+              kind: "needs_reauth",
+              attemptAt: now,
+              error: "Brightspace session still needs sign-in.",
+            })!;
+          }
+          bsConn = await deps.store.saveConnection(bsConn);
+
+          let sisConn: Connection | undefined = prevByProvider.get("banner_sis");
+          let auditConn: Connection | undefined = prevByProvider.get("uachieve_audit");
+
+          // 2. Silently establish SIS and Degree Audit sessions using the same SSO cookie jar
+          //    before reporting connected, so one sign-in covers every platform.
+          const shouldWarmPortals =
+            Boolean(deps.bridge.fetchPortalPage) &&
+            (bsSignedIn || targetPlatform !== "brightspace");
+          if (shouldWarmPortals && deps.bridge.fetchPortalPage) {
+            try {
+              if (uni.sis) {
+                const sis = uni.sis;
+                const prevSis = prevByProvider.get("banner_sis");
+                const isPeopleSoft = sis.driver === "peoplesoft_cs";
+                const sessionExpired = isPeopleSoft
+                  ? isPeopleSoftSessionExpired
+                  : isBannerSessionExpired;
+                const path = isPeopleSoft
+                  ? `${sis.componentBase}${sis.studentCenter}`
+                  : `${sis.basePath.replace(/\/$/, "")}/${(sis.detailScheduleProc ?? "bwskfshd.P_CrseSchdDetl").replace(/^\//, "")}`;
+                try {
+                  const res = await deps.bridge.fetchPortalPage(universityId, {
+                    entryUrl: sisEntryUrl(uni)!,
+                    expectedOrigin: sis.origin,
+                    path,
+                    method: "GET",
+                    // Banner only: a stale SESSID would bounce through p_idm_logout. PeopleSoft re-enters cleanly.
+                    clearOriginCookiesBeforeEntry: !isPeopleSoft,
+                  });
+                  if (!res.redirectedToSso && res.status === 200 && !sessionExpired(res.html)) {
+                    sisConn = await deps.store.saveConnection(
+                      transitionConnection(prevSis, "banner_sis", universityId, {
+                        kind: "connected",
+                        syncedAt: now,
+                        courseCount: prevSis?.courseCount ?? 0,
+                      })!,
+                    );
+                  } else if (
+                    res.redirectedToSso ||
+                    res.status === 401 ||
+                    sessionExpired(res.html)
+                  ) {
+                    sisConn = await deps.store.saveConnection(
+                      transitionConnection(prevSis, "banner_sis", universityId, {
+                        kind: "needs_reauth",
+                        attemptAt: now,
+                        error: `Could not auto-authenticate ${uni.portalName}. Sign in again to refresh SSO.`,
+                      })!,
+                    );
+                  } else {
+                    sisConn = await deps.store.saveConnection(
+                      transitionConnection(prevSis, "banner_sis", universityId, {
+                        kind: "error",
+                        attemptAt: now,
+                        error: `${uni.portalName} returned HTTP ${res.status}.`,
+                      })!,
+                    );
+                  }
+                } catch (err) {
+                  sisConn = await deps.store.saveConnection(
+                    transitionConnection(prevSis, "banner_sis", universityId, {
+                      kind: "error",
+                      attemptAt: now,
+                      error:
+                        err instanceof Error
+                          ? err.message
+                          : `Failed to establish ${uni.portalName} session.`,
+                    })!,
+                  );
+                }
+              }
+
+              if (uni.audit) {
+                const audit = uni.audit;
+                const prevAudit = prevByProvider.get("uachieve_audit");
+                const auditUrl = auditEntryUrl(uni)!;
+                try {
+                  const res = await deps.bridge.fetchPortalPage(universityId, {
+                    entryUrl: auditUrl,
+                    expectedOrigin: audit.origin,
+                    path: auditUrl.slice(audit.origin.length),
+                    method: "GET",
+                  });
+                  const samlBounce =
+                    /name\s*=\s*["'](?:SAMLRequest|SAMLResponse|wresult)["']/i.test(
+                      res.html.slice(0, 4000),
+                    ) ||
+                    (audit.driver === "peoplesoft_cs" && isPeopleSoftSessionExpired(res.html));
+                  if (!res.redirectedToSso && !samlBounce && res.status === 200) {
+                    auditConn = await deps.store.saveConnection(
+                      transitionConnection(prevAudit, "uachieve_audit", universityId, {
+                        kind: "connected",
+                        syncedAt: now,
+                        courseCount: prevAudit?.courseCount ?? 0,
+                      })!,
+                    );
+                  } else if (res.redirectedToSso || samlBounce || res.status === 401) {
+                    auditConn = await deps.store.saveConnection(
+                      transitionConnection(prevAudit, "uachieve_audit", universityId, {
+                        kind: "needs_reauth",
+                        attemptAt: now,
+                        error:
+                          "Could not auto-authenticate degree audit. Sign in again to refresh SSO.",
+                      })!,
+                    );
+                  } else {
+                    auditConn = await deps.store.saveConnection(
+                      transitionConnection(prevAudit, "uachieve_audit", universityId, {
+                        kind: "error",
+                        attemptAt: now,
+                        error: `Degree audit returned HTTP ${res.status}.`,
+                      })!,
+                    );
+                  }
+                } catch (err) {
+                  auditConn = await deps.store.saveConnection(
+                    transitionConnection(prevAudit, "uachieve_audit", universityId, {
+                      kind: "error",
+                      attemptAt: now,
+                      error:
+                        err instanceof Error
+                          ? err.message
+                          : "Failed to establish degree audit session.",
+                    })!,
+                  );
+                }
+              }
+            } finally {
+              await deps.bridge.endSync?.().catch(() => undefined);
+            }
+          }
+
+          if (targetPlatform === "banner_sis" && sisConn) return sisConn;
+          if (targetPlatform === "uachieve_audit" && auditConn) return auditConn;
+          return bsConn;
+        } finally {
+          activeOperations = Math.max(0, activeOperations - 1);
+          const latest = await deps.store.getSemester().catch(() => null);
+          if (latest) {
+            const stuck = latest.connections.find(
+              (c) => c.provider === targetPlatform && c.state === "waiting_for_signin",
+            );
+            if (stuck) {
+              await deps.store
+                .saveConnection(
+                  finalizeInterruptedConnection(
+                    stuck,
+                    new Date().toISOString(),
+                    "Sign-in was interrupted.",
+                  ),
+                )
+                .catch(() => undefined);
+            }
           }
         }
-      }
       });
     },
 
@@ -377,6 +427,8 @@ export function createBrightspaceService(deps: {
 
         let requestCount = 0;
         let requestLimit = REQUEST_LIMIT;
+        const MIN_D2L_SPACING_MS = 50;
+        let nextSlotAt = 0;
         const getD2l = async (path: string, optional = false): Promise<unknown> => {
           if (signal?.aborted) throw new HayzenRpcError("Unavailable", "Sync cancelled.");
           if (!ALLOWED_D2L_PATH.test(path)) {
@@ -385,8 +437,13 @@ export function createBrightspaceService(deps: {
           if (++requestCount > requestLimit) {
             throw new HayzenRpcError("Unavailable", "Reached per-sync Brightspace request cap.");
           }
-          // Polite pacing so campus Brightspace never rate-limits the student
-          await new Promise((r) => setTimeout(r, 250));
+          // Polite minimum spacing so campus Brightspace never rate-limits without adding fixed sleep on top of slow RTTs.
+          const nowMs = Date.now();
+          const waitMs = Math.max(0, nextSlotAt - nowMs);
+          nextSlotAt = Math.max(nowMs, nextSlotAt) + MIN_D2L_SPACING_MS;
+          if (waitMs > 0) {
+            await new Promise((r) => setTimeout(r, waitMs));
+          }
           const res = await deps.bridge!.fetchJson(universityId, path, signal);
           if (res.redirectedToSso || res.status === 401 || (res.status === 200 && !res.isJson)) {
             throw new SsoReauthRequiredError();
@@ -405,17 +462,28 @@ export function createBrightspaceService(deps: {
 
         try {
           await deps.bridge.beginSync?.(universityId);
-          const versionsRaw = await getD2l("/d2l/api/versions/");
-          const versions = z
-            .array(
-              z.object({
-                ProductCode: z.string(),
-                LatestVersion: z.string().regex(/^\d+\.\d+$/),
-              }),
-            )
-            .parse(versionsRaw);
-          const lp = versions.find((v) => v.ProductCode === "lp")?.LatestVersion;
-          const le = versions.find((v) => v.ProductCode === "le")?.LatestVersion;
+          const cachedVer = versionsCache.get(universityId);
+          let lp: string | undefined;
+          let le: string | undefined;
+          if (cachedVer && Date.now() - cachedVer.at < VERSIONS_TTL_MS) {
+            lp = cachedVer.lp;
+            le = cachedVer.le;
+          } else {
+            const versionsRaw = await getD2l("/d2l/api/versions/");
+            const versions = z
+              .array(
+                z.object({
+                  ProductCode: z.string(),
+                  LatestVersion: z.string().regex(/^\d+\.\d+$/),
+                }),
+              )
+              .parse(versionsRaw);
+            lp = versions.find((v) => v.ProductCode === "lp")?.LatestVersion;
+            le = versions.find((v) => v.ProductCode === "le")?.LatestVersion;
+            if (lp && le) {
+              versionsCache.set(universityId, { lp, le, at: Date.now() });
+            }
+          }
           if (!lp || !le) {
             throw new HayzenRpcError("Unavailable", "Brightspace API versions unavailable.");
           }
@@ -459,7 +527,9 @@ export function createBrightspaceService(deps: {
             timezone: settings.timezone,
             registeredCourseCodes,
           });
-          const courses: Course[] = courseGroups.map((g, idx) => enrollmentToCourse(g.primary, idx, universityId));
+          const courses: Course[] = courseGroups.map((g, idx) =>
+            enrollmentToCourse(g.primary, idx, universityId),
+          );
           const existingById = isRealDb
             ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
             : new Map<string, Assessment>();
@@ -468,12 +538,16 @@ export function createBrightspaceService(deps: {
           const allSources: Source[] = [];
           const allMaterials: CourseMaterial[] = [];
           const proposedChanges: ProposeChangeInput[] = [];
+          const retiredAssessments: Array<{ id: Assessment["id"]; into: Assessment["id"] }> = [];
           const observedAt = new Date().toISOString();
 
           // One "Work To Do" read covers every shell: it says which dropboxes and quizzes the
           // student already completed, so Hayzen never asks them to mark work submitted by hand.
           const uni = getUniversity(universityId);
-          const shellOrgIds = courseGroups.flatMap((g) => [g.primary.orgId, ...g.companions.map((c) => c.orgId)]);
+          const shellOrgIds = courseGroups.flatMap((g) => [
+            g.primary.orgId,
+            ...g.companions.map((c) => c.orgId),
+          ]);
           // Companion lab/tutorial shells are not capped, so a fixed cap made a full timetable fail every
           // sync. Budget exactly what the reads below can use; runaway paging is still bounded.
           requestLimit = Math.max(
@@ -485,7 +559,8 @@ export function createBrightspaceService(deps: {
           );
           let completions: CompletionLookup | undefined;
           try {
-            const isoSecond = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, ".000Z");
+            const isoSecond = (ms: number) =>
+              new Date(ms).toISOString().replace(/\.\d{3}Z$/, ".000Z");
             const windowStart = isoSecond(syncNowDate.getTime() - 240 * 86_400_000);
             const windowEnd = isoSecond(syncNowDate.getTime() + 240 * 86_400_000);
             const found: LmsCompletion[] = [];
@@ -508,8 +583,13 @@ export function createBrightspaceService(deps: {
             if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
           }
 
-          const fetchShellPayload = async (targetCourse: Course, shellOrgId: string) => {
-            const coursePaths = [
+          const instructorRoleIds = (uni.lms?.instructorRoleIds ?? []).slice(0, 3);
+          const fetchShellPayload = async (
+            targetCourse: Course,
+            shellOrgId: string,
+            includeInstructors = false,
+          ) => {
+            const basePaths = [
               `/d2l/api/le/${le}/${shellOrgId}/news/`,
               `/d2l/api/le/${le}/${shellOrgId}/dropbox/folders/`,
               `/d2l/api/le/${le}/${shellOrgId}/quizzes/`,
@@ -518,11 +598,47 @@ export function createBrightspaceService(deps: {
               `/d2l/api/le/${le}/${shellOrgId}/grades/categories/`,
               `/d2l/api/le/${le}/${shellOrgId}/content/toc`,
               `/d2l/api/le/${le}/${shellOrgId}/updates/myUpdates`,
-            ] as const;
-            const [announcementsRaw, assignmentsRaw, quizzesRaw, gradesRaw, gradeSetup, gradeCats, contentTocRaw, updatesRaw] =
-              await mapWithConcurrency(coursePaths, 2, (path) => getD2l(path, true));
+            ];
+            const rolePaths = includeInstructors
+              ? instructorRoleIds.map(
+                  (roleId) => `/d2l/api/le/${le}/${shellOrgId}/classlist/paged/?roleId=${roleId}`,
+                )
+              : [];
+            const responses = await mapWithConcurrency([...basePaths, ...rolePaths], 2, (path) =>
+              getD2l(path, true).catch((err) => {
+                if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
+                // Instructor classlist lookups are best-effort; rethrow only on non-classlist errors
+                if (path.includes("/classlist/")) return null;
+                throw err;
+              }),
+            );
+            const [
+              announcementsRaw,
+              assignmentsRaw,
+              quizzesRaw,
+              gradesRaw,
+              gradeSetup,
+              gradeCats,
+              contentTocRaw,
+              updatesRaw,
+            ] = responses;
+            let staff: { instructor?: string; email?: string } = {};
+            if (includeInstructors && instructorRoleIds.length > 0) {
+              const rows: unknown[] = [];
+              for (const raw of responses.slice(basePaths.length)) {
+                const list = (raw as { Objects?: unknown } | null)?.Objects;
+                if (Array.isArray(list)) rows.push(...list);
+              }
+              staff = parseBrightspaceInstructors(rows, instructorRoleIds);
+            }
             if (contentTocRaw) {
-              const tocMaterials = parseBrightspaceContentToc(contentTocRaw, targetCourse.id, shellOrgId, observedAt, uni.brightspaceOrigin);
+              const tocMaterials = parseBrightspaceContentToc(
+                contentTocRaw,
+                targetCourse.id,
+                shellOrgId,
+                observedAt,
+                uni.brightspaceOrigin,
+              );
               allMaterials.push(...tocMaterials);
             }
             const gradebook = parseBrightspaceGradebook(gradeSetup, gradeCats);
@@ -542,25 +658,7 @@ export function createBrightspaceService(deps: {
               gradebook,
               ...(completions ? { completions } : {}),
             });
-            return { ...parsedShell, updates };
-          };
-
-          /** Instructor name/email, asking Brightspace only for instructor roles (never the full classlist). */
-          const fetchInstructor = async (orgId: string) => {
-            const roleIds = uni.lms?.instructorRoleIds ?? [];
-            if (roleIds.length === 0) return {};
-            try {
-              const rows: unknown[] = [];
-              for (const roleId of roleIds.slice(0, 3)) {
-                const raw = await getD2l(`/d2l/api/le/${le}/${orgId}/classlist/paged/?roleId=${roleId}`, true);
-                const list = (raw as { Objects?: unknown } | null)?.Objects;
-                if (Array.isArray(list)) rows.push(...list);
-              }
-              return parseBrightspaceInstructors(rows, roleIds);
-            } catch (err) {
-              if (err instanceof SsoReauthRequiredError || signal?.aborted) throw err;
-              return {};
-            }
+            return { ...parsedShell, updates, staff };
           };
 
           for (let i = 0; i < courses.length; i++) {
@@ -570,13 +668,16 @@ export function createBrightspaceService(deps: {
             emit({
               platform: "brightspace",
               phase: "fetching",
-              message: group.companions.length > 0 ? `Reading ${course.code} (+ lab/tutorial)…` : `Reading ${course.code}…`,
+              message:
+                group.companions.length > 0
+                  ? `Reading ${course.code} (+ lab/tutorial)…`
+                  : `Reading ${course.code}…`,
               done: i,
               total: courses.length,
             });
 
-            const parsed = await fetchShellPayload(course, orgId);
-            const staff = await fetchInstructor(orgId);
+            const parsed = await fetchShellPayload(course, orgId, true);
+            const staff = parsed.staff;
             let unreadFeedback = parsed.updates?.unreadFeedback ?? 0;
             let unreadDiscussions = parsed.updates?.unreadDiscussions ?? 0;
             let unattemptedQuizzes = parsed.updates?.unattemptedQuizzes ?? 0;
@@ -587,17 +688,22 @@ export function createBrightspaceService(deps: {
               ...(staff.email ? { email: staff.email } : {}),
             };
             allSources.push(...parsed.sources);
+            retiredAssessments.push(...parsed.absorbed);
             const courseAnnouncements: Announcement[] = [...parsed.announcements];
             const seenAnnSignatures = new Set(
               courseAnnouncements.map((a) => `${a.title.trim().toLowerCase()}|${a.postedAt}`),
             );
             const courseAssessments: Assessment[] = [...parsed.assessments];
-            const primaryTitles = new Set(courseAssessments.map((a) => a.title.trim().toLowerCase()));
+            const primaryTitles = new Set(
+              courseAssessments.map((a) => a.title.trim().toLowerCase()),
+            );
             const primaryWeightSum = courseAssessments.reduce((sum, a) => sum + (a.weight ?? 0), 0);
 
             // Merge companion Lab/Tutorial Brightspace shells (e.g. SYSC2310L4E) cleanly under the parent course
             for (const comp of group.companions) {
-              const compInfo = extractCompanionShellInfo(comp.rawName ?? comp.name) ?? extractCompanionShellInfo(comp.rawCode ?? comp.code);
+              const compInfo =
+                extractCompanionShellInfo(comp.rawName ?? comp.name) ??
+                extractCompanionShellInfo(comp.rawCode ?? comp.code);
               const compLabel = compInfo ? `${compInfo.kind} ${compInfo.section}` : comp.code;
               emit({
                 platform: "brightspace",
@@ -611,13 +717,22 @@ export function createBrightspaceService(deps: {
               unreadDiscussions += compParsed.updates?.unreadDiscussions ?? 0;
               unattemptedQuizzes += compParsed.updates?.unattemptedQuizzes ?? 0;
               allSources.push(...compParsed.sources);
+              for (const r of compParsed.absorbed) {
+                retiredAssessments.push({
+                  id: `${r.id}_c${comp.orgId}` as Assessment["id"],
+                  into: `${r.into}_c${comp.orgId}` as Assessment["id"],
+                });
+              }
               for (const ann of compParsed.announcements) {
                 const sig = `${ann.title.trim().toLowerCase()}|${ann.postedAt}`;
                 if (seenAnnSignatures.has(sig)) continue;
                 seenAnnSignatures.add(sig);
                 courseAnnouncements.push(ann);
               }
-              const compWeightSum = compParsed.assessments.reduce((sum, a) => sum + (a.weight ?? 0), 0);
+              const compWeightSum = compParsed.assessments.reduce(
+                (sum, a) => sum + (a.weight ?? 0),
+                0,
+              );
               // Only preserve companion weights if combining with parent does not inflate total weight past 105%
               const preserveWeights = primaryWeightSum + compWeightSum <= 105;
               for (const a of compParsed.assessments) {
@@ -647,8 +762,8 @@ export function createBrightspaceService(deps: {
             for (const fresh of courseAssessments) {
               const prev = existingById.get(fresh.id);
               if (prev) {
-                const prevDueDate = prev.due?.date ?? prev.due?.instant ?? "";
-                const freshDueDate = fresh.due?.date ?? fresh.due?.instant ?? "";
+                const prevDueDate = dueDisplay(prev.due);
+                const freshDueDate = dueDisplay(fresh.due);
                 if (prevDueDate && freshDueDate && prevDueDate !== freshDueDate) {
                   proposedChanges.push({
                     courseId: course.id,
@@ -692,6 +807,7 @@ export function createBrightspaceService(deps: {
             sources: allSources,
             materials: allMaterials,
             proposedChanges,
+            retiredAssessments,
             syncedAt: observedAt,
           });
 
@@ -745,7 +861,9 @@ export function createBrightspaceService(deps: {
                 finalizeInterruptedConnection(
                   current,
                   new Date().toISOString(),
-                  signal?.aborted ? "Brightspace sync cancelled." : "Brightspace sync did not complete.",
+                  signal?.aborted
+                    ? "Brightspace sync cancelled."
+                    : "Brightspace sync did not complete.",
                 ),
               )
               .catch(() => undefined);

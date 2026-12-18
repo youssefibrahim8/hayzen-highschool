@@ -11,7 +11,11 @@ import { dismissToast, holdToast, toast, useToasts } from "~/lib/toast";
 export function Toaster() {
   const items = useToasts();
   return (
-    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4">
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4"
+    >
       {items.map((t) => (
         <div
           key={t.id}
@@ -25,7 +29,9 @@ export function Toaster() {
             t.tone === "error" ? "border-bad/40" : "border-border",
           )}
         >
-          <span className={cx("min-w-0 flex-1", t.tone === "error" && "text-bad")}>{t.message}</span>
+          <span className={cx("min-w-0 flex-1", t.tone === "error" && "text-bad")}>
+            {t.message}
+          </span>
           {t.action && (
             <button
               type="button"
@@ -34,13 +40,20 @@ export function Toaster() {
                 const run = t.action?.run;
                 dismissToast(t.id);
                 if (!run) return;
-                Promise.resolve(run()).catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }));
+                Promise.resolve(run()).catch((e: unknown) =>
+                  toast({ message: errorMessage(e), tone: "error" }),
+                );
               }}
             >
               {t.action.label}
             </button>
           )}
-          <button type="button" aria-label="Dismiss" className="flex-none rounded-md p-1 text-fg-subtle transition-colors hover:bg-hover hover:text-fg" onClick={() => dismissToast(t.id)}>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            className="flex-none rounded-md p-1 text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
+            onClick={() => dismissToast(t.id)}
+          >
             <X className="size-3.5" />
           </button>
         </div>

@@ -11,14 +11,31 @@ export interface ExtractedPageDraft {
 
 import { htmlToPlainText } from "./clean.js";
 
+/** Replaces each `<!-- ... -->` with a space in one linear pass. An unterminated opener stays as text. */
+function stripHtmlComments(html: string): string {
+  const parts: string[] = [];
+  let index = 0;
+  for (;;) {
+    const open = html.indexOf("<!--", index);
+    const close = open === -1 ? -1 : html.indexOf("-->", open + 4);
+    if (close === -1) {
+      parts.push(html.slice(index));
+      return parts.join("");
+    }
+    parts.push(html.slice(index, open), " ");
+    index = close + 3;
+  }
+}
+
 export function segmentHtmlDocument(html: string): ExtractedPageDraft[] {
-  const text = htmlToPlainText(html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(head|script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/\s+/g, " ")
-    .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => "\n" + "#".repeat(Math.min(4, Number(n))) + " ")
-    .replace(/<li\b[^>]*>/gi, "\n- ")
-    .replace(/<\/t[hd]\s*>\s*<t[hd]\b[^>]*>/gi, " | "))
+  const text = htmlToPlainText(
+    stripHtmlComments(html)
+      .replace(/<(head|script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+      .replace(/\s+/g, " ")
+      .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => "\n" + "#".repeat(Math.min(4, Number(n))) + " ")
+      .replace(/<li\b[^>]*>/gi, "\n- ")
+      .replace(/<\/t[hd]\s*>\s*<t[hd]\b[^>]*>/gi, " | "),
+  )
     .replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, digits: string) => {
       const code = Number(digits.replace(/^x/i, "0x"));
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
@@ -50,7 +67,10 @@ export function segmentTextDocument(rawText: string): ExtractedPageDraft[] {
 
   // Respect explicit form-feed page breaks if present
   if (normalized.includes("\f")) {
-    const rawPages = normalized.split("\f").map((p) => p.trim()).filter(Boolean);
+    const rawPages = normalized
+      .split("\f")
+      .map((p) => p.trim())
+      .filter(Boolean);
     return rawPages.map((textContent, i) => ({
       pageNumber: i + 1,
       heading: firstHeadingOf(textContent),
@@ -78,7 +98,10 @@ export function segmentTextDocument(rawText: string): ExtractedPageDraft[] {
 
   for (const line of lines) {
     const isMajorHeading = /^#{1,2}\s+\S/.test(line);
-    if (buf.length > 0 && ((isMajorHeading && bufLen > 600) || bufLen + line.length > MAX_TEXT_PAGE_CHARS)) {
+    if (
+      buf.length > 0 &&
+      ((isMajorHeading && bufLen > 600) || bufLen + line.length > MAX_TEXT_PAGE_CHARS)
+    ) {
       flush();
     }
     buf.push(line);
@@ -225,13 +248,7 @@ export function extractTextFromPdfStream(streamText: string): string {
 
 // ── Deterministic course material organization ──────────────────────────────
 
-export type MaterialCategory =
-  | "syllabus"
-  | "lectures"
-  | "labs"
-  | "assignments"
-  | "exams"
-  | "other";
+export type MaterialCategory = "syllabus" | "lectures" | "labs" | "assignments" | "exams" | "other";
 
 export const MATERIAL_CATEGORY_ORDER: readonly MaterialCategory[] = [
   "syllabus",
@@ -290,22 +307,42 @@ export function naturalCompare(a: string, b: string): number {
 }
 
 /** Deterministically classifies a course file into a student-friendly category bucket. */
-export function classifyMaterialCategory(m: Pick<MaterialOrganizable, "title" | "fileName" | "modulePath" | "mimeType">): MaterialCategory {
+export function classifyMaterialCategory(
+  m: Pick<MaterialOrganizable, "title" | "fileName" | "modulePath" | "mimeType">,
+): MaterialCategory {
   const hay = `${m.modulePath ?? ""} ${m.title} ${m.fileName}`.toLowerCase();
-  if (/\b(?:syllabus|course\s*outline|outline|course\s*info|course\s*overview|formula\s*sheet|cheat\s*sheet|reference\s*sheet|schedule|calendar|welcome|start\s*here)\b/.test(hay)) {
+  if (
+    /\b(?:syllabus|course\s*outline|outline|course\s*info|course\s*overview|formula\s*sheet|cheat\s*sheet|reference\s*sheet|schedule|calendar|welcome|start\s*here)\b/.test(
+      hay,
+    )
+  ) {
     return "syllabus";
   }
-  if (/\b(?:midterm|mid-term|final\s*exam|exam|quiz|quizzes|test\s*\d*|past\s*paper|practice\s*exam|exam\s*review|sample\s*exam)\b/.test(hay)) {
+  if (
+    /\b(?:midterm|mid-term|final\s*exam|exam|quiz|quizzes|test\s*\d*|past\s*paper|practice\s*exam|exam\s*review|sample\s*exam)\b/.test(
+      hay,
+    )
+  ) {
     return "exams";
   }
-  if (/\b(?:lab(?:oratory|s)?|tutorial|tut\s*\d+|pas\s*\d*|workshop|seminar|recitation|pre[- ]?lab)\b/.test(hay)) {
+  if (
+    /\b(?:lab(?:oratory|s)?|tutorial|tut\s*\d+|pas\s*\d*|workshop|seminar|recitation|pre[- ]?lab)\b/.test(
+      hay,
+    )
+  ) {
     return "labs";
   }
-  if (/\b(?:assignment|assn|homework|hw\s*\d+|problem\s*set|pset|project|report|rubric|deliverable|milestone|solution|marking\s*scheme)\b/.test(hay)) {
+  if (
+    /\b(?:assignment|assn|homework|hw\s*\d+|problem\s*set|pset|project|report|rubric|deliverable|milestone|solution|marking\s*scheme)\b/.test(
+      hay,
+    )
+  ) {
     return "assignments";
   }
   if (
-    /\b(?:lecture|lec\s*\d+|slide|slides|week\s*\d+|chapter\s*\d+|ch\s*\d+|unit\s*\d+|module\s*\d+|topic\s*\d+|class\s*notes|lecture\s*notes|handout)\b/.test(hay) ||
+    /\b(?:lecture|lec\s*\d+|slide|slides|week\s*\d+|chapter\s*\d+|ch\s*\d+|unit\s*\d+|module\s*\d+|topic\s*\d+|class\s*notes|lecture\s*notes|handout)\b/.test(
+      hay,
+    ) ||
     /presentation|\.pptx?$/i.test(`${m.mimeType ?? ""} ${m.fileName}`)
   ) {
     return "lectures";
@@ -314,7 +351,10 @@ export function classifyMaterialCategory(m: Pick<MaterialOrganizable, "title" | 
 }
 
 /** Cleans a Brightspace `modulePath` into a concise, human folder label (stripping redundant course-code prefixes). */
-export function cleanModuleFolderLabel(modulePath: string | undefined, courseCode?: string): string {
+export function cleanModuleFolderLabel(
+  modulePath: string | undefined,
+  courseCode?: string,
+): string {
   const raw = (modulePath ?? "").trim();
   if (!raw) return "General";
   const parts = raw
@@ -336,8 +376,13 @@ export function cleanModuleFolderLabel(modulePath: string | undefined, courseCod
 
 function folderSortRank(label: string, category: MaterialCategory): number {
   const lower = label.toLowerCase();
-  if (category === "syllabus" || /\b(?:start\s*here|course\s*info|outline|syllabus|general)\b/.test(lower)) return 0;
-  if (/\b(?:lecture|week|module|unit|chapter|slide|notes)\b/.test(lower) || category === "lectures") return 1;
+  if (
+    category === "syllabus" ||
+    /\b(?:start\s*here|course\s*info|outline|syllabus|general)\b/.test(lower)
+  )
+    return 0;
+  if (/\b(?:lecture|week|module|unit|chapter|slide|notes)\b/.test(lower) || category === "lectures")
+    return 1;
   if (category === "labs") return 2;
   if (category === "assignments") return 3;
   if (category === "exams") return 4;
@@ -351,7 +396,10 @@ function folderSortRank(label: string, category: MaterialCategory): number {
  */
 export function organizeCourseMaterials<T extends MaterialOrganizable>(
   items: ReadonlyArray<T>,
-  opts?: { readonly mode?: "folder" | "category" | undefined; readonly courseCode?: string | undefined },
+  opts?: {
+    readonly mode?: "folder" | "category" | undefined;
+    readonly courseCode?: string | undefined;
+  },
 ): OrganizedMaterialGroup<T>[] {
   const mode = opts?.mode ?? "folder";
   if (items.length === 0) return [];
@@ -408,7 +456,11 @@ export function organizeCourseMaterials<T extends MaterialOrganizable>(
       const c = classifyMaterialCategory(item);
       catCounts.set(c, (catCounts.get(c) ?? 0) + 1);
     }
-    let dominant: MaterialCategory = classifyMaterialCategory({ title: entry.label, fileName: "", modulePath: entry.label });
+    let dominant: MaterialCategory = classifyMaterialCategory({
+      title: entry.label,
+      fileName: "",
+      modulePath: entry.label,
+    });
     if (dominant === "other") {
       let bestCount = 0;
       for (const [c, n] of catCounts) {

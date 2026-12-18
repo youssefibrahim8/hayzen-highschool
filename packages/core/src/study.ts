@@ -1,6 +1,10 @@
 import type { ChatMessage, StudyBlock, StudyRecord, StudyState } from "@hayzen/contracts";
 
-export function recordStudyAnswer(state: StudyState, input: StudyRecord, now: Date): StudyState | null {
+export function recordStudyAnswer(
+  state: StudyState,
+  input: StudyRecord,
+  now: Date,
+): StudyState | null {
   const { block, item, value, hint, self } = input;
   const b = state.blocks[block];
   const previous = state.records.find((r) => r.block === block && r.item === item);
@@ -75,7 +79,9 @@ export function studyProgress(messages: readonly ChatMessage[], now: Date) {
       const mode = q.written ? "written/self" : q.options ? "recognition" : "recall";
       const key = mode + ":" + q.skill;
       if ((skills.get(key)?.at ?? "") > r.at) continue;
-      const answer = Array.isArray(r.value) ? r.value.map((i) => q.options?.[i]).join(", ") : String(r.value);
+      const answer = Array.isArray(r.value)
+        ? r.value.map((i) => q.options?.[i]).join(", ")
+        : String(r.value);
       skills.set(key, {
         skill: q.skill,
         mode,
@@ -93,10 +99,14 @@ export function studyProgress(messages: readonly ChatMessage[], now: Date) {
     : null;
   const modules =
     plan?.data.modules.map((m, i) => {
-      const record = plan!.message.study!.records.find((r) => r.block === plan!.block && r.item === i);
+      const record = plan!.message.study!.records.find(
+        (r) => r.block === plan!.block && r.item === i,
+      );
       const done = typeof record?.value === "number" ? record.value : 0;
       const weak = evidence.some(
-        (e) => e.skill.toLowerCase() === m.name.toLowerCase() && (!e.correct || e.assisted || e.attempts > 1),
+        (e) =>
+          e.skill.toLowerCase() === m.name.toLowerCase() &&
+          (!e.correct || e.assisted || e.attempts > 1),
       );
       const weight = m.minutes * (1 - done / m.sections) * (weak ? 1.5 : 1);
       return { ...m, done, weak, weight };
@@ -107,7 +117,12 @@ export function studyProgress(messages: readonly ChatMessage[], now: Date) {
   const schedule = modules.map(({ weight, ...m }) => {
     const start = sum;
     sum += weight;
-    return { ...m, minutes: total ? Math.round((budget * sum) / total) - Math.round((budget * start) / total) : 0 };
+    return {
+      ...m,
+      minutes: total
+        ? Math.round((budget * sum) / total) - Math.round((budget * start) / total)
+        : 0,
+    };
   });
   return { plan, schedule, remaining, evidence };
 }
@@ -117,7 +132,8 @@ export function sortingRounds(values: number[], method: "Bubble" | "Selection" |
   const rounds = [[...a]];
   for (let i = 0; i < a.length - 1; i++) {
     if (method === "Bubble") {
-      for (let j = 0; j < a.length - 1 - i; j++) if (a[j]! > a[j + 1]!) [a[j], a[j + 1]] = [a[j + 1]!, a[j]!];
+      for (let j = 0; j < a.length - 1 - i; j++)
+        if (a[j]! > a[j + 1]!) [a[j], a[j + 1]] = [a[j + 1]!, a[j]!];
     } else if (method === "Selection") {
       const j = a.indexOf(Math.min(...a.slice(i)), i);
       [a[i], a[j]] = [a[j]!, a[i]!];

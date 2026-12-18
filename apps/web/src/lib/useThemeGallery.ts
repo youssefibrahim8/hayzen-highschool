@@ -42,7 +42,10 @@ export function useThemeGallery() {
     [settings, updateSettings],
   );
 
-  const pickStockPalette = useCallback((id: ThemeId) => updateSettings(stockPalettePatch(id)), [updateSettings]);
+  const pickStockPalette = useCallback(
+    (id: ThemeId) => updateSettings(stockPalettePatch(id)),
+    [updateSettings],
+  );
 
   /** Validates and installs every `.hayzen-theme.json` among `files`; the last good one goes in use. */
   const importThemeFiles = useCallback(
@@ -58,12 +61,17 @@ export function useThemeGallery() {
         }
         const res = await readThemeFile(file);
         if (!res.ok) {
-          errors.push(`${file.name}: ${res.errors[0] ?? "not a valid theme"}${res.errors.length > 1 ? ` (+${res.errors.length - 1} more)` : ""}`);
+          errors.push(
+            `${file.name}: ${res.errors[0] ?? "not a valid theme"}${res.errors.length > 1 ? ` (+${res.errors.length - 1} more)` : ""}`,
+          );
           continue;
         }
         try {
           const patch = installThemePatch(next, res.pack);
-          next = { installedThemes: patch.installedThemes ?? next.installedThemes, themePackId: patch.themePackId ?? next.themePackId };
+          next = {
+            installedThemes: patch.installedThemes ?? next.installedThemes,
+            themePackId: patch.themePackId ?? next.themePackId,
+          };
           installed.push(res.pack);
         } catch (e) {
           errors.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);
@@ -80,5 +88,14 @@ export function useThemeGallery() {
     downloadText(themeFileName(active), serializeThemePack(active), "application/json");
   }, [active]);
 
-  return { settings, entries, active, pickTheme, removeTheme, pickStockPalette, importThemeFiles, exportActive };
+  return {
+    settings,
+    entries,
+    active,
+    pickTheme,
+    removeTheme,
+    pickStockPalette,
+    importThemeFiles,
+    exportActive,
+  };
 }

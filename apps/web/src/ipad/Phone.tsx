@@ -1,5 +1,13 @@
 import type { SemesterView } from "@hayzen/contracts";
-import { addCalendarDays, classifyUrgency, dueSortKeyMs, evaluateCourseGrades, getLocalParts, type DayEntry, buildDayTimeline } from "@hayzen/core";
+import {
+  addCalendarDays,
+  classifyUrgency,
+  dueSortKeyMs,
+  evaluateCourseGrades,
+  getLocalParts,
+  type DayEntry,
+  buildDayTimeline,
+} from "@hayzen/core";
 import { BookOpen, CalendarDays, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { HayzenMark } from "~/components/HayzenMark";
@@ -14,11 +22,12 @@ import { Mascot } from "~/components/Mascot";
 
 type Tab = "today" | "courses" | "ask";
 
-const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string; readonly icon: LucideIcon }> = [
-  { id: "today", label: "Today", icon: CalendarDays },
-  { id: "courses", label: "Courses", icon: BookOpen },
-  { id: "ask", label: "Ask", icon: Sparkles },
-];
+const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string; readonly icon: LucideIcon }> =
+  [
+    { id: "today", label: "Today", icon: CalendarDays },
+    { id: "courses", label: "Courses", icon: BookOpen },
+    { id: "ask", label: "Ask", icon: Sparkles },
+  ];
 
 const PHONE_QUERY = "(max-width: 700px)";
 
@@ -56,7 +65,14 @@ export function PhoneApp({ transport }: { readonly transport: LiveRpcClient }) {
     <div className="flex h-full flex-col bg-background text-foreground">
       {tab === "ask" ? (
         <div className="relative min-h-0 flex-1">
-          <AskPanel full transport={transport} selection={null} onSelectionUsed={() => undefined} onOpenMaterial={() => undefined} onClose={() => setTab("today")} />
+          <AskPanel
+            full
+            transport={transport}
+            selection={null}
+            onSelectionUsed={() => undefined}
+            onOpenMaterial={() => undefined}
+            onClose={() => setTab("today")}
+          />
         </div>
       ) : (
         <main className="hz-safe-top min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-8">
@@ -69,14 +85,20 @@ export function PhoneApp({ transport }: { readonly transport: LiveRpcClient }) {
           )}
         </main>
       )}
-      <nav aria-label="Tabs" className="hz-safe-bottom flex flex-none border-t border-border bg-background">
+      <nav
+        aria-label="Tabs"
+        className="hz-safe-bottom flex flex-none border-t border-border bg-background"
+      >
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             onClick={() => setTab(id)}
             aria-current={tab === id ? "page" : undefined}
-            className={cx("flex h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-[0.7rem]", tab === id ? "text-foreground" : "text-muted-foreground")}
+            className={cx(
+              "flex h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-[0.7rem]",
+              tab === id ? "text-foreground" : "text-muted-foreground",
+            )}
           >
             <Icon className="size-5" />
             {label}
@@ -87,14 +109,26 @@ export function PhoneApp({ transport }: { readonly transport: LiveRpcClient }) {
   );
 }
 
-function TodayTab({ semester, transport }: { readonly semester: SemesterView; readonly transport: LiveRpcClient }) {
+function TodayTab({
+  semester,
+  transport,
+}: {
+  readonly semester: SemesterView;
+  readonly transport: LiveRpcClient;
+}) {
   const changes = semester.changes.filter((c) => c.status === "pending");
   const now = useClock();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const local = getLocalParts(now, tz);
   const tomorrow = addCalendarDays(local.date, 1);
-  const today = useMemo(() => buildDayTimeline(semester, local.date, now, tz), [semester, local.date, now, tz]);
-  const next = useMemo(() => buildDayTimeline(semester, tomorrow, now, tz), [semester, tomorrow, now, tz]);
+  const today = useMemo(
+    () => buildDayTimeline(semester, local.date, now, tz),
+    [semester, local.date, now, tz],
+  );
+  const next = useMemo(
+    () => buildDayTimeline(semester, tomorrow, now, tz),
+    [semester, tomorrow, now, tz],
+  );
   const lead = todayLead({
     next: findNextClass(semester, now, tz),
     today,
@@ -106,7 +140,9 @@ function TodayTab({ semester, transport }: { readonly semester: SemesterView; re
     <>
       <header className="pb-5 pt-6">
         <HayzenMark className="mb-5 h-5 w-6" />
-        <p className="text-xs text-muted-foreground">{formatDay(local.date, { weekday: "long", month: "long", day: "numeric" })}</p>
+        <p className="text-xs text-muted-foreground">
+          {formatDay(local.date, { weekday: "long", month: "long", day: "numeric" })}
+        </p>
         <h1 className="mt-1 font-display text-[1.6rem] font-bold leading-tight">
           {lead.headline}
           {lead.place && <span className="text-muted-foreground"> in {lead.place}.</span>}
@@ -118,7 +154,13 @@ function TodayTab({ semester, transport }: { readonly semester: SemesterView; re
           <h2 className="mb-1 text-xs font-medium text-muted-foreground">Needs your OK</h2>
           <ul className="divide-y divide-border/70">
             {changes.slice(0, 3).map((c) => (
-              <ChangeRow key={c.id} change={c} course={semester.courses.find((x) => x.id === c.courseId)} transport={transport} label={false} />
+              <ChangeRow
+                key={c.id}
+                change={c}
+                course={semester.courses.find((x) => x.id === c.courseId)}
+                transport={transport}
+                label={false}
+              />
             ))}
           </ul>
         </section>
@@ -129,7 +171,15 @@ function TodayTab({ semester, transport }: { readonly semester: SemesterView; re
   );
 }
 
-function DayList({ title, entries, isToday }: { readonly title: string; readonly entries: ReadonlyArray<DayEntry>; readonly isToday: boolean }) {
+function DayList({
+  title,
+  entries,
+  isToday,
+}: {
+  readonly title: string;
+  readonly entries: ReadonlyArray<DayEntry>;
+  readonly isToday: boolean;
+}) {
   const shown = entries.filter((e) => !(e.kind === "class" && e.status === "done"));
   return (
     <section className="mt-4">
@@ -141,9 +191,22 @@ function DayList({ title, entries, isToday }: { readonly title: string; readonly
       ) : (
         <ul className="divide-y divide-border/70">
           {shown.map((e) => (
-            <li key={e.kind === "class" ? e.meeting.id : e.kind === "due" ? e.assessment.id : `free-${e.startMin}`} className="flex items-baseline gap-3 py-2.5 text-sm">
+            <li
+              key={
+                e.kind === "class"
+                  ? e.meeting.id
+                  : e.kind === "due"
+                    ? e.assessment.id
+                    : `free-${e.startMin}`
+              }
+              className="flex items-baseline gap-3 py-2.5 text-sm"
+            >
               <span className="w-16 flex-none tabular-nums text-muted-foreground">
-                {e.kind === "due" ? (e.atMin === null ? "" : clockOf(e.atMin)) : clockOf(e.startMin)}
+                {e.kind === "due"
+                  ? e.atMin === null
+                    ? ""
+                    : clockOf(e.atMin)
+                  : clockOf(e.startMin)}
               </span>
               <EntryBody entry={e} isToday={isToday} />
             </li>
@@ -155,21 +218,36 @@ function DayList({ title, entries, isToday }: { readonly title: string; readonly
 }
 
 function EntryBody({ entry: e, isToday }: { readonly entry: DayEntry; readonly isToday: boolean }) {
-  if (e.kind === "free") return <span className="text-muted-foreground">Free until {clockOf(e.endMin)}</span>;
+  if (e.kind === "free")
+    return <span className="text-muted-foreground">Free until {clockOf(e.endMin)}</span>;
   const color = e.course ? COURSE_COLOR[e.course.color] : null;
-  const code = e.course && <span className={cx("font-mono text-[0.8rem] font-semibold", color?.text)}>{e.course.code}</span>;
+  const code = e.course && (
+    <span className={cx("font-mono text-[0.8rem] font-semibold", color?.text)}>
+      {e.course.code}
+    </span>
+  );
   if (e.kind === "class") {
     return (
       <span className="min-w-0">
         {code} {e.meeting.kind}
         {e.status === "in_progress" && <span className="text-foreground"> · now</span>}
-        {e.meeting.location && <span className="block truncate text-xs text-muted-foreground">{e.meeting.location}</span>}
+        {e.meeting.location && (
+          <span className="block truncate text-xs text-muted-foreground">{e.meeting.location}</span>
+        )}
       </span>
     );
   }
   return (
     <span className="min-w-0">
-      <span className={cx("font-medium", isToday ? "text-destructive-foreground" : "text-amber-600 dark:text-amber-400")}>Due</span> {code} {e.assessment.title}
+      <span
+        className={cx(
+          "font-medium",
+          isToday ? "text-destructive-foreground" : "text-amber-600 dark:text-amber-400",
+        )}
+      >
+        Due
+      </span>{" "}
+      {code} {e.assessment.title}
     </span>
   );
 }
@@ -183,7 +261,13 @@ function CoursesTab({ semester }: { readonly semester: SemesterView }) {
         const items = semester.assessments.filter((a) => a.courseId === course.id);
         const percent = evaluateCourseGrades(course, items).summary.currentPercent;
         const next = items
-          .filter((a) => a.score === null && (a.state === "upcoming" || a.state === "missing") && Boolean(a.due) && !classifyUrgency(a, now, tz).missed)
+          .filter(
+            (a) =>
+              a.score === null &&
+              (a.state === "upcoming" || a.state === "missing") &&
+              Boolean(a.due) &&
+              !classifyUrgency(a, now, tz).missed,
+          )
           .sort((a, b) => dueSortKeyMs(a.due) - dueSortKeyMs(b.due))[0];
         return { course, percent, next };
       }),
@@ -195,14 +279,28 @@ function CoursesTab({ semester }: { readonly semester: SemesterView }) {
       <ul className="divide-y divide-border/70">
         {rows.map(({ course, percent, next }) => (
           <li key={course.id} className="flex gap-3 py-3">
-            <span aria-hidden className={cx("mt-1 h-9 w-1 flex-none rounded-full", COURSE_COLOR[course.color].bar)} />
+            <span
+              aria-hidden
+              className={cx("mt-1 h-9 w-1 flex-none rounded-full", COURSE_COLOR[course.color].bar)}
+            />
             <div className="min-w-0 flex-1">
               <p className="flex items-baseline gap-2">
-                <span className={cx("font-mono text-[0.85rem] font-semibold", COURSE_COLOR[course.color].text)}>{course.code}</span>
+                <span
+                  className={cx(
+                    "font-mono text-[0.85rem] font-semibold",
+                    COURSE_COLOR[course.color].text,
+                  )}
+                >
+                  {course.code}
+                </span>
                 <span className="min-w-0 flex-1 truncate text-sm">{course.name}</span>
-                {percent !== null && <span className="flex-none text-sm tabular-nums">{percent.toFixed(1)}%</span>}
+                {percent !== null && (
+                  <span className="flex-none text-sm tabular-nums">{percent.toFixed(1)}%</span>
+                )}
               </p>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">{next ? `Next: ${next.title} · ${dueLabel(next.due, now, tz)}` : "Nothing due"}</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {next ? `Next: ${next.title} · ${dueLabel(next.due, now, tz)}` : "Nothing due"}
+              </p>
             </div>
           </li>
         ))}

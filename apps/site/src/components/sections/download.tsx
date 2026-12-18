@@ -14,7 +14,12 @@ pnpm --filter @hayzen/desktop start`;
 function CopyBlock({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    [],
+  );
   return (
     <div className="relative">
       <pre className="overflow-x-auto rounded-xl border-[1.5px] border-border bg-black p-5 pr-14 font-mono text-[13px] leading-7 text-white/75">
@@ -70,12 +75,20 @@ export function Download() {
                     <OsIcon platform={p} /> {PLATFORM_NAME[p]}
                   </div>
                   <div className="mt-4 space-y-2">
-                    {assets.length === 0 && <p className="text-[13px] text-muted-foreground">Not in this release yet.</p>}
+                    {assets.length === 0 && (
+                      <p className="text-[13px] text-muted-foreground">Not in this release yet.</p>
+                    )}
                     {assets.map((a) => (
-                      <a key={a.url} href={a.url} className="flex items-center gap-2 rounded-lg border-[1.5px] border-border px-3 py-2.5 text-[13.5px] transition-colors hover:border-white/25 hover:bg-white/[0.04]">
+                      <a
+                        key={a.url}
+                        href={a.url}
+                        className="flex items-center gap-2 rounded-lg border-[1.5px] border-border px-3 py-2.5 text-[13.5px] transition-colors hover:border-white/25 hover:bg-white/[0.04]"
+                      >
                         <DownloadIcon className="size-3.5 text-highlight" aria-hidden />
                         {a.label}
-                        <span className="ml-auto font-mono text-[11px] text-white/35">{a.sizeMb} MB</span>
+                        <span className="ml-auto font-mono text-[11px] text-white/35">
+                          {a.sizeMb} MB
+                        </span>
                       </a>
                     ))}
                   </div>
@@ -84,11 +97,17 @@ export function Download() {
             })}
             <p className="text-center text-[13px] text-muted-foreground sm:col-span-3">
               {release.release.tag} ·{" "}
-              <a href={release.release.url} className="underline decoration-white/20 underline-offset-4 hover:text-foreground">
+              <a
+                href={release.release.url}
+                className="underline decoration-white/20 underline-offset-4 hover:text-foreground"
+              >
                 Release notes
               </a>{" "}
               ·{" "}
-              <a href={USER_GUIDE_URL} className="underline decoration-white/20 underline-offset-4 hover:text-foreground">
+              <a
+                href={USER_GUIDE_URL}
+                className="underline decoration-white/20 underline-offset-4 hover:text-foreground"
+              >
                 Setup guide
               </a>
             </p>
@@ -98,15 +117,23 @@ export function Download() {
             <div className="card p-6 sm:p-7">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="rounded-md border-[1.5px] border-border px-2.5 py-1 font-mono text-[11px] text-foreground">
-                  {release.status === "loading" ? "Checking for releases…" : "First installer coming soon"}
+                  {release.status === "loading"
+                    ? "Checking for releases…"
+                    : "First installer coming soon"}
                 </span>
-                <a href={RELEASES_URL} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-[13.5px] text-muted-foreground hover:text-foreground">
+                <a
+                  href={RELEASES_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-auto inline-flex items-center gap-1 text-[13.5px] text-muted-foreground hover:text-foreground"
+                >
                   Watch releases <ArrowUpRight className="size-3.5" aria-hidden />
                 </a>
               </div>
               <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground">
                 Until the first installer is published you can run Hayzen from source. You'll need{" "}
-                <span className="text-foreground">Node 22.16+</span> and <span className="text-foreground">pnpm 10</span>.
+                <span className="text-foreground">Node 22.16+</span> and{" "}
+                <span className="text-foreground">pnpm 10</span>.
               </p>
               <div className="mt-5">
                 <CopyBlock text={FROM_SOURCE} />

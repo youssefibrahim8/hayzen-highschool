@@ -1,0 +1,70 @@
+# On-demand Windows test lane. Most students run Windows, and CI runs on Ubuntu, so this gives
+# contributors (and their agents) a Windows machine to test against. Free on public repositories.
+# It also runs on PRs that change this file, so edits to it are tested before they merge.
+#
+#   gh workflow run windows-tests.yml --ref <branch>
+#   gh workflow run windows-tests.yml --ref <branch> -f package=@hayzen/server
+#   gh workflow run windows-tests.yml --ref <branch> -f package=@hayzen/core -f files="src/banner.test.ts"
+#   gh run watch && gh run view --log-failed
+#
+# Adapted from t3code .github/workflows/windows-tests.yml (MIT).
+name: Windows Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Workspace package to test, e.g. @hayzen/server. Empty runs every package."
+        type: string
+        default: ""
+      files:
+        description: "Space-separated test files relative to the package directory. Requires package."
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/windows-tests.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test on Windows (${{ inputs.package || 'all packages' }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+          FILES: ${{ inputs.files }}
+        run: |
+          if [ -n "$FILES" ] && [ -z "$PACKAGE" ]; then
+            echo "files needs package" >&2
+            exit 1
+          fi
+          if [ -z "$PACKAGE" ]; then
+            pnpm test
+          else
+            read -ra files <<< "$FILES"
+            pnpm --filter "$PACKAGE" exec vitest run "${files[@]}"
+          fi

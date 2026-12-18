@@ -25,7 +25,8 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     command: "today",
     description: "Today's classes, urgent deadlines & Inbox",
     mode: "send",
-    prompt: "What's on my schedule today, what's due soon, and are there any pending Inbox changes?",
+    prompt:
+      "What's on my schedule today, what's due soon, and are there any pending Inbox changes?",
     withArgs: (args) => `What's on today and due soon regarding ${args}?`,
     keywords: ["schedule", "due", "deadlines", "classes", "inbox"],
   },
@@ -34,7 +35,8 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     description: "Current standing across all courses",
     placeholder: "[course]",
     mode: "send",
-    prompt: "Summarize my current grade standing in every course, including graded weight and what's left.",
+    prompt:
+      "Summarize my current grade standing in every course, including graded weight and what's left.",
     withArgs: (args) => `Summarize my current grade standing and remaining weights in ${args}.`,
     keywords: ["standing", "marks", "gpa", "courses", "average"],
   },
@@ -53,7 +55,8 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     placeholder: "[course or topic]",
     mode: "fill",
     prompt: "Teach me step by step and quiz me on ",
-    withArgs: args => `Start a guided study session for ${args}. Use my course material, plan modules, teach the first section and quiz me.`,
+    withArgs: (args) =>
+      `Start a guided study session for ${args}. Use my course material, plan modules, teach the first section and quiz me.`,
     keywords: ["learn", "practice", "exam", "quiz"],
   },
   {
@@ -61,8 +64,10 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     description: "Free study blocks & priority plan",
     placeholder: "[course or exam]",
     mode: "send",
-    prompt: "Find my free study blocks this week around classes and rank what I should work on first.",
-    withArgs: (args) => `Build a realistic study plan for ${args} using my free study blocks around classes.`,
+    prompt:
+      "Find my free study blocks this week around classes and rank what I should work on first.",
+    withArgs: (args) =>
+      `Build a realistic study plan for ${args} using my free study blocks around classes.`,
     keywords: ["plan", "blocks", "free", "time", "roi", "priorities"],
   },
   {
@@ -70,7 +75,8 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     description: "Upcoming exams, countdowns & conflicts",
     placeholder: "[course]",
     mode: "send",
-    prompt: "List my upcoming exams with dates, locations, countdowns, and check for any exam conflicts.",
+    prompt:
+      "List my upcoming exams with dates, locations, countdowns, and check for any exam conflicts.",
     withArgs: (args) => `Show my exam schedule details and prep timeline for ${args}.`,
     keywords: ["midterm", "final", "conflict", "schedule", "room"],
   },
@@ -79,7 +85,8 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     description: "Degree audit & remaining requirements",
     placeholder: "[requirement]",
     mode: "send",
-    prompt: "Using my degree audit and transcript, summarize my progress and which requirements are still incomplete.",
+    prompt:
+      "Using my degree audit and transcript, summarize my progress and which requirements are still incomplete.",
     withArgs: (args) => `Check my degree audit regarding: ${args}`,
     keywords: ["audit", "transcript", "cgpa", "credits", "graduation", "requirements"],
   },
@@ -125,7 +132,11 @@ export function parseSlashQuery(draft: string): string | null {
 export function filterSlashCommands(query: string): ReadonlyArray<SlashCommand> {
   const q = query.trim().toLowerCase().replace(/^\/+/, "");
   if (!q) return SLASH_COMMANDS;
-  const scored: Array<{ readonly cmd: SlashCommand; readonly rank: number; readonly order: number }> = [];
+  const scored: Array<{
+    readonly cmd: SlashCommand;
+    readonly rank: number;
+    readonly order: number;
+  }> = [];
   SLASH_COMMANDS.forEach((cmd, order) => {
     let rank = 0;
     if (cmd.command === q) rank = 4;

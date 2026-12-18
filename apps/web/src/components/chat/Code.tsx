@@ -6,7 +6,8 @@ import java from "highlight.js/lib/languages/java";
 import cpp from "highlight.js/lib/languages/cpp";
 import "highlight.js/styles/github-dark.css";
 
-for (const [name, lang] of Object.entries({ python, javascript, java, cpp })) hljs.registerLanguage(name, lang);
+for (const [name, lang] of Object.entries({ python, javascript, java, cpp }))
+  hljs.registerLanguage(name, lang);
 
 export default function Code({ lang, code }: { lang: string; code: string }) {
   const [source, setSource] = useState(code);
@@ -14,7 +15,9 @@ export default function Code({ lang, code }: { lang: string; code: string }) {
   const [output, setOutput] = useState("");
   const html = useMemo(
     () =>
-      source.length <= 12000 && hljs.getLanguage(lang) ? hljs.highlight(source, { language: lang }).value : null,
+      source.length <= 12000 && hljs.getLanguage(lang)
+        ? hljs.highlight(source, { language: lang }).value
+        : null,
     [lang, source],
   );
   const run = async () => {
@@ -43,7 +46,10 @@ export default function Code({ lang, code }: { lang: string; code: string }) {
           }}
         />
       ) : html ? (
-        <pre className="hljs m-0! overflow-x-auto p-3!" dangerouslySetInnerHTML={{ __html: html }} />
+        <pre
+          className="hljs m-0! overflow-x-auto p-3!"
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
       ) : (
         <pre>{source}</pre>
       )}

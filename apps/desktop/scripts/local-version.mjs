@@ -9,7 +9,9 @@ const DESCRIBE = /^v?(.+)-(\d+)-g([0-9a-f]+)(-dirty)?$/;
  * past it the working tree is, so Settings never claims an older release than the code being run.
  */
 export function localVersion(rootDir) {
-  const fallback = JSON.parse(readFileSync(join(rootDir, "apps/desktop/package.json"), "utf8")).version;
+  const fallback = JSON.parse(
+    readFileSync(join(rootDir, "apps/desktop/package.json"), "utf8"),
+  ).version;
   let described;
   try {
     described = execFileSync("git", ["describe", "--tags", "--long", "--dirty", "--always"], {

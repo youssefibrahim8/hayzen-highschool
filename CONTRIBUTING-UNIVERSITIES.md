@@ -2,11 +2,11 @@
 
 Hayzen is designed so any student from any university can add first-class support for their school — often in **under 40 lines of TypeScript** — because most universities run on a small set of shared platforms:
 
-| Layer | Supported Reusable Drivers | Examples |
-| --- | --- | --- |
-| **LMS** (courses, live grades, assignments, quizzes, syllabi) | `brightspace_d2l` *(Canvas & Moodle drivers welcome!)* | Carleton, uOttawa, Waterloo, McGill, TMU, Queen's |
-| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs` | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, and many schools with a "Student Center" |
-| **Degree Audit** (remaining graduation requirements, major CGPA) | `uachieve_audit`, `peoplesoft_cs` | uAchieve: Carleton myAudit. PeopleSoft "My Academic Requirements": uOttawa |
+| Layer                                                                  | Supported Reusable Drivers                             | Examples                                                                                                                                          |
+| ---------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **LMS** (courses, live grades, assignments, quizzes, syllabi)          | `brightspace_d2l` _(Canvas & Moodle drivers welcome!)_ | Carleton, uOttawa, Waterloo, McGill, TMU, Queen's                                                                                                 |
+| **SIS** (weekly timetable, rooms, official grades, CGPA, holds, exams) | `ellucian_banner_ssb`, `peoplesoft_cs`                 | Banner: Carleton Central, McGill Minerva, Dalhousie, MUN. PeopleSoft Campus Solutions: uOttawa uoCampus, and many schools with a "Student Center" |
+| **Degree Audit** (remaining graduation requirements, major CGPA)       | `uachieve_audit`, `peoplesoft_cs`                      | uAchieve: Carleton myAudit. PeopleSoft "My Academic Requirements": uOttawa                                                                        |
 
 ## High Schools
 
@@ -17,6 +17,7 @@ High schools are school profiles with `level: "secondary"`. They get no CGPA, SI
 - **Google Classroom** needs no per-school entry: it works for any Google account, and schools not listed can pick "Other high school (Google Classroom)".
 
 ## How Single-SSO Works
+
 When your university uses one shared Identity Provider (Microsoft Entra, ADFS, Shibboleth, CAS), Hayzen stores cookies in one isolated Electron partition per school. Signing in **once** automatically authenticates your LMS, SIS, and Degree Audit with zero passwords stored in Hayzen and zero IT admin registration required.
 
 ## Step-by-Step: Add Your School
@@ -54,15 +55,14 @@ mcgill: {
 },
 ```
 
-   For a PeopleSoft Campus Solutions school, copy the `uottawa` entry instead: `sis` and `audit` take the
-   `peoplesoft_cs` driver with your school's `origin`, `componentBase` (the `/psc/<site>/EMPLOYEE/SA/c/`
-   prefix you see in Student Center URLs) and component names. Set `failingGrades` / `zeroPointGrades`
-   if your school has non-letter failing grades that count in the GPA.
+For a PeopleSoft Campus Solutions school, copy the `uottawa` entry instead: `sis` and `audit` take the
+`peoplesoft_cs` driver with your school's `origin`, `componentBase` (the `/psc/<site>/EMPLOYEE/SA/c/`
+prefix you see in Student Center URLs) and component names. Set `failingGrades` / `zeroPointGrades`
+if your school has non-letter failing grades that count in the GPA.
 
-3. Run tests and typecheck:
+3. Run the checks CI runs (format, lint, typecheck, tests). `pnpm fmt` fixes formatting:
    ```bash
-   pnpm typecheck
-   pnpm test
+   pnpm check
    ```
 4. **Never commit personal student data** (student IDs, real grades, names, cookies, or tokens). If you add a custom parser (e.g. for your school's exam schedule page), write unit tests using anonymized fixture HTML in `packages/core/src/`.
 5. Open a Pull Request!

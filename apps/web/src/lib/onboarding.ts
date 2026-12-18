@@ -24,8 +24,10 @@ export function resolveFirstRun(input: FirstRunInput): {
 } {
   // The offline preview has no server to connect or save to.
   if (input.mode === "offline") return { decision: "app", persistCompletion: false };
-  if (input.settings === null || input.semester === null) return { decision: "pending", persistCompletion: false };
-  if (input.settings.onboardingCompletedAt !== null) return { decision: "app", persistCompletion: false };
+  if (input.settings === null || input.semester === null)
+    return { decision: "pending", persistCompletion: false };
+  if (input.settings.onboardingCompletedAt !== null)
+    return { decision: "app", persistCompletion: false };
   if (!isFreshWorkspace(input.semester)) return { decision: "app", persistCompletion: true };
   return { decision: "welcome", persistCompletion: false };
 }
@@ -35,16 +37,21 @@ export function resolveFirstRun(input: FirstRunInput): {
  * Demo data and chats alone don't count: they say nothing about the student's own semester.
  * After "Wipe all data" the workspace is fresh again, and settings are reset with it.
  */
-export function isFreshWorkspace(semester: Pick<SemesterView, "origin" | "courses" | "connections">): boolean {
+export function isFreshWorkspace(
+  semester: Pick<SemesterView, "origin" | "courses" | "connections">,
+): boolean {
   const triedToConnect = semester.connections.some(
-    (c) => c.state !== "disconnected" || c.lastAttemptAt !== undefined || c.lastSuccessAt !== undefined,
+    (c) =>
+      c.state !== "disconnected" || c.lastAttemptAt !== undefined || c.lastSuccessAt !== undefined,
   );
   if (triedToConnect) return false;
   return !(semester.origin === "real" && semester.courses.length > 0);
 }
 
 /** True once the student's own semester has data in it, which is what setup needs to finish. */
-export function hasOwnSemester(semester: Pick<SemesterView, "origin" | "courses" | "connections">): boolean {
+export function hasOwnSemester(
+  semester: Pick<SemesterView, "origin" | "courses" | "connections">,
+): boolean {
   if (semester.origin !== "real") return false;
   return semester.courses.length > 0 || semester.connections.some((c) => c.state === "connected");
 }

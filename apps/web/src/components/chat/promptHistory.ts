@@ -31,7 +31,10 @@ export function stepPromptHistory(
   if (entries.length === 0) return null;
   if (direction === "older") {
     if (state.index === null) {
-      return { state: { index: entries.length - 1, stash: draft }, draft: entries[entries.length - 1]! };
+      return {
+        state: { index: entries.length - 1, stash: draft },
+        draft: entries[entries.length - 1]!,
+      };
     }
     if (state.index === 0) return null;
     return { state: { ...state, index: state.index - 1 }, draft: entries[state.index - 1]! };
@@ -42,7 +45,11 @@ export function stepPromptHistory(
 }
 
 /** Recall only starts from an empty composer, or keeps going while the text is still a recalled entry. */
-export function canRecall(entries: ReadonlyArray<string>, state: PromptHistoryState, draft: string): boolean {
+export function canRecall(
+  entries: ReadonlyArray<string>,
+  state: PromptHistoryState,
+  draft: string,
+): boolean {
   if (state.index === null) return draft.trim() === "";
   return entries[state.index] === draft;
 }

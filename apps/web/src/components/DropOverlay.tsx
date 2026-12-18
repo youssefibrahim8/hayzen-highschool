@@ -13,7 +13,10 @@ function hasFiles(e: DragEvent): boolean {
   return Array.from(e.dataTransfer?.types ?? []).includes("Files");
 }
 
-type Phase = { readonly kind: "idle" } | { readonly kind: "over" } | { readonly kind: "importing"; readonly count: number };
+type Phase =
+  | { readonly kind: "idle" }
+  | { readonly kind: "over" }
+  | { readonly kind: "importing"; readonly count: number };
 
 /**
  * Window-level drop zone for files from Explorer / Finder. Dropping imports each file through
@@ -43,8 +46,24 @@ export function DropOverlay() {
   const course = courseIdParam ? semester?.courses.find((c) => c.id === courseIdParam) : undefined;
 
   // Latest values for the window listeners without re-binding them on every render.
-  const latest = useRef({ course, semester, importFiles, importThemeFiles, openMaterialTab, addContextItem, busy: false });
-  latest.current = { course, semester, importFiles, importThemeFiles, openMaterialTab, addContextItem, busy: phase.kind === "importing" };
+  const latest = useRef({
+    course,
+    semester,
+    importFiles,
+    importThemeFiles,
+    openMaterialTab,
+    addContextItem,
+    busy: false,
+  });
+  latest.current = {
+    course,
+    semester,
+    importFiles,
+    importThemeFiles,
+    openMaterialTab,
+    addContextItem,
+    busy: phase.kind === "importing",
+  };
 
   useEffect(() => {
     const onEnter = (e: DragEvent) => {
@@ -74,13 +93,27 @@ export function DropOverlay() {
         void latest.current.importThemeFiles(themes).then(
           (res) => {
             const last = res.installed.at(-1);
-            if (last) toast({ message: res.installed.length === 1 ? `Installed the ${last.name} theme` : `Installed ${res.installed.length} themes` });
+            if (last)
+              toast({
+                message:
+                  res.installed.length === 1
+                    ? `Installed the ${last.name} theme`
+                    : `Installed ${res.installed.length} themes`,
+              });
             for (const err of res.errors) toast({ message: err, tone: "error" });
           },
-          (err: unknown) => toast({ message: err instanceof Error ? err.message : String(err), tone: "error" }),
+          (err: unknown) =>
+            toast({ message: err instanceof Error ? err.message : String(err), tone: "error" }),
         );
       }
-      const { busy, importFiles: run, course: target, openMaterialTab: open, addContextItem: attach, semester: sem } = latest.current;
+      const {
+        busy,
+        importFiles: run,
+        course: target,
+        openMaterialTab: open,
+        addContextItem: attach,
+        semester: sem,
+      } = latest.current;
       if (busy || files.length === 0) {
         if (!busy) setPhase({ kind: "idle" });
         return;
@@ -91,7 +124,12 @@ export function DropOverlay() {
         .then((res) => {
           res.imported.forEach((m, i) => {
             if (i === 0) open(m.id);
-            attach(materialContextItem(m, sem?.courses.find((c) => c.id === m.courseId)));
+            attach(
+              materialContextItem(
+                m,
+                sem?.courses.find((c) => c.id === m.courseId),
+              ),
+            );
           });
           setErrors(res.errors);
         })
@@ -137,11 +175,17 @@ export function DropOverlay() {
             )}
           >
             <span className="grid size-11 place-items-center rounded-xl bg-primary/12 text-primary">
-              {phase.kind === "importing" ? <Loader2 className="size-5 animate-spin" /> : <FileUp className="size-5" />}
+              {phase.kind === "importing" ? (
+                <Loader2 className="size-5 animate-spin" />
+              ) : (
+                <FileUp className="size-5" />
+              )}
             </span>
             <div>
               <p className="text-sm font-semibold text-foreground">
-                {phase.kind === "importing" ? `Importing ${phase.count} file${phase.count === 1 ? "" : "s"}…` : "Drop to add to Hayzen"}
+                {phase.kind === "importing"
+                  ? `Importing ${phase.count} file${phase.count === 1 ? "" : "s"}…`
+                  : "Drop to add to Hayzen"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {phase.kind === "importing"
@@ -153,7 +197,10 @@ export function DropOverlay() {
         </div>
       )}
       {errors.length > 0 && (
-        <div role="alert" className="enter fixed bottom-4 right-4 z-[121] flex max-w-sm items-start gap-2 rounded-lg border border-destructive/30 bg-popover px-3 py-2.5 text-xs text-destructive-foreground shadow-lg/10">
+        <div
+          role="alert"
+          className="enter fixed bottom-4 right-4 z-[121] flex max-w-sm items-start gap-2 rounded-lg border border-destructive/30 bg-popover px-3 py-2.5 text-xs text-destructive-foreground shadow-lg/10"
+        >
           <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="font-medium">Some files weren't imported</p>
@@ -163,7 +210,12 @@ export function DropOverlay() {
               </p>
             ))}
           </div>
-          <button type="button" aria-label="Dismiss" onClick={() => setErrors([])} className="cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setErrors([])}
+            className="cursor-pointer rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
             <X className="size-3.5" />
           </button>
         </div>

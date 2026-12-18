@@ -5,7 +5,13 @@ import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 
 /** Copy a message's text. Styled after t3code apps/web/src/components/chat/MessageCopyButton.tsx (MIT). */
-export function MessageCopyButton({ text, label = "Copy message" }: { readonly text: string; readonly label?: string }) {
+export function MessageCopyButton({
+  text,
+  label = "Copy message",
+}: {
+  readonly text: string;
+  readonly label?: string;
+}) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -23,9 +29,21 @@ export function MessageCopyButton({ text, label = "Copy message" }: { readonly t
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<Button type="button" size="icon-xs" variant="ghost-muted" aria-label={shown} onClick={copy} />}
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={shown}
+            onClick={copy}
+          />
+        }
       >
-        {state === "copied" ? <CheckIcon className="size-3 text-primary" /> : <CopyIcon className="size-3" />}
+        {state === "copied" ? (
+          <CheckIcon className="size-3 text-primary" />
+        ) : (
+          <CopyIcon className="size-3" />
+        )}
       </TooltipTrigger>
       <TooltipPopup>{shown}</TooltipPopup>
     </Tooltip>

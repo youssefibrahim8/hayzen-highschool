@@ -1,0 +1,53 @@
+name: Issue Labels
+
+# Creates or updates every label that an issue form or a workflow applies. GitHub silently drops
+# a label an issue form names when the label does not exist, so the forms depend on this list.
+# Adapted from t3code .github/workflows/issue-labels.yml (MIT).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/ISSUE_TEMPLATE/**
+      - .github/workflows/issue-labels.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sync:
+    name: Sync issue labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Ensure managed labels exist
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const managedLabels = [
+              { name: "bug", color: "d73a4a", description: "Something is broken or behaving incorrectly." },
+              { name: "enhancement", color: "a2eeef", description: "Requested improvement or new capability." },
+              { name: "needs-triage", color: "fbca04", description: "Waiting for the maintainer's first look." },
+              { name: "university", color: "1d76db", description: "Support for a university, or its connector." },
+              { name: "via-triage", color: "c5def5", description: "Filed with the agent triage playbook." },
+              { name: "needs more info", color: "d4c5f9", description: "Waiting on the reporter. Closes 7 days after it is added with no reply." },
+              { name: "needs-rebase", color: "e99695", description: "Conflicts with main. Closes after 7 days with no activity." },
+              { name: "triage:closing", color: "b60205", description: "Breaks a CONTRIBUTING rule. Closes 72 hours after the notice with no activity." },
+              { name: "triage:keep-open", color: "0e8a16", description: "Maintainer override: automation never closes this." },
+            ];
+
+            for (const label of managedLabels) {
+              try {
+                const { data: existing } = await github.rest.issues.getLabel({ ...context.repo, name: label.name });
+                if (existing.color !== label.color || (existing.description ?? "") !== label.description) {
+                  await github.rest.issues.updateLabel({ ...context.repo, ...label });
+                  core.info(`Updated ${label.name}`);
+                }
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({ ...context.repo, ...label });
+                core.info(`Created ${label.name}`);
+              }
+            }

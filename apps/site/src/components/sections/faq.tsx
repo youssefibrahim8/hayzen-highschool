@@ -19,10 +19,13 @@ const QA: { q: string; a: ReactNode }[] = [
     q: "Does Hayzen see my password?",
     a: (
       <>
-        No. You type it into your university's own page inside an isolated browser session. Hayzen checks whether a
-        live session cookie exists without ever exposing raw cookies to the UI or AI, and stores API keys encrypted in
-        your operating system's keychain. The details are in{" "}
-        <a href={SECURITY_URL} className="text-foreground underline decoration-white/25 underline-offset-4">
+        No. You type it into your university's own page inside an isolated browser session. Hayzen
+        checks whether a live session cookie exists without ever exposing raw cookies to the UI or
+        AI, and stores API keys encrypted in your operating system's keychain. The details are in{" "}
+        <a
+          href={SECURITY_URL}
+          className="text-foreground underline decoration-white/25 underline-offset-4"
+        >
           SECURITY.md
         </a>
         .
@@ -51,13 +54,18 @@ export function Faq() {
   return (
     <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-4 py-24 sm:py-32">
       <p className="eyebrow text-center">FAQ</p>
-      <h2 className="mt-3 text-center font-display text-4xl font-bold sm:text-5xl">Questions students ask</h2>
+      <h2 className="mt-3 text-center font-display text-4xl font-bold sm:text-5xl">
+        Questions students ask
+      </h2>
       <div className="mt-12 divide-y-[1.5px] divide-border border-y-[1.5px] border-border">
         {QA.map(({ q, a }) => (
           <details key={q} className="group py-1">
             <summary className="flex cursor-pointer list-none items-center gap-4 py-4 text-[17px] font-medium [&::-webkit-details-marker]:hidden">
               {q}
-              <Plus className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-45" aria-hidden />
+              <Plus
+                className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-45"
+                aria-hidden
+              />
             </summary>
             <div className="pb-5 pr-8 text-[15.5px] leading-relaxed text-muted-foreground">{a}</div>
           </details>

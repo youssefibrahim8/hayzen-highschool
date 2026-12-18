@@ -50,12 +50,13 @@ function Excerpt({ source }: { readonly source: Source }) {
     return { before: "", quote: source.quote, after: "", anchored: false };
   }, [source]);
 
-  if (!parts.quote) return <p className="text-sm text-muted-foreground">This source has no archived text.</p>;
+  if (!parts.quote)
+    return <p className="text-sm text-muted-foreground">This source has no archived text.</p>;
   return (
     <div>
       <blockquote className="whitespace-pre-line rounded-lg border border-border/70 bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
         {parts.before}
-        <mark className="evidence">{parts.quote}</mark>
+        {parts.anchored ? <mark className="evidence">{parts.quote}</mark> : parts.quote}
         {parts.after}
       </blockquote>
       {!parts.anchored && source.fullText && (
@@ -77,28 +78,34 @@ export function EvidencePanel({ sourceId }: { readonly sourceId: SourceId }) {
   const [error, setError] = useState<string | null>(null);
 
   const local = semester?.sources.find((s) => s.id === sourceId);
-  const source = local ?? (fetched?.id === sourceId ? fetched : null);
+  const fullFetched = fetched?.id === sourceId ? fetched : null;
+  const source = fullFetched ?? local ?? null;
+  const needsFullText = !local || (!local.fullText && Boolean(local.anchor));
 
   useEffect(() => {
     setError(null);
-    if (local) return;
+    if (!needsFullText) return;
     let alive = true;
     transport.call("source.get", { id: sourceId }).then(
       (s) => alive && setFetched(s),
-      (e) => alive && setError(errorMessage(e)),
+      (e) => alive && !local && setError(errorMessage(e)),
     );
     return () => {
       alive = false;
     };
-  }, [sourceId, local, transport]);
+  }, [sourceId, needsFullText, local, transport]);
 
-  const course = source?.courseId ? semester?.courses.find((c) => c.id === source.courseId) : undefined;
+  const course = source?.courseId
+    ? semester?.courses.find((c) => c.id === source.courseId)
+    : undefined;
   const usedBy = source
     ? [
         ...(semester?.changes
           .filter((c) => c.sourceIds.includes(source.id) && c.status === "pending")
           .map((c) => `Pending change · ${c.entityTitle}`) ?? []),
-        ...(semester?.assessments.filter((a) => a.sourceIds.includes(source.id)).map((a) => a.title) ?? []),
+        ...(semester?.assessments
+          .filter((a) => a.sourceIds.includes(source.id))
+          .map((a) => a.title) ?? []),
       ].slice(0, 5)
     : [];
 
@@ -147,14 +154,21 @@ export function EvidencePanel({ sourceId }: { readonly sourceId: SourceId }) {
           </p>
 
           {safeUrl && (
-            <Button size="sm" variant="outline" className="w-full" onClick={() => openOriginal(safeUrl)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-full"
+              onClick={() => openOriginal(safeUrl)}
+            >
               <ExternalLink /> Open original
             </Button>
           )}
 
           {usedBy.length > 0 && (
             <div className="border-t border-border/70 pt-3">
-              <p className="mb-1.5 text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">Used for</p>
+              <p className="mb-1.5 text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                Used for
+              </p>
               <ul className="space-y-1 text-xs text-muted-foreground">
                 {usedBy.map((u) => (
                   <li key={u} className="truncate">

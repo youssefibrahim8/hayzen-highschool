@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { citationOrder, parseBlocks, parseInline } from "./markdown";
 
-it("preserves TeX, code, citations, and prices in a streamed paragraph",()=>{
-  const parsed=parseInline(String.raw`Use $x_i$ and \(m=\frac{a+b}{2}\) or $$y=x^2$$ [S:ref] `+"\x60$a$\x60 costs $5 and $10");
-  expect(parsed.filter(t=>t.type==="math").map(t=>t.text)).toEqual(["x_i","m=\\frac{a+b}{2}","y=x^2"]);
-  expect(parsed).toContainEqual({type:"code",text:"$a$"});
-  expect(parsed).toContainEqual({type:"cite",id:"ref"});
+it("preserves TeX, code, citations, and prices in a streamed paragraph", () => {
+  const parsed = parseInline(
+    String.raw`Use $x_i$ and \(m=\frac{a+b}{2}\) or $$y=x^2$$ [S:ref] ` +
+      "\x60$a$\x60 costs $5 and $10",
+  );
+  expect(parsed.filter((t) => t.type === "math").map((t) => t.text)).toEqual([
+    "x_i",
+    "m=\\frac{a+b}{2}",
+    "y=x^2",
+  ]);
+  expect(parsed).toContainEqual({ type: "code", text: "$a$" });
+  expect(parsed).toContainEqual({ type: "cite", id: "ref" });
 });
 
 describe("parseBlocks", () => {
@@ -29,7 +36,11 @@ describe("parseBlocks", () => {
     expect(list).toMatchObject({ type: "list", ordered: true, start: 3 });
     if (list?.type !== "list") throw new Error("expected list");
     expect(list.items).toHaveLength(2);
-    expect(list.items[1]?.children[0]).toMatchObject({ type: "list", ordered: false, items: [{ text: "part a" }, { text: "part b" }] });
+    expect(list.items[1]?.children[0]).toMatchObject({
+      type: "list",
+      ordered: false,
+      items: [{ text: "part a" }, { text: "part b" }],
+    });
   });
 
   it("reads pipe tables with alignment, padding short rows", () => {
@@ -49,7 +60,9 @@ describe("parseBlocks", () => {
     expect(parseBlocks("```python\nx = 1\n\n# **not bold**\n```")).toEqual([
       { type: "code", lang: "python", code: "x = 1\n\n# **not bold**", closed: true },
     ]);
-    expect(parseBlocks("```js\nconst a")).toEqual([{ type: "code", lang: "js", code: "const a", closed: false }]);
+    expect(parseBlocks("```js\nconst a")).toEqual([
+      { type: "code", lang: "js", code: "const a", closed: false },
+    ]);
   });
 
   it("reads headings, quotes and rules", () => {
@@ -64,18 +77,36 @@ describe("parseBlocks", () => {
 describe("parseInline", () => {
   it("nests citations inside bold and keeps code literal", () => {
     expect(parseInline("**Midterm [S:src_1]** uses `a*b*c`")).toEqual([
-      { type: "strong", children: [{ type: "text", text: "Midterm " }, { type: "cite", id: "src_1" }] },
+      {
+        type: "strong",
+        children: [
+          { type: "text", text: "Midterm " },
+          { type: "cite", id: "src_1" },
+        ],
+      },
       { type: "text", text: " uses " },
       { type: "code", text: "a*b*c" },
     ]);
   });
 
   it("reads links, bare URLs without trailing punctuation, italics and material pages", () => {
-    expect(parseInline("See [the outline](https://example.edu/o) or https://example.edu/a. *Soon* [M:mat_1:p12]")).toEqual([
+    expect(
+      parseInline(
+        "See [the outline](https://example.edu/o) or https://example.edu/a. *Soon* [M:mat_1:p12]",
+      ),
+    ).toEqual([
       { type: "text", text: "See " },
-      { type: "link", href: "https://example.edu/o", children: [{ type: "text", text: "the outline" }] },
+      {
+        type: "link",
+        href: "https://example.edu/o",
+        children: [{ type: "text", text: "the outline" }],
+      },
       { type: "text", text: " or " },
-      { type: "link", href: "https://example.edu/a", children: [{ type: "text", text: "https://example.edu/a" }] },
+      {
+        type: "link",
+        href: "https://example.edu/a",
+        children: [{ type: "text", text: "https://example.edu/a" }],
+      },
       { type: "text", text: ". " },
       { type: "em", children: [{ type: "text", text: "Soon" }] },
       { type: "text", text: " " },
@@ -84,7 +115,9 @@ describe("parseInline", () => {
   });
 
   it("leaves snake_case and lone asterisks alone", () => {
-    expect(parseInline("call get_course_info then 3 * 4")).toEqual([{ type: "text", text: "call get_course_info then 3 * 4" }]);
+    expect(parseInline("call get_course_info then 3 * 4")).toEqual([
+      { type: "text", text: "call get_course_info then 3 * 4" },
+    ]);
   });
 });
 

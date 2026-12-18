@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isLassoSelection, lassoBounds, pointInPolygon, textInLasso, type LassoPoint } from "./lasso";
+import {
+  isLassoSelection,
+  lassoBounds,
+  pointInPolygon,
+  textInLasso,
+  type LassoPoint,
+} from "./lasso";
 
 const square: LassoPoint[] = [
   [0.1, 0.1],
@@ -30,7 +36,17 @@ describe("lasso selection", () => {
     expect(box.x).toBeCloseTo(0.094);
     expect(box.w).toBeCloseTo(0.412);
     expect(isLassoSelection(square, 1.3)).toBe(true);
-    expect(isLassoSelection([[0.2, 0.2], [0.21, 0.2], [0.21, 0.21], [0.2, 0.21]], 1.3)).toBe(false);
+    expect(
+      isLassoSelection(
+        [
+          [0.2, 0.2],
+          [0.21, 0.2],
+          [0.21, 0.21],
+          [0.2, 0.21],
+        ],
+        1.3,
+      ),
+    ).toBe(false);
     expect(isLassoSelection(square.slice(0, 2), 1.3)).toBe(false);
   });
 });

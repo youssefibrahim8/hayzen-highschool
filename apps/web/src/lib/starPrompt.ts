@@ -61,7 +61,8 @@ function waitForIdle(): Promise<void> {
         resolve();
       }, IDLE_MS);
     };
-    for (const type of ACTIVITY_EVENTS) window.addEventListener(type, restart, { capture: true, passive: true });
+    for (const type of ACTIVITY_EVENTS)
+      window.addEventListener(type, restart, { capture: true, passive: true });
     restart();
   });
 }

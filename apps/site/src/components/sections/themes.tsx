@@ -39,7 +39,10 @@ interface ThemeFile {
   backdrop?: keyof typeof BACKDROPS;
 }
 
-const FILES = import.meta.glob<ThemeFile>("../../../public/themes/*.hayzen-theme.json", { eager: true, import: "default" });
+const FILES = import.meta.glob<ThemeFile>("../../../public/themes/*.hayzen-theme.json", {
+  eager: true,
+  import: "default",
+});
 const THEMES: ReadonlyArray<ThemeFile> = Object.keys(FILES)
   .sort()
   .map((k) => FILES[k]!);
@@ -58,10 +61,12 @@ const STACKS: Record<string, string> = {
   inter: '"Inter Variable", system-ui, sans-serif',
   mono: 'ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace',
   serif: '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
-  rounded: 'ui-rounded, "SF Pro Rounded", Nunito, "Segoe UI Variable Display", system-ui, sans-serif',
+  rounded:
+    'ui-rounded, "SF Pro Rounded", Nunito, "Segoe UI Variable Display", system-ui, sans-serif',
   slab: 'Rockwell, "Rockwell Nova", "Roboto Slab", "Zilla Slab", Georgia, serif',
   "retro-ui": 'Tahoma, "MS Sans Serif", Verdana, "Segoe UI", sans-serif',
-  condensed: '"Bahnschrift SemiCondensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", sans-serif',
+  condensed:
+    '"Bahnschrift SemiCondensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", sans-serif',
   typewriter: '"American Typewriter", "Courier Prime", "Courier New", Courier, monospace',
   handwritten: '"Segoe Print", "Bradley Hand", "Comic Neue", "Patrick Hand", cursive',
   comic: '"Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", cursive',
@@ -72,7 +77,8 @@ const RADIUS = { none: 0, small: 4, default: 8, large: 14, pill: 16 } as const;
 function Preview({ theme }: { theme: ThemeFile }) {
   const t = (theme.dark ?? theme.light)!;
   const mode = theme.dark ? "dark" : "light";
-  const muted = t.muted ?? `color-mix(in oklab, ${t.ink} ${mode === "dark" ? 64 : 62}%, ${t.canvas})`;
+  const muted =
+    t.muted ?? `color-mix(in oklab, ${t.ink} ${mode === "dark" ? 64 : 62}%, ${t.canvas})`;
   const line = t.line ?? `color-mix(in oklab, ${t.ink} 14%, ${t.canvas})`;
   const glow = t.glow ?? t.accent;
   const r = RADIUS[theme.radius ?? "default"];
@@ -87,7 +93,12 @@ function Preview({ theme }: { theme: ThemeFile }) {
           : theme.shadow === "bevel"
             ? `inset 1px 1px 0 #fff, inset -1px -1px 0 color-mix(in srgb, ${t.ink} 45%, ${t.card})`
             : "none";
-  const border = theme.border === "thick" ? `2px solid ${t.line ?? t.ink}` : theme.border === "dashed" ? `1px dashed ${line}` : `1px solid ${line}`;
+  const border =
+    theme.border === "thick"
+      ? `2px solid ${t.line ?? t.ink}`
+      : theme.border === "dashed"
+        ? `1px dashed ${line}`
+        : `1px solid ${line}`;
   const b = theme.backdrop ? BACKDROPS[theme.backdrop] : null;
   const texture = fx.has("scanlines")
     ? `repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.08) 2px 3px)`
@@ -112,18 +123,32 @@ function Preview({ theme }: { theme: ThemeFile }) {
   };
   return (
     <div aria-hidden className="relative flex h-40 gap-3 overflow-hidden p-4" style={canvas}>
-      {texture && <span className="pointer-events-none absolute inset-0" style={{ background: texture }} />}
-      <span className="relative flex w-10 flex-col gap-1.5 p-1.5" style={{ borderRadius: Math.min(r, 8), background: `color-mix(in oklab, ${t.ink} 6%, transparent)` }}>
+      {texture && (
+        <span className="pointer-events-none absolute inset-0" style={{ background: texture }} />
+      )}
+      <span
+        className="relative flex w-10 flex-col gap-1.5 p-1.5"
+        style={{
+          borderRadius: Math.min(r, 8),
+          background: `color-mix(in oklab, ${t.ink} 6%, transparent)`,
+        }}
+      >
         <span className="h-1.5 rounded-full" style={{ background: t.accent }} />
         <span className="h-1.5 rounded-full opacity-50" style={{ background: muted }} />
         <span className="h-1.5 rounded-full opacity-50" style={{ background: muted }} />
         <span className="h-1.5 rounded-full opacity-50" style={{ background: muted }} />
       </span>
-      <span className="relative flex min-w-0 flex-1 flex-col justify-between p-3" style={{ background: t.card, border, borderRadius: r, boxShadow: shadow }}>
+      <span
+        className="relative flex min-w-0 flex-1 flex-col justify-between p-3"
+        style={{ background: t.card, border, borderRadius: r, boxShadow: shadow }}
+      >
         <span>
           <span
             className="block truncate text-[17px] font-semibold leading-tight"
-            style={{ fontFamily: STACKS[theme.font?.display ?? theme.font?.body ?? "system"], textShadow: fx.has("crt-glow") || fx.has("neon-glow") ? `0 0 8px ${glow}` : undefined }}
+            style={{
+              fontFamily: STACKS[theme.font?.display ?? theme.font?.body ?? "system"],
+              textShadow: fx.has("crt-glow") || fx.has("neon-glow") ? `0 0 8px ${glow}` : undefined,
+            }}
           >
             Assignment 3
           </span>
@@ -135,7 +160,14 @@ function Preview({ theme }: { theme: ThemeFile }) {
           <span className="truncate text-[12px]" style={{ color: t.accentInk ?? t.accent }}>
             Worth 12%
           </span>
-          <span className="px-2.5 py-1 text-[11.5px] font-semibold" style={{ background: t.accent, color: t.onAccent ?? "#fff", borderRadius: Math.min(r, 999) }}>
+          <span
+            className="px-2.5 py-1 text-[11.5px] font-semibold"
+            style={{
+              background: t.accent,
+              color: t.onAccent ?? "#fff",
+              borderRadius: Math.min(r, 999),
+            }}
+          >
             Open
           </span>
         </span>
@@ -153,8 +185,9 @@ export function Themes() {
           Same semester. <span className="text-muted-foreground">Different mood.</span>
         </h2>
         <p className="mt-4 max-w-[52ch] text-[16px] leading-relaxed text-muted-foreground">
-          Every theme is in the app under Settings → Appearance. Download one here to share it, or drop the file on Hayzen to
-          install it. Themes are plain colour files Hayzen checks before using, and text always stays readable.
+          Every theme is in the app under Settings → Appearance. Download one here to share it, or
+          drop the file on Hayzen to install it. Themes are plain colour files Hayzen checks before
+          using, and text always stays readable.
         </p>
       </div>
 
@@ -165,11 +198,21 @@ export function Themes() {
             <div className="flex flex-1 flex-col gap-2 border-t border-white/[0.06] p-5">
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="font-medium">{theme.name}</h3>
-                <span className="font-mono text-[11px] text-white/40">{theme.light && theme.dark ? "light + dark" : theme.dark ? "dark" : "light"}</span>
+                <span className="font-mono text-[11px] text-white/40">
+                  {theme.light && theme.dark ? "light + dark" : theme.dark ? "dark" : "light"}
+                </span>
               </div>
-              {theme.description && <p className="text-[13.5px] leading-relaxed text-muted-foreground">{theme.description}</p>}
+              {theme.description && (
+                <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+                  {theme.description}
+                </p>
+              )}
               <div className="mt-auto pt-3">
-                <a href={`/themes/${theme.id}.hayzen-theme.json`} download className="btn-ghost h-9 px-3.5 text-[13.5px]">
+                <a
+                  href={`/themes/${theme.id}.hayzen-theme.json`}
+                  download
+                  className="btn-ghost h-9 px-3.5 text-[13.5px]"
+                >
                   <DownloadIcon className="size-4" aria-hidden /> Download
                   <span className="sr-only"> {theme.name}</span>
                 </a>

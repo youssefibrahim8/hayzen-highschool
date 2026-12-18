@@ -60,11 +60,13 @@ function resolveCandidatePaths(id: LocalCliProviderId): ReadonlyArray<string> {
   if (process.platform === "win32") {
     const localAppData = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
     const appData = process.env.APPDATA ?? join(home, "AppData", "Roaming");
-    if (id === "claude_cli") return [join(home, ".local", "bin", "claude.exe"), "claude.exe", "claude"];
+    if (id === "claude_cli")
+      return [join(home, ".local", "bin", "claude.exe"), "claude.exe", "claude"];
     if (id === "agy_cli") return [join(localAppData, "agy", "bin", "agy.exe"), "agy.exe", "agy"];
     return [join(appData, "npm", "codex.cmd"), "codex.cmd", "codex"];
   }
-  if (id === "claude_cli") return [join(home, ".local", "bin", "claude"), "/usr/local/bin/claude", "claude"];
+  if (id === "claude_cli")
+    return [join(home, ".local", "bin", "claude"), "/usr/local/bin/claude", "claude"];
   if (id === "agy_cli") return [join(home, ".local", "bin", "agy"), "/usr/local/bin/agy", "agy"];
   return [join(home, ".local", "bin", "codex"), "/usr/local/bin/codex", "codex"];
 }
@@ -109,21 +111,46 @@ async function execProbe(
   }
 }
 
-export async function resolveLocalCliBinary(id: LocalCliProviderId): Promise<ResolvedBinary | null> {
+const resolvedCliCache = new Map<string, { bin: ResolvedBinary | null; at: number }>();
+const CLI_CACHE_TTL_MS = 60_000;
+
+export async function resolveLocalCliBinary(
+  id: LocalCliProviderId,
+): Promise<ResolvedBinary | null> {
+  const cacheKey = `${id}\0${process.env.PATH ?? ""}`;
+  const cached = resolvedCliCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < CLI_CACHE_TTL_MS) {
+    if (
+      !cached.bin ||
+      (!cached.bin.command.includes("/") && !cached.bin.command.includes("\\")) ||
+      existsSync(cached.bin.command)
+    ) {
+      return cached.bin;
+    }
+  }
   const candidates = resolveCandidatePaths(id);
   for (const candidate of candidates) {
     if (candidate.includes("/") || candidate.includes("\\")) {
       if (existsSync(candidate)) {
-        return resolveWindowsCommand(candidate);
+        const bin = resolveWindowsCommand(candidate);
+        resolvedCliCache.set(cacheKey, { bin, at: Date.now() });
+        return bin;
       }
       continue;
     }
-    const probe = await execProbe(process.platform === "win32" ? "where" : "which", [candidate], { timeout: 3000 });
+    const probe = await execProbe(process.platform === "win32" ? "where" : "which", [candidate], {
+      timeout: 3000,
+    });
     if (probe.ok && probe.stdout.trim()) {
       const first = probe.stdout.trim().split(/\r?\n/)[0]?.trim();
-      if (first) return resolveWindowsCommand(first);
+      if (first) {
+        const bin = resolveWindowsCommand(first);
+        resolvedCliCache.set(cacheKey, { bin, at: Date.now() });
+        return bin;
+      }
     }
   }
+  resolvedCliCache.set(cacheKey, { bin: null, at: Date.now() });
   return null;
 }
 
@@ -148,12 +175,12 @@ export async function probeLocalCli(
     .map((l) => l.trim())
     .find((l) => l.length > 0);
   if (!res.ok) {
-    return { ok: false, message: "Found the CLI, but its version check failed. Check it in a terminal and retry." };
+    return {
+      ok: false,
+      message: "Found the CLI, but its version check failed. Check it in a terminal and retry.",
+    };
   }
-  const models =
-    id === "claude_cli"
-      ? ["default", "sonnet", "opus", "haiku"]
-      : ["default"];
+  const models = id === "claude_cli" ? ["default", "sonnet", "opus", "haiku"] : ["default"];
   return {
     ok: true,
     message: `Detected local CLI (${firstLine ?? bin.command}). Sign-in is checked when you send a message.`,
@@ -170,8 +197,19 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   readonly contextText: string;
   readonly sourceIds: ReadonlyArray<SourceId>;
 }> {
-  const semester = await store.getSemester();
-  const settings = await store.getSettings();
+  const [semester, settings, materials, anns, dueCards] = await Promise.all([
+    store.getSemester(),
+    store.getSettings(),
+    typeof store.listMaterials === "function"
+      ? store.listMaterials().catch(() => [])
+      : Promise.resolve([]),
+    typeof store.listAnnotations === "function"
+      ? store.listAnnotations().catch(() => [])
+      : Promise.resolve([]),
+    typeof store.listFlashcards === "function"
+      ? store.listFlashcards({ dueOnly: true }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
   const now = new Date();
   const today = selectToday(semester, now, settings.timezone);
 
@@ -202,12 +240,18 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
           : `${grades.summary.requiredForTarget.toFixed(1)}% needed on remaining ${grades.summary.remainingWeight.toFixed(0)}% for 85%`
         : "weights incomplete";
     const updatesBits: string[] = [];
-    if ((c.lmsUpdates?.unreadFeedback ?? 0) > 0) updatesBits.push(`${c.lmsUpdates!.unreadFeedback} unread feedback`);
-    if ((c.lmsUpdates?.unreadDiscussions ?? 0) > 0) updatesBits.push(`${c.lmsUpdates!.unreadDiscussions} unread posts`);
-    if ((c.lmsUpdates?.unattemptedQuizzes ?? 0) > 0) updatesBits.push(`${c.lmsUpdates!.unattemptedQuizzes} unattempted quizzes`);
+    if ((c.lmsUpdates?.unreadFeedback ?? 0) > 0)
+      updatesBits.push(`${c.lmsUpdates!.unreadFeedback} unread feedback`);
+    if ((c.lmsUpdates?.unreadDiscussions ?? 0) > 0)
+      updatesBits.push(`${c.lmsUpdates!.unreadDiscussions} unread posts`);
+    if ((c.lmsUpdates?.unattemptedQuizzes ?? 0) > 0)
+      updatesBits.push(`${c.lmsUpdates!.unattemptedQuizzes} unattempted quizzes`);
     const updatesStr = updatesBits.length ? ` | LMS: ${updatesBits.join(", ")}` : "";
-    lines.push(`- ${c.code}: ${c.name} | Standing: ${cur} | Graded: ${grades.summary.gradedWeight.toFixed(0)}% | For 85%: ${req}${updatesStr}`);
-    if (c.syllabus) lines.push("  Consolidated syllabus: " + JSON.stringify(c.syllabus).slice(0, 6000));
+    lines.push(
+      `- ${c.code}: ${c.name} | Standing: ${cur} | Graded: ${grades.summary.gradedWeight.toFixed(0)}% | For 85%: ${req}${updatesStr}`,
+    );
+    if (c.syllabus)
+      lines.push("  Consolidated syllabus: " + JSON.stringify(c.syllabus).slice(0, 1500));
     const droppedSet = new Set<string>(grades.droppedAssessmentIds);
     for (const a of asmt) {
       const dueStr = formatDueLabel(a.due, now, settings.timezone);
@@ -218,8 +262,12 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       const droppedTag = droppedSet.has(a.id) ? " [DROPPED]" : "";
       const wStr = a.weight !== null ? `${a.weight}%` : "unweighted";
       for (const sid of a.sourceIds) includeSource(sid);
-      const cites = a.sourceIds.length ? ` sources=[${a.sourceIds.map((s) => `S:${s}`).join(", ")}]` : "";
-      lines.push(`    * ${a.title} (${a.kind}) | due: ${dueStr}${availStr} | weight: ${wStr} | ${scoreStr}${droppedTag}${cites}`);
+      const cites = a.sourceIds.length
+        ? ` sources=[${a.sourceIds.map((s) => `S:${s}`).join(", ")}]`
+        : "";
+      lines.push(
+        `    * ${a.title} (${a.kind}) | due: ${dueStr}${availStr} | weight: ${wStr} | ${scoreStr}${droppedTag}${cites}`,
+      );
     }
   }
 
@@ -230,9 +278,15 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
         `- ${m.day} ${m.startTime}-${m.endTime} | ${m.courseCode ?? m.courseId}${m.section ? `-${m.section}` : ""} (${m.kind}) | Room: ${m.location ?? "TBA"}${m.instructor ? ` | ${m.instructor}` : ""}`,
       );
     }
-    const freeSlots = findFreeStudySlots(semester.meetings, { minDurationMinutes: 90 }).slice(0, 12);
+    const freeSlots = findFreeStudySlots(semester.meetings, { minDurationMinutes: 90 }).slice(
+      0,
+      12,
+    );
     if (freeSlots.length > 0) {
-      lines.push("  Open study blocks (>=90m): " + freeSlots.map((s) => `${s.day} ${s.startTime}-${s.endTime}`).join(", "));
+      lines.push(
+        "  Open study blocks (>=90m): " +
+          freeSlots.map((s) => `${s.day} ${s.startTime}-${s.endTime}`).join(", "),
+      );
     }
   }
 
@@ -242,7 +296,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       for (const sid of ex.sourceIds) includeSource(sid);
       const cites = ex.sourceIds.length ? ` ${ex.sourceIds.map((s) => `[S:${s}]`).join(" ")}` : "";
       lines.push(
-        `- ${ex.date} ${ex.deferral?.timeTba ? "time TBA" : ex.startTime+"-"+ex.endTime} | ${ex.courseCode}${ex.section ? `-${ex.section}` : ""} (${ex.examType}${ex.deferral ? ", local "+ex.deferral.status : ""}) | Bldg/Rm: ${ex.location ?? "TBA"}${ex.rows ? ` · Rows: ${ex.rows}` : ""} · ${ex.delivery}${cites}`,
+        `- ${ex.date} ${ex.deferral?.timeTba ? "time TBA" : ex.startTime + "-" + ex.endTime} | ${ex.courseCode}${ex.section ? `-${ex.section}` : ""} (${ex.examType}${ex.deferral ? ", local " + ex.deferral.status : ""}) | Bldg/Rm: ${ex.location ?? "TBA"}${ex.rows ? ` · Rows: ${ex.rows}` : ""} · ${ex.delivery}${cites}`,
       );
     }
   }
@@ -257,11 +311,16 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     }
     if (cgpa.cumulativeGpa !== null) {
       lines.push(
-        `- Cumulative GPA: ${cgpa.cumulativeGpa}/${cgpa.gpaScale} | Earned Credits: ${cgpa.totalEarnedCredits} | Recent terms: ${cgpa.terms.slice(0, 4).map((t) => `${t.termLabel}=${t.termGpa ?? "N/A"}`).join(", ")}`,
+        `- Cumulative GPA: ${cgpa.cumulativeGpa}/${cgpa.gpaScale} | Earned Credits: ${cgpa.totalEarnedCredits} | Recent terms: ${cgpa.terms
+          .slice(0, 4)
+          .map((t) => `${t.termLabel}=${t.termGpa ?? "N/A"}`)
+          .join(", ")}`,
       );
     }
     for (const tr of (semester.transcript ?? []).slice(0, 16)) {
-      lines.push(`    * ${tr.termLabel} · ${tr.courseCode} (${tr.title}): ${tr.finalGrade} (${tr.earnedCredits} cr)`);
+      lines.push(
+        `    * ${tr.termLabel} · ${tr.courseCode} (${tr.title}): ${tr.finalGrade} (${tr.earnedCredits} cr)`,
+      );
     }
   }
 
@@ -279,8 +338,12 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       `- ${a.program ?? "Program"} | Overall GPA: ${a.overallGpa ?? "N/A"} | Major GPA: ${a.majorGpa ?? "N/A"} | Credits: ${a.earnedCredits ?? "?"}/${a.requiredCredits ?? "?"}`,
     );
     for (const req of a.requirements.slice(0, 15)) {
-      const rem = req.remainingCourses.length ? ` | remaining: ${req.remainingCourses.join(", ")}` : "";
-      lines.push(`    * [${req.status.toUpperCase()}] ${req.title}${req.summary ? ` — ${req.summary}` : ""}${rem}`);
+      const rem = req.remainingCourses.length
+        ? ` | remaining: ${req.remainingCourses.join(", ")}`
+        : "";
+      lines.push(
+        `    * [${req.status.toUpperCase()}] ${req.title}${req.summary ? ` — ${req.summary}` : ""}${rem}`,
+      );
     }
   }
 
@@ -289,7 +352,9 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     for (const chg of today.pendingChanges) {
       for (const sid of chg.sourceIds) includeSource(sid);
       const cites = chg.sourceIds.map((s) => `[S:${s}]`).join(" ");
-      lines.push(`- ${chg.entityTitle} (${chg.field}): ${chg.oldDisplay} -> ${chg.newDisplay} | ${chg.reason} ${cites}`);
+      lines.push(
+        `- ${chg.entityTitle} (${chg.field}): ${chg.oldDisplay} -> ${chg.newDisplay} | ${chg.reason} ${cites}`,
+      );
     }
   }
 
@@ -302,51 +367,55 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
 
   const allAnnouncements = semester.announcements ?? [];
   const recentAnnouncements = selectRecentAnnouncements(allAnnouncements, now, 14);
-  const shownAnnouncements = (recentAnnouncements.length > 0 ? recentAnnouncements : allAnnouncements.filter((a) => !a.dismissed)).slice(0, 12);
+  const shownAnnouncements = (
+    recentAnnouncements.length > 0
+      ? recentAnnouncements
+      : allAnnouncements.filter((a) => !a.dismissed)
+  ).slice(0, 12);
   if (shownAnnouncements.length > 0) {
     const courseById = new Map(semester.courses.map((c) => [c.id, c]));
     lines.push("", "RECENT COURSE ANNOUNCEMENTS:");
     for (const ann of shownAnnouncements) {
       if (ann.sourceId) includeSource(ann.sourceId);
       const code = courseById.get(ann.courseId)?.code ?? ann.courseId;
-      const cite = ann.sourceId && existingSourceIds.has(ann.sourceId) ? ` [S:${ann.sourceId}]` : "";
+      const cite =
+        ann.sourceId && existingSourceIds.has(ann.sourceId) ? ` [S:${ann.sourceId}]` : "";
       const snippet = ann.body.replace(/\s+/g, " ").slice(0, 260);
-      lines.push(`- ${ann.postedAt.slice(0, 10)} | ${code} | ${ann.title}${snippet ? `: "${snippet}"` : ""}${cite}`);
+      lines.push(
+        `- ${ann.postedAt.slice(0, 10)} | ${code} | ${ann.title}${snippet ? `: "${snippet}"` : ""}${cite}`,
+      );
     }
   }
 
-  const includedSources = semester.sources.slice(0, 25);
+  const includedSources = semester.sources.slice(0, 20);
   for (const s of includedSources) allowedSources.add(s.id);
   if (includedSources.length > 0) {
     lines.push("", "ARCHIVED SOURCES (cite inline as [S:<id>] using ONLY these exact IDs):");
     for (const s of includedSources) {
-      lines.push(`- [S:${s.id}] (${s.authority}, ${s.location}) ${s.title}: "${s.quote.replace(/\s+/g, " ").slice(0, 320)}"`);
+      lines.push(
+        `- [S:${s.id}] (${s.authority}, ${s.location}) ${s.title}: "${s.quote.replace(/\s+/g, " ").slice(0, 200)}"`,
+      );
     }
   }
 
-  if (typeof store.listMaterials === "function") {
-    const materials = await store.listMaterials().catch(() => []);
-    if (materials.length > 0) {
-      lines.push("", "COURSE MATERIALS (PDFs & Notes):");
-      for (const m of materials.slice(0, 20)) {
-        lines.push(`- ${m.title} (${m.fileName}, ${m.pageCount}p, ${m.downloadState}) [M:${m.id}:p1]`);
-      }
+  if (materials.length > 0) {
+    lines.push("", "COURSE MATERIALS (PDFs & Notes):");
+    for (const m of materials.slice(0, 20)) {
+      lines.push(
+        `- ${m.title} (${m.fileName}, ${m.pageCount}p, ${m.downloadState}) [M:${m.id}:p1]`,
+      );
     }
   }
-  if (typeof store.listAnnotations === "function") {
-    const anns = await store.listAnnotations().catch(() => []);
-    if (anns.length > 0) {
-      lines.push("", "STUDENT HIGHLIGHTS & NOTES (from Desktop & iPad):");
-      for (const a of anns.slice(0, 20)) {
-        lines.push(`- [${a.tag}/${a.color}] [M:${a.materialId}:p${a.pageNumber}] ${a.quote ? `"${a.quote.slice(0, 140)}" ` : ""}${a.comment ?? a.ocrText ?? ""}`);
-      }
+  if (anns.length > 0) {
+    lines.push("", "STUDENT HIGHLIGHTS & NOTES (from Desktop & iPad):");
+    for (const a of anns.slice(0, 20)) {
+      lines.push(
+        `- [${a.tag}/${a.color}] [M:${a.materialId}:p${a.pageNumber}] ${a.quote ? `"${a.quote.slice(0, 140)}" ` : ""}${(a.comment ?? a.ocrText ?? "").slice(0, 220)}`,
+      );
     }
   }
-  if (typeof store.listFlashcards === "function") {
-    const dueCards = await store.listFlashcards({ dueOnly: true }).catch(() => []);
-    if (dueCards.length > 0) {
-      lines.push("", `FLASHCARDS DUE NOW: ${dueCards.length} card(s) ready for FSRS review.`);
-    }
+  if (dueCards.length > 0) {
+    lines.push("", `FLASHCARDS DUE NOW: ${dueCards.length} card(s) ready for FSRS review.`);
   }
 
   return {
@@ -356,7 +425,10 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
 }
 
 /** Extract text deltas from Claude / Antigravity / Codex NDJSON streaming lines. */
-function extractDeltaFromJsonLine(id: LocalCliProviderId, parsed: Record<string, unknown>): string | null {
+function extractDeltaFromJsonLine(
+  id: LocalCliProviderId,
+  parsed: Record<string, unknown>,
+): string | null {
   // Claude stream-json partial messages: { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "..." } } }
   if (parsed.type === "stream_event" && parsed.event && typeof parsed.event === "object") {
     const ev = parsed.event as Record<string, unknown>;
@@ -368,11 +440,20 @@ function extractDeltaFromJsonLine(id: LocalCliProviderId, parsed: Record<string,
   }
   // Direct text delta (agy / generic stream-json)
   if (typeof parsed.delta === "string") return parsed.delta;
-  if (parsed.delta && typeof parsed.delta === "object" && typeof (parsed.delta as { text?: unknown }).text === "string") {
+  if (
+    parsed.delta &&
+    typeof parsed.delta === "object" &&
+    typeof (parsed.delta as { text?: unknown }).text === "string"
+  ) {
     return (parsed.delta as { text: string }).text;
   }
   // Codex exec --json item events
-  if (id === "codex_cli" && parsed.type === "item.completed" && parsed.item && typeof parsed.item === "object") {
+  if (
+    id === "codex_cli" &&
+    parsed.type === "item.completed" &&
+    parsed.item &&
+    typeof parsed.item === "object"
+  ) {
     const item = parsed.item as Record<string, unknown>;
     if (item.type === "agent_message" && typeof item.text === "string") return item.text;
   }
@@ -395,37 +476,57 @@ function extractDeltaFromJsonLine(id: LocalCliProviderId, parsed: Record<string,
 export function effortArgs(id: LocalCliProviderId, effort: ReasoningEffort | undefined): string[] {
   if (!effort) return [];
   if (id === "claude_cli") return ["--effort", effort];
-  if (id === "codex_cli") return ["-c", `model_reasoning_effort=${effort === "max" ? "xhigh" : effort}`];
+  if (id === "codex_cli")
+    return ["-c", `model_reasoning_effort=${effort === "max" ? "xhigh" : effort}`];
   return [];
 }
 
-export function parseCliToolCall(raw: string): {name:string;args:Record<string,unknown>} | null {
+export function parseCliToolCall(
+  raw: string,
+): { name: string; args: Record<string, unknown> } | null {
   if (!raw.trim().startsWith("HAYZEN_TOOL ")) return null;
   try {
     const value = JSON.parse(raw.trim().slice(12));
-    return typeof value?.name === "string" && value.args && typeof value.args === "object" && !Array.isArray(value.args)
-      ? {name:value.name, args:value.args} : null;
-  } catch { return null; }
+    return typeof value?.name === "string" &&
+      value.args &&
+      typeof value.args === "object" &&
+      !Array.isArray(value.args)
+      ? { name: value.name, args: value.args }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
-export function reportedUsage(event:Record<string,unknown>) {
+export function reportedUsage(event: Record<string, unknown>) {
   if (event.type !== "result" && event.type !== "turn.completed") return;
-  const u = event.usage as Record<string,unknown> | undefined;
-  const valid = (n:unknown):n is number => typeof n === "number" && Number.isSafeInteger(n) && n>=0;
+  const u = event.usage as Record<string, unknown> | undefined;
+  const valid = (n: unknown): n is number =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
   if (!valid(u?.input_tokens) || !valid(u?.output_tokens)) return;
-  const cache = [u.cache_read_input_tokens,u.cache_creation_input_tokens].filter(valid).reduce((a,b)=>a+b,0);
-  return {input:u.input_tokens+cache,output:u.output_tokens,imageTokens:valid(u.image_tokens)?u.image_tokens:undefined};
+  const cache = [u.cache_read_input_tokens, u.cache_creation_input_tokens]
+    .filter(valid)
+    .reduce((a, b) => a + b, 0);
+  const cached = u.cached_input_tokens ?? u.cache_read_input_tokens;
+  return {
+    input: u.input_tokens + cache,
+    output: u.output_tokens,
+    cached: valid(cached) ? cached : undefined,
+    reasoning: valid(u.reasoning_output_tokens) ? u.reasoning_output_tokens : undefined,
+    imageTokens: valid(u.image_tokens) ? u.image_tokens : undefined,
+  };
 }
 
 export async function* streamLocalCliChat(input: {
-  readonly onUsage?: (counts:NonNullable<ReturnType<typeof reportedUsage>>)=>void;
+  readonly onUsage?: (counts: NonNullable<ReturnType<typeof reportedUsage>>) => void;
   readonly id: LocalCliProviderId;
   readonly model: string;
   readonly effort?: ReasoningEffort | undefined;
   readonly systemPrompt: string;
   readonly contextText: string;
-  readonly history: ReadonlyArray<ChatMessage>;
+  readonly history: ReadonlyArray<Pick<ChatMessage, "role" | "content">>;
   readonly prompt: string;
+  readonly toolTranscript?: string | undefined;
   readonly signal: AbortSignal;
 }): AsyncGenerator<string> {
   const bin = await resolveLocalCliBinary(input.id);
@@ -438,7 +539,7 @@ export async function* streamLocalCliChat(input: {
       ? [
           "",
           "RECENT CONVERSATION:",
-          ...input.history.slice(-10).map((m) => `${m.role === "user" ? "Student" : "Hayzen"}: ${m.content}`),
+          ...input.history.map((m) => `${m.role === "user" ? "Student" : "Hayzen"}: ${m.content}`),
         ].join("\n")
       : "";
 
@@ -449,6 +550,7 @@ export async function* streamLocalCliChat(input: {
     historyBlock,
     "",
     `Student: ${input.prompt}`,
+    ...(input.toolTranscript ? ["", "TOOL RESULTS THIS TURN:", input.toolTranscript] : []),
     "",
     "Answer or request a Hayzen tool as instructed. Cite verified [S:<sourceId>] markers. Do not run shell commands or inspect local files.",
   ].join("\n");
@@ -545,12 +647,21 @@ export async function* streamLocalCliChat(input: {
     // Ignore EPIPE if child exits before consuming stdin
   });
 
-  const onAbort = () => {
+  const stopChild = () => {
     try {
       child.kill();
     } catch {
       // ignore
     }
+    // A CLI that ignores SIGTERM must not outlive the turn.
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    }, 3_000).unref();
+  };
+  const onAbort = () => {
+    stopChild();
+    done = true;
+    notify();
   };
   input.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -560,8 +671,9 @@ export async function* streamLocalCliChat(input: {
   child.stderr.on("data", (chunk: string) => {
     if (stderrBuf.length < 4000) stderrBuf += chunk;
     if (input.id === "agy_cli" && /Authentication required/i.test(stderrBuf)) {
-      jsonErrorMsg = "Antigravity CLI (`agy`) needs sign-in. Run `agy` once in your terminal to log in with Google.";
-      onAbort();
+      jsonErrorMsg =
+        "Antigravity CLI (`agy`) needs sign-in. Run `agy` once in your terminal to log in with Google.";
+      stopChild();
     }
   });
 
@@ -579,7 +691,7 @@ export async function* streamLocalCliChat(input: {
     if (!trimmed) return;
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-      const counts=reportedUsage(parsed);
+      const counts = reportedUsage(parsed);
       if (counts) input.onUsage?.(counts);
       if (parsed.type === "result" && typeof parsed.result === "string") {
         fallbackResultText = parsed.result;
@@ -587,7 +699,11 @@ export async function* streamLocalCliChat(input: {
       if (parsed.type === "turn.failed" && parsed.error && typeof parsed.error === "object") {
         const msg = (parsed.error as { message?: unknown }).message;
         if (typeof msg === "string" && msg.trim()) jsonErrorMsg = msg.trim();
-      } else if (parsed.type === "error" && typeof parsed.message === "string" && parsed.message.trim()) {
+      } else if (
+        parsed.type === "error" &&
+        typeof parsed.message === "string" &&
+        parsed.message.trim()
+      ) {
         jsonErrorMsg = parsed.message.trim();
       }
       const delta = extractDeltaFromJsonLine(input.id, parsed);
@@ -631,7 +747,8 @@ export async function* streamLocalCliChat(input: {
       emittedAny = true;
     }
     if ((code !== 0 || jsonErrorMsg) && !input.signal.aborted) {
-      const detail = jsonErrorMsg || stderrBuf.trim().split(/\r?\n/).slice(-3).join(" ").slice(0, 300);
+      const detail =
+        jsonErrorMsg || stderrBuf.trim().split(/\r?\n/).slice(-3).join(" ").slice(0, 300);
       exitErr = new Error(detail || `${input.id} exited with code ${String(code)}.`);
     }
     done = true;
@@ -651,12 +768,6 @@ export async function* streamLocalCliChat(input: {
     if (exitErr) throw exitErr;
   } finally {
     input.signal.removeEventListener("abort", onAbort);
-    if (!child.killed) {
-      try {
-        child.kill();
-      } catch {
-        // ignore
-      }
-    }
+    if (child.exitCode === null && child.signalCode === null) stopChild();
   }
 }

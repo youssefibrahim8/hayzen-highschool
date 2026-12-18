@@ -77,7 +77,11 @@ export function Select<V extends string>(props: {
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
-        <BaseSelect.Positioner sideOffset={6} alignItemWithTrigger={false} className="z-50 outline-none">
+        <BaseSelect.Positioner
+          sideOffset={6}
+          alignItemWithTrigger={false}
+          className="z-50 outline-none"
+        >
           <BaseSelect.Popup className="popup max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1">
             {groupOptions(props.options).map((g, gi) => (
               <BaseSelect.Group key={g.label ?? `group-${gi}`}>
@@ -87,7 +91,11 @@ export function Select<V extends string>(props: {
                   </BaseSelect.GroupLabel>
                 )}
                 {g.options.map((o) => (
-                  <BaseSelect.Item key={o.value} value={o.value} className="menu-item justify-between pr-2">
+                  <BaseSelect.Item
+                    key={o.value}
+                    value={o.value}
+                    className="menu-item justify-between pr-2"
+                  >
                     <BaseSelect.ItemText>{o.label}</BaseSelect.ItemText>
                     <BaseSelect.ItemIndicator className="flex">
                       <Check size={14} />
@@ -118,7 +126,9 @@ export function Slider(props: {
       min={props.min}
       max={props.max}
       step={props.step ?? 1}
-      onValueChange={(v) => props.onChange(typeof v === "number" ? v : (v as readonly number[])[0] ?? props.min)}
+      onValueChange={(v) =>
+        props.onChange(typeof v === "number" ? v : ((v as readonly number[])[0] ?? props.min))
+      }
       aria-label={props.label}
       className="w-full"
     >
@@ -168,21 +178,43 @@ export function DatePicker(props: {
         if (o) setView(props.value ?? props.today);
       }}
     >
-      <Popover.Trigger aria-label={props.label} className="field flex items-center gap-2 text-left data-[popup-open]:border-brand">
+      <Popover.Trigger
+        aria-label={props.label}
+        className="field flex items-center gap-2 text-left data-[popup-open]:border-brand"
+      >
         <CalendarDays size={14} className="flex-none text-fg-subtle" />
         <span className={cx("nums truncate", !props.value && "text-fg-subtle")}>
-          {props.value ? formatDay(props.value, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "No date"}
+          {props.value
+            ? formatDay(props.value, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })
+            : "No date"}
         </span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={6} align="start" className="z-50">
           <Popover.Popup className="popup w-[272px] p-3">
             <div className="mb-2 flex items-center justify-between">
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Previous month" onClick={() => setView(shiftMonth(view, -1))}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                aria-label="Previous month"
+                onClick={() => setView(shiftMonth(view, -1))}
+              >
                 <ChevronLeft size={16} />
               </button>
-              <span className="text-[0.8125rem] font-semibold">{formatDay(`${month}-15`, { month: "long", year: "numeric" })}</span>
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Next month" onClick={() => setView(shiftMonth(view, 1))}>
+              <span className="text-[0.8125rem] font-semibold">
+                {formatDay(`${month}-15`, { month: "long", year: "numeric" })}
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                aria-label="Next month"
+                onClick={() => setView(shiftMonth(view, 1))}
+              >
                 <ChevronRight size={16} />
               </button>
             </div>
@@ -218,11 +250,25 @@ export function DatePicker(props: {
               })}
             </div>
             <div className="mt-2 flex justify-between border-t border-line pt-2">
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { props.onChange(props.today); setOpen(false); }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  props.onChange(props.today);
+                  setOpen(false);
+                }}
+              >
                 Today
               </button>
               {props.value && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { props.onChange(null); setOpen(false); }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    props.onChange(null);
+                    setOpen(false);
+                  }}
+                >
                   Clear
                 </button>
               )}
@@ -242,16 +288,28 @@ const SLOT_VALUES: ReadonlyArray<string> = [
   "23:59",
 ];
 
-export function TimeSelect(props: { readonly value: string | null; readonly onChange: (v: string | null) => void; readonly label: string }) {
+export function TimeSelect(props: {
+  readonly value: string | null;
+  readonly onChange: (v: string | null) => void;
+  readonly label: string;
+  readonly disabled?: boolean;
+}) {
   // An existing due time off the half-hour grid (10:15) still shows as itself.
-  const values = props.value && !SLOT_VALUES.includes(props.value) ? [...SLOT_VALUES, props.value].sort() : SLOT_VALUES;
-  const options: ReadonlyArray<SelectOption<string>> = [{ value: "none", label: "No time" }, ...values.map((v) => ({ value: v, label: clockLabel(v) }))];
+  const values =
+    props.value && !SLOT_VALUES.includes(props.value)
+      ? [...SLOT_VALUES, props.value].sort()
+      : SLOT_VALUES;
+  const options: ReadonlyArray<SelectOption<string>> = [
+    { value: "none", label: "No time" },
+    ...values.map((v) => ({ value: v, label: clockLabel(v) })),
+  ];
   return (
     <Select
       label={props.label}
       value={props.value ?? "none"}
       options={options}
       onChange={(v) => props.onChange(v === "none" ? null : v)}
+      {...(props.disabled ? { disabled: true } : {})}
     />
   );
 }
@@ -277,9 +335,13 @@ export function Sheet(props: {
         >
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
-              <Dialog.Title className="text-[1rem] font-semibold tracking-tight">{props.title}</Dialog.Title>
+              <Dialog.Title className="text-[1rem] font-semibold tracking-tight">
+                {props.title}
+              </Dialog.Title>
               {props.description && (
-                <Dialog.Description className="mt-1 text-[0.8125rem] text-fg-muted">{props.description}</Dialog.Description>
+                <Dialog.Description className="mt-1 text-[0.8125rem] text-fg-muted">
+                  {props.description}
+                </Dialog.Description>
               )}
             </div>
             <Dialog.Close className="btn btn-ghost btn-icon -mr-1.5 -mt-1" aria-label="Close">
@@ -293,7 +355,11 @@ export function Sheet(props: {
   );
 }
 
-export function FieldLabel(props: { readonly label: string; readonly children: ReactNode; readonly hint?: string }) {
+export function FieldLabel(props: {
+  readonly label: string;
+  readonly children: ReactNode;
+  readonly hint?: string;
+}) {
   return (
     <label className="block">
       <span className="mb-1.5 block text-[0.75rem] font-medium text-fg-muted">{props.label}</span>

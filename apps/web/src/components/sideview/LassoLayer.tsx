@@ -4,7 +4,11 @@ import type { LassoPoint } from "~/lib/lasso";
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 /** Draw around part of the page to ask about it. Points are page-normalized, like ink. */
-export function LassoLayer({ onDone }: { readonly onDone: (points: ReadonlyArray<LassoPoint>) => void }) {
+export function LassoLayer({
+  onDone,
+}: {
+  readonly onDone: (points: ReadonlyArray<LassoPoint>) => void;
+}) {
   const [points, setPoints] = useState<ReadonlyArray<LassoPoint>>([]);
   const drawing = useRef(false);
   // The source of truth: a pointerup can arrive before React renders the last moves into `points`.
@@ -44,7 +48,12 @@ export function LassoLayer({ onDone }: { readonly onDone: (points: ReadonlyArray
       }}
     >
       {points.length > 1 && (
-        <svg aria-hidden className="pointer-events-none absolute inset-0 size-full text-primary" viewBox="0 0 1 1" preserveAspectRatio="none">
+        <svg
+          aria-hidden
+          className="pointer-events-none absolute inset-0 size-full text-primary"
+          viewBox="0 0 1 1"
+          preserveAspectRatio="none"
+        >
           <polygon
             points={points.map(([x, y]) => `${x},${y}`).join(" ")}
             fill="currentColor"

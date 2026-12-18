@@ -22,7 +22,8 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
   const stroke = useCallback(
     (doc: Pick<CourseMaterial, "id" | "courseId">, pageNumber: number, s: FinishedStroke) => {
       if (s.tool.kind !== "pen" && s.tool.kind !== "highlighter") return;
-      const hl = s.tool.kind === "highlighter" ? (HIGHLIGHTERS[s.tool.index] ?? HIGHLIGHTERS[0]!) : null;
+      const hl =
+        s.tool.kind === "highlighter" ? (HIGHLIGHTERS[s.tool.index] ?? HIGHLIGHTERS[0]!) : null;
       const annotation = sync.add({
         materialId: doc.id,
         ...(doc.courseId ? { courseId: doc.courseId } : {}),
@@ -30,7 +31,13 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
         kind: hl ? "highlight" : "ink",
         color: hl ? hl.color : "purple",
         tag: hl ? hl.tag : "note",
-        strokes: [{ color: hl ? hl.ink : (s.tool as { color: string }).color, width: hl ? 0.016 : (s.tool as { width: number }).width, points: s.points }],
+        strokes: [
+          {
+            color: hl ? hl.ink : (s.tool as { color: string }).color,
+            width: hl ? 0.016 : (s.tool as { width: number }).width,
+            points: s.points,
+          },
+        ],
       });
       setUndo((u) => [...u.slice(-199), { kind: "add", annotation }]);
       setRedo([]);
@@ -42,7 +49,12 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
   const erase = useCallback(
     (onPage: ReadonlyArray<MaterialAnnotation>, at: Point, aspect: number) => {
       for (const a of onPage) {
-        if (a.layer !== "student" || erased.current.has(a.id) || !eraserHits(a, at, ERASER_RADIUS, aspect)) continue;
+        if (
+          a.layer !== "student" ||
+          erased.current.has(a.id) ||
+          !eraserHits(a, at, ERASER_RADIUS, aspect)
+        )
+          continue;
         erased.current.add(a.id);
         sync.remove(a.materialId, a.id);
         setUndo((u) => [...u.slice(-199), { kind: "remove", annotation: a }]);
@@ -91,5 +103,12 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
     setUndo([...undo, step]);
   };
 
-  return { stroke, erase, undo: doUndo, redo: doRedo, canUndo: undo.length > 0, canRedo: redo.length > 0 };
+  return {
+    stroke,
+    erase,
+    undo: doUndo,
+    redo: doRedo,
+    canUndo: undo.length > 0,
+    canRedo: redo.length > 0,
+  };
 }

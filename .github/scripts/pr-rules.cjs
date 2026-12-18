@@ -6,7 +6,10 @@ const TITLE_PATTERN =
 const SECTIONS = ["Problem", "Change", "Scope", "Verification"];
 const CHECKBOXES = [
   { match: /no student pii/i, label: "No student PII, credentials, cookies, or tokens committed" },
-  { match: /verified with/i, label: "Verified with `pnpm typecheck`, `pnpm test`, and `pnpm build`" },
+  {
+    match: /verified with/i,
+    label: "Verified with `pnpm check` and `pnpm build`",
+  },
 ];
 
 function stripComments(text) {
@@ -58,10 +61,34 @@ function check({ title, body }) {
   for (const box of CHECKBOXES) {
     const line = text.split(/\r?\n/).find((l) => /^\s*-\s*\[[ xX]\]/.test(l) && box.match.test(l));
     if (!line) problems.push(`The checklist item "${box.label}" is missing.`);
-    else if (!/\[[xX]\]/.test(line)) problems.push(`The checklist item "${box.label}" is not ticked.`);
+    else if (!/\[[xX]\]/.test(line))
+      problems.push(`The checklist item "${box.label}" is not ticked.`);
   }
 
   return problems;
 }
 
-module.exports = { check, TITLE_PATTERN };
+// PR evidence (screenshots, recordings) belongs in the PR description, uploaded to GitHub.
+// Media a PR adds or changes outside the app's own asset folders is almost always PR evidence.
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|mp4|mov|webm)$/i;
+const ASSET_DIRS = [
+  ".github/readme/",
+  "apps/desktop/resources/",
+  "apps/site/public/",
+  "apps/site/src/assets/",
+  "apps/web/public/",
+  "apps/web/src/assets/",
+];
+
+function strayMedia(files) {
+  const stray = files
+    .filter((f) => f.status !== "removed")
+    .map((f) => f.filename)
+    .filter((name) => MEDIA.test(name) && !ASSET_DIRS.some((dir) => name.startsWith(dir)));
+  if (stray.length === 0) return [];
+  return [
+    `Upload screenshots and recordings to the PR description instead of committing them: ${stray.map((n) => `\`${n}\``).join(", ")}. App images belong under ${ASSET_DIRS.map((d) => `\`${d}\``).join(", ")}.`,
+  ];
+}
+
+module.exports = { check, strayMedia, TITLE_PATTERN };

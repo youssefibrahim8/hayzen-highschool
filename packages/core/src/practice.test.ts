@@ -26,7 +26,13 @@ for i in range(2):
     expect(example.output).toBe("[1, 2, 3] None\n15\n16\n");
     expect(example.trace).toContain("n = 735");
     expect(() => practice("while True:\n    a = 1").execute()).toThrow(/limit/);
-    for (const input of ["import os", "open('file')", "eval('1')", "fetch('https://example.org')", "x.__class__"])
+    for (const input of [
+      "import os",
+      "open('file')",
+      "eval('1')",
+      "fetch('https://example.org')",
+      "x.__class__",
+    ])
       expect(() => practice(input).execute()).toThrow();
   });
   it("plots bounded numeric expressions only", () => {
@@ -69,7 +75,12 @@ for i in range(2):
     const answer = (block: number, item: number, value: unknown) =>
       StudyRecordSchema.parse({ threadId: "t", messageId: "m", block, item, value });
     expect(recordStudyAnswer(state, answer(1, 0, [1, 1]), now)).toBeNull();
-    for (const input of [answer(0, 0, 1), answer(1, 0, [2, 1]), answer(1, 1, "3.142"), answer(1, 2, "unsure")])
+    for (const input of [
+      answer(0, 0, 1),
+      answer(1, 0, [2, 1]),
+      answer(1, 1, "3.142"),
+      answer(1, 2, "unsure"),
+    ])
       state = recordStudyAnswer(state, input, now)!;
     expect(state.records.map((r) => r.correct)).toEqual([undefined, true, true, undefined]);
     const m = ChatMessageSchema.parse({

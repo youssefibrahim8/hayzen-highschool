@@ -3,13 +3,24 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { BookOpen, ClipboardList, FileText, LassoSelect, Paperclip, Timer, X } from "lucide-react";
 import { useCallback, useState, type DragEvent, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
-import { ANNOTATION_TONE, contextItemKey, hasDragContext, MAX_CONTEXT_ITEMS, readDragContext, TAG_COLOR, TAG_LABEL } from "~/lib/studyContext";
+import {
+  ANNOTATION_TONE,
+  contextItemKey,
+  hasDragContext,
+  MAX_CONTEXT_ITEMS,
+  readDragContext,
+  TAG_COLOR,
+  TAG_LABEL,
+} from "~/lib/studyContext";
 import { useHayzen, useStudy } from "~/state/store";
 
 function annotationTagOf(item: ChatContextItem): AnnotationTag | "ai" | null {
   if (item.kind !== "annotation") return null;
   if (item.label.startsWith("AI note")) return "ai";
-  return (Object.keys(TAG_LABEL) as AnnotationTag[]).find((t) => item.label.startsWith(TAG_LABEL[t])) ?? "note";
+  return (
+    (Object.keys(TAG_LABEL) as AnnotationTag[]).find((t) => item.label.startsWith(TAG_LABEL[t])) ??
+    "note"
+  );
 }
 
 function ChipIcon({ item }: { readonly item: ChatContextItem }) {
@@ -20,12 +31,29 @@ function ChipIcon({ item }: { readonly item: ChatContextItem }) {
       return <FileText className="size-3 shrink-0 text-muted-foreground" />;
     case "annotation": {
       const tag = annotationTagOf(item);
-      const tone = tag === "ai" ? ANNOTATION_TONE.purple : ANNOTATION_TONE[TAG_COLOR[tag ?? "note"]];
-      return <span aria-hidden className={cx("size-2 shrink-0 rounded-full", tone.dot, tag === "ai" && "ring-1 ring-fuchsia-400/60 ring-offset-1 ring-offset-background")} />;
+      const tone =
+        tag === "ai" ? ANNOTATION_TONE.purple : ANNOTATION_TONE[TAG_COLOR[tag ?? "note"]];
+      return (
+        <span
+          aria-hidden
+          className={cx(
+            "size-2 shrink-0 rounded-full",
+            tone.dot,
+            tag === "ai" && "ring-1 ring-fuchsia-400/60 ring-offset-1 ring-offset-background",
+          )}
+        />
+      );
     }
     case "course": {
       const course = semester?.courses.find((c) => c.id === item.courseId);
-      return <BookOpen className={cx("size-3 shrink-0", course ? COURSE_COLOR[course.color].text : "text-muted-foreground")} />;
+      return (
+        <BookOpen
+          className={cx(
+            "size-3 shrink-0",
+            course ? COURSE_COLOR[course.color].text : "text-muted-foreground",
+          )}
+        />
+      );
     }
     case "assessment":
       return <ClipboardList className="size-3 shrink-0 text-muted-foreground" />;
@@ -37,11 +65,21 @@ function ChipIcon({ item }: { readonly item: ChatContextItem }) {
 }
 
 export function contextChipLabel(item: ChatContextItem): string {
-  return item.pageNumber && item.kind !== "course" ? `${item.label} · p.${item.pageNumber}` : item.label;
+  return item.pageNumber && item.kind !== "course"
+    ? `${item.label} · p.${item.pageNumber}`
+    : item.label;
 }
 
 /** One context pill. Material chips open their page in the Side View. */
-export function ContextChip({ item, onRemove, className }: { readonly item: ChatContextItem; readonly onRemove?: () => void; readonly className?: string }) {
+export function ContextChip({
+  item,
+  onRemove,
+  className,
+}: {
+  readonly item: ChatContextItem;
+  readonly onRemove?: () => void;
+  readonly className?: string;
+}) {
   const { openMaterialTab } = useStudy();
   const label = contextChipLabel(item);
   const openable = Boolean(item.materialId);
@@ -90,13 +128,20 @@ export function ComposerContextChips({ className }: { readonly className?: strin
   const { composerContext, removeContextItem, clearContextItems } = useStudy();
   if (composerContext.length === 0) return null;
   return (
-    <div className={cx("flex flex-wrap items-center gap-1.5", className)} aria-label="Attached context">
+    <div
+      className={cx("flex flex-wrap items-center gap-1.5", className)}
+      aria-label="Attached context"
+    >
       {composerContext.map((item) => {
         const key = contextItemKey(item);
         return <ContextChip key={key} item={item} onRemove={() => removeContextItem(key)} />;
       })}
       {composerContext.length > 1 && (
-        <button type="button" onClick={clearContextItems} className="cursor-pointer px-1 text-xs text-muted-foreground hover:text-foreground">
+        <button
+          type="button"
+          onClick={clearContextItems}
+          className="cursor-pointer px-1 text-xs text-muted-foreground hover:text-foreground"
+        >
           Clear
         </button>
       )}
@@ -105,7 +150,13 @@ export function ComposerContextChips({ className }: { readonly className?: strin
 }
 
 /** Read-only chips shown above a sent user message. */
-export function MessageContextChips({ items, className }: { readonly items: ReadonlyArray<ChatContextItem>; readonly className?: string }) {
+export function MessageContextChips({
+  items,
+  className,
+}: {
+  readonly items: ReadonlyArray<ChatContextItem>;
+  readonly className?: string;
+}) {
   if (items.length === 0) return null;
   return (
     <div className={cx("flex max-w-[80%] flex-wrap justify-end gap-1.5", className)}>
@@ -184,7 +235,8 @@ export function useComposerDrop(): {
 export function ComposerDropHint({ full }: { readonly full: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-2xl border border-dashed border-primary/60 bg-primary/8 text-xs font-medium text-primary backdrop-blur-[1px]">
-      <Paperclip className="mr-1.5 size-3.5" /> {full ? `Up to ${MAX_CONTEXT_ITEMS} items per message` : "Drop to attach to your message"}
+      <Paperclip className="mr-1.5 size-3.5" />{" "}
+      {full ? `Up to ${MAX_CONTEXT_ITEMS} items per message` : "Drop to attach to your message"}
     </div>
   );
 }

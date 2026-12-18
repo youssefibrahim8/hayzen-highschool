@@ -62,7 +62,12 @@ function resolveInside(root: string, rel: string): string | null {
 }
 
 /** Handles every `/ipad` route. Returns false when the path isn't the companion's. */
-export function handleCompanionApp(req: IncomingMessage, res: ServerResponse, url: URL, appDir: string | undefined): boolean {
+export function handleCompanionApp(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  appDir: string | undefined,
+): boolean {
   const path = url.pathname;
   if (path !== "/ipad" && !path.startsWith("/ipad/")) return false;
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -87,7 +92,10 @@ export function handleCompanionApp(req: IncomingMessage, res: ServerResponse, ur
   }
 
   const sendText = (status: number, body: string) => {
-    res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+    res.writeHead(status, {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "no-store",
+    });
     res.end(body);
   };
   if (!appDir || !existsSync(join(appDir, "ipad.html"))) {
@@ -124,13 +132,17 @@ export function handleCompanionApp(req: IncomingMessage, res: ServerResponse, ur
       "content-security-policy": CSP,
     });
   } else {
-    headers["cache-control"] = rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "public, max-age=3600";
+    headers["cache-control"] = rel.startsWith("assets/")
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=3600";
   }
   res.writeHead(200, headers);
   if (req.method === "HEAD") {
     res.end();
     return true;
   }
-  createReadStream(filePath).on("error", () => res.destroy()).pipe(res);
+  createReadStream(filePath)
+    .on("error", () => res.destroy())
+    .pipe(res);
   return true;
 }

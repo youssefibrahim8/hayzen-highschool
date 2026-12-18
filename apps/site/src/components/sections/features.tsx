@@ -1,4 +1,13 @@
-import { Check, GraduationCap, HardDrive, KeyRound, Layers, Plug, RotateCcw, X } from "lucide-react";
+import {
+  Check,
+  GraduationCap,
+  HardDrive,
+  KeyRound,
+  Layers,
+  Plug,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -17,10 +26,16 @@ function Tile({
 }) {
   return (
     <div className={cn("card relative flex flex-col overflow-hidden p-6 sm:p-7", className)}>
-      <div className="flex size-9 items-center justify-center rounded-lg border-[1.5px] border-border bg-black text-foreground">{icon}</div>
+      <div className="flex size-9 items-center justify-center rounded-lg border-[1.5px] border-border bg-black text-foreground">
+        {icon}
+      </div>
       <h3 className="mt-5 font-display text-[22px] font-bold">{title}</h3>
       <p className="mt-2 max-w-[44ch] text-[15px] leading-relaxed text-muted-foreground">{body}</p>
-      {children && <div aria-hidden className="mt-6 flex-1">{children}</div>}
+      {children && (
+        <div aria-hidden className="mt-6 flex-1">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -47,7 +62,10 @@ export function Features() {
                 { name: "Banner SIS", detail: "Timetable, exams & CGPA" },
                 { name: "uAchieve", detail: "Degree audit progress" },
               ].map((s) => (
-                <div key={s.name} className="rounded-xl border border-white/[0.07] bg-black/30 px-3.5 py-2.5">
+                <div
+                  key={s.name}
+                  className="rounded-xl border border-white/[0.07] bg-black/30 px-3.5 py-2.5"
+                >
                   <div className="flex items-center gap-2 text-[12.5px] font-medium text-white/85">
                     <span className="size-1.5 rounded-full bg-foreground" />
                     {s.name}
@@ -82,7 +100,10 @@ export function Features() {
                 { t: "Midterm 1 weight 20% → 25%", c: "SYSC 2310", state: "pending" },
                 { t: "Assignment 3 due Wed → Fri", c: "COMP 3005", state: "approved" },
               ].map((r) => (
-                <div key={r.t} className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-black/30 px-3.5 py-2.5 text-[13px]">
+                <div
+                  key={r.t}
+                  className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-black/30 px-3.5 py-2.5 text-[13px]"
+                >
                   <span className="font-mono text-[10.5px] text-white/40">{r.c}</span>
                   <span className="truncate text-white/85">{r.t}</span>
                   {r.state === "pending" ? (
@@ -95,7 +116,9 @@ export function Features() {
                       </span>
                     </span>
                   ) : (
-                    <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">Approved · Undo</span>
+                    <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                      Approved · Undo
+                    </span>
                   )}
                 </div>
               ))}

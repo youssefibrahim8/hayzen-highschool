@@ -1,19 +1,14 @@
 {
   "name": "hayzen",
-  "version": "2.0.0-alpha.5",
+  "version": "2.0.0-alpha.8",
   "private": true,
-  "license": "MIT",
-  "type": "module",
-  "packageManager": "pnpm@10.15.0",
   "description": "Local-first, open-source AI desktop companion for university students",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/omaribrahim6/hayzen"
   },
-  "engines": {
-    "node": ">=22.16.0",
-    "pnpm": ">=10.0.0"
-  },
+  "type": "module",
   "scripts": {
     "dev": "pnpm --filter @hayzen/desktop dev",
     "dev:web": "pnpm --filter @hayzen/web dev",
@@ -24,14 +19,26 @@
     "dist": "pnpm build && pnpm --filter @hayzen/desktop dist",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "lint": "oxlint --deny-warnings",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "test:github": "node --test .github/scripts/*.test.cjs",
+    "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:github",
     "profile:memory": "node scripts/profile-memory.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "vitest": "^4.1.11"
   },
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "packageManager": "pnpm@10.15.0",
   "pnpm": {
     "overrides": {
       "tar": "^8.0.2",

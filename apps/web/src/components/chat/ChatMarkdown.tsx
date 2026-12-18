@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useMemo, type ReactNode } from "react";
+import { Fragment, lazy, memo, Suspense, useMemo, type ReactNode } from "react";
 
 import { cx } from "~/lib/format";
 import { openExternal, safeHttpUrl } from "~/lib/external";
@@ -18,7 +18,13 @@ export interface ChatMarkdownRenderers {
   readonly copyCode?: ((code: string) => ReactNode) | undefined;
 }
 
-function InlineNodes({ nodes, r }: { readonly nodes: ReadonlyArray<Inline>; readonly r: ChatMarkdownRenderers }) {
+function InlineNodes({
+  nodes,
+  r,
+}: {
+  readonly nodes: ReadonlyArray<Inline>;
+  readonly r: ChatMarkdownRenderers;
+}) {
   return (
     <>
       {nodes.map((n, i) => {
@@ -26,7 +32,11 @@ function InlineNodes({ nodes, r }: { readonly nodes: ReadonlyArray<Inline>; read
           case "text":
             return <Fragment key={i}>{n.text}</Fragment>;
           case "math":
-            return <Suspense key={i} fallback={n.text}><Formula text={n.text} display={n.display} /></Suspense>;
+            return (
+              <Suspense key={i} fallback={n.text}>
+                <Formula text={n.text} display={n.display} />
+              </Suspense>
+            );
           case "code":
             return <code key={i}>{n.text}</code>;
           case "strong":
@@ -83,19 +93,47 @@ export function Text({ text, r }: { readonly text: string; readonly r: ChatMarkd
 }
 
 /** Fenced code: language on the left, copy on the right. Styled after t3code MarkdownCodeBlock (MIT). */
-function CodeBlock({ lang, code, streaming, r }: { readonly lang: string; readonly code: string; readonly streaming: boolean; readonly r: ChatMarkdownRenderers }) {
+function CodeBlock({
+  lang,
+  code,
+  streaming,
+  r,
+}: {
+  readonly lang: string;
+  readonly code: string;
+  readonly streaming: boolean;
+  readonly r: ChatMarkdownRenderers;
+}) {
   return (
-    <div dir="ltr" className="overflow-hidden rounded-lg border border-line bg-surface-2" data-language={lang || undefined}>
+    <div
+      dir="ltr"
+      className="overflow-hidden rounded-lg border border-line bg-surface-2"
+      data-language={lang || undefined}
+    >
       <div className="flex h-7 items-center justify-between gap-2 pl-3 pr-1 select-none">
         <span className="truncate font-mono text-2xs text-fg-subtle">{lang || "text"}</span>
         {!streaming && r.copyCode?.(code)}
       </div>
-      {streaming ? <pre>{code}</pre> : <Suspense fallback={<pre>{code}</pre>}><Code lang={lang} code={code} /></Suspense>}
+      {streaming ? (
+        <pre>{code}</pre>
+      ) : (
+        <Suspense fallback={<pre>{code}</pre>}>
+          <Code lang={lang} code={code} />
+        </Suspense>
+      )}
     </div>
   );
 }
 
-function BlockNode({ block, r, streaming }: { readonly block: Block; readonly r: ChatMarkdownRenderers; readonly streaming: boolean }) {
+function BlockNode({
+  block,
+  r,
+  streaming,
+}: {
+  readonly block: Block;
+  readonly r: ChatMarkdownRenderers;
+  readonly streaming: boolean;
+}) {
   switch (block.type) {
     case "paragraph":
       return (
@@ -105,24 +143,46 @@ function BlockNode({ block, r, streaming }: { readonly block: Block; readonly r:
       );
     case "heading":
       return (
-        <p role="heading" aria-level={Math.min(6, block.level + 2)} className={cx("pt-1 font-semibold text-fg", block.level <= 2 ? "text-[0.95rem]" : "text-[0.9rem]")}>
+        <p
+          role="heading"
+          aria-level={Math.min(6, block.level + 2)}
+          className={cx(
+            "pt-1 font-semibold text-fg",
+            block.level <= 2 ? "text-[0.95rem]" : "text-[0.9rem]",
+          )}
+        >
           <Text text={block.text} r={r} />
         </p>
       );
     case "code":
       if (block.lang === "study") {
-        if (streaming || !block.closed) return <div className="text-sm text-fg-muted">Preparing exercise…</div>;
+        if (streaming || !block.closed)
+          return <div className="text-sm text-fg-muted">Preparing exercise…</div>;
         const index = Number(block.code);
         const b = r.lesson?.message.study?.blocks[index];
-        return b && r.lesson ? <Suspense fallback="Loading exercise…"><Exercise b={b} index={index} r={r} lesson={r.lesson} /></Suspense> : null;
+        return b && r.lesson ? (
+          <Suspense fallback="Loading exercise…">
+            <Exercise b={b} index={index} r={r} lesson={r.lesson} />
+          </Suspense>
+        ) : null;
       }
-      return <CodeBlock lang={block.lang} code={block.code} streaming={streaming && !block.closed} r={r} />;
+      return (
+        <CodeBlock
+          lang={block.lang}
+          code={block.code}
+          streaming={streaming && !block.closed}
+          r={r}
+        />
+      );
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
       return (
         <Tag
           start={block.ordered && block.start !== 1 ? block.start : undefined}
-          className={cx("space-y-1 pl-5 marker:text-fg-subtle", block.ordered ? "list-decimal" : "list-disc")}
+          className={cx(
+            "space-y-1 pl-5 marker:text-fg-subtle",
+            block.ordered ? "list-decimal" : "list-disc",
+          )}
         >
           {block.items.map((item, i) => (
             <li key={i} className="pl-0.5">
@@ -148,7 +208,11 @@ function BlockNode({ block, r, streaming }: { readonly block: Block; readonly r:
             <thead className="bg-surface-2">
               <tr>
                 {block.header.map((h, i) => (
-                  <th key={i} style={{ textAlign: block.align[i] ?? "left" }} className="border-b border-line px-2.5 py-1.5 font-semibold text-fg">
+                  <th
+                    key={i}
+                    style={{ textAlign: block.align[i] ?? "left" }}
+                    className="border-b border-line px-2.5 py-1.5 font-semibold text-fg"
+                  >
                     <Text text={h} r={r} />
                   </th>
                 ))}
@@ -158,7 +222,11 @@ function BlockNode({ block, r, streaming }: { readonly block: Block; readonly r:
               {block.rows.map((row, ri) => (
                 <tr key={ri} className="border-t border-line first:border-t-0">
                   {row.map((cell, ci) => (
-                    <td key={ci} style={{ textAlign: block.align[ci] ?? "left" }} className="px-2.5 py-1.5 align-top tabular-nums">
+                    <td
+                      key={ci}
+                      style={{ textAlign: block.align[ci] ?? "left" }}
+                      className="px-2.5 py-1.5 align-top tabular-nums"
+                    >
                       <Text text={cell} r={r} />
                     </td>
                   ))}
@@ -184,7 +252,7 @@ function BlockNode({ block, r, streaming }: { readonly block: Block; readonly r:
 }
 
 /** An assistant answer: safe markdown subset, never raw HTML. */
-export function ChatMarkdown({
+export const ChatMarkdown = memo(function ChatMarkdown({
   content,
   renderers,
   streaming = false,
@@ -197,10 +265,16 @@ export function ChatMarkdown({
 }) {
   const blocks = useMemo(() => parseBlocks(content), [content]);
   return (
-    <div className={cx("prose-chat space-y-3 text-[0.875rem] leading-[1.65] text-fg/90", streaming && "caret", className)}>
+    <div
+      className={cx(
+        "prose-chat space-y-3 text-[0.875rem] leading-[1.65] text-fg/90",
+        streaming && "caret",
+        className,
+      )}
+    >
       {blocks.map((b, i) => (
         <BlockNode key={i} block={b} r={renderers} streaming={streaming} />
       ))}
     </div>
   );
-}
+});

@@ -5,7 +5,10 @@ import phone from "@/assets/shots/phone.webp";
 const STEPS = [
   { k: "Pair", v: "Scan the QR code from Hayzen on your laptop while both are on the same Wi-Fi." },
   { k: "Install", v: "Tap Add to Home Screen in Safari. No App Store, Mac or developer account." },
-  { k: "Write", v: "When class starts, the lecture opens beside today's notebook. Your Apple Pencil notes sync back to the laptop." },
+  {
+    k: "Write",
+    v: "When class starts, the lecture opens beside today's notebook. Your Apple Pencil notes sync back to the laptop.",
+  },
 ];
 
 export function Ipad() {
@@ -15,9 +18,17 @@ export function Ipad() {
         <div className="flex items-end gap-6">
           <div className="flex-1">
             <p className="eyebrow">iPad and phone</p>
-            <h2 className="mt-3 max-w-2xl font-display text-4xl font-bold text-balance sm:text-5xl">Take your notes where the lecture is.</h2>
+            <h2 className="mt-3 max-w-2xl font-display text-4xl font-bold text-balance sm:text-5xl">
+              Take your notes where the lecture is.
+            </h2>
           </div>
-          <img src={notes} alt="" width={256} height={256} className="mascot hidden w-32 sm:block" />
+          <img
+            src={notes}
+            alt=""
+            width={256}
+            height={256}
+            className="mascot hidden w-32 sm:block"
+          />
         </div>
 
         <ol className="mt-10 grid gap-6 md:grid-cols-3">

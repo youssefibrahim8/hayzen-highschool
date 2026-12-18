@@ -37,7 +37,11 @@ const MIME_BY_EXT: Record<string, string> = {
 
 export function guessMimeType(fileName: string, explicit?: string): string {
   const cleanExplicit = explicit?.split(";")[0]?.trim().toLowerCase();
-  if (cleanExplicit && cleanExplicit !== "application/octet-stream" && VALID_MIME_RE.test(cleanExplicit)) {
+  if (
+    cleanExplicit &&
+    cleanExplicit !== "application/octet-stream" &&
+    VALID_MIME_RE.test(cleanExplicit)
+  ) {
     return cleanExplicit;
   }
   const ext = extname(fileName).toLowerCase();
@@ -51,35 +55,125 @@ function safeDecodeFileName(raw: string): string {
   } catch {
     decoded = raw;
   }
-  return decoded.replace(/[\\/\u0000-\u001f\u007f]+/g, "_").replace(/\.\./g, "_").trim().slice(0, 260);
+  return decoded
+    .replace(/[\\/\p{Cc}]+/gu, "_")
+    .replace(/\.\./g, "_")
+    .trim()
+    .slice(0, 260);
 }
 
-export async function importLocalMaterial(
+interface MaterialWriteGate {
+  wipes: number;
+  readonly writes: Set<{ readonly controller: AbortController; readonly done: Promise<void> }>;
+}
+
+const materialWriteGates = new WeakMap<SemesterStore, MaterialWriteGate>();
+
+function materialWriteGate(store: SemesterStore): MaterialWriteGate {
+  let gate = materialWriteGates.get(store);
+  if (!gate) {
+    gate = { wipes: 0, writes: new Set() };
+    materialWriteGates.set(store, gate);
+  }
+  return gate;
+}
+
+/** Runs a blob-writing material job that a wipe can cancel and wait for. Refused while a wipe is running. */
+function startMaterialWrite<T>(
+  store: SemesterStore,
+  controller: AbortController,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const gate = materialWriteGate(store);
+  if (gate.wipes > 0) {
+    return Promise.reject(
+      new HayzenRpcError("Unavailable", "Your data is being wiped. Try again once it finishes."),
+    );
+  }
+  let settle!: () => void;
+  const write = {
+    controller,
+    done: new Promise<void>((resolve) => {
+      settle = resolve;
+    }),
+  };
+  gate.writes.add(write);
+  return run(controller.signal).finally(() => {
+    gate.writes.delete(write);
+    settle();
+  });
+}
+
+/**
+ * Cancels every in-flight material download or import on `store`, waits for each to settle, then runs
+ * `wipe`. New downloads and imports are refused until `wipe` finishes, so none can write a blob or row back.
+ */
+export async function wipeWithMaterialWritesStopped<T>(
+  store: SemesterStore,
+  wipe: () => Promise<T>,
+): Promise<T> {
+  const gate = materialWriteGate(store);
+  gate.wipes += 1;
+  try {
+    const writes = [...gate.writes];
+    for (const w of writes) w.controller.abort();
+    await Promise.all(writes.map((w) => w.done));
+    return await wipe();
+  } finally {
+    gate.wipes -= 1;
+  }
+}
+
+interface LocalMaterialInput {
+  readonly courseId?: CourseId | undefined;
+  readonly title?: string | undefined;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly modulePath?: string | undefined;
+  readonly content: string;
+  readonly isBase64?: boolean | undefined;
+}
+
+export function importLocalMaterial(
   dataDir: string,
   store: SemesterStore,
-  input: {
-    readonly courseId?: CourseId | undefined;
-    readonly title?: string | undefined;
-    readonly fileName: string;
-    readonly mimeType: string;
-    readonly modulePath?: string | undefined;
-    readonly content: string;
-    readonly isBase64?: boolean | undefined;
-  },
+  input: LocalMaterialInput,
+): Promise<CourseMaterial> {
+  return startMaterialWrite(store, new AbortController(), (signal) =>
+    runImportLocalMaterial(dataDir, store, input, signal),
+  );
+}
+
+async function runImportLocalMaterial(
+  dataDir: string,
+  store: SemesterStore,
+  input: LocalMaterialInput,
+  signal: AbortSignal,
 ): Promise<CourseMaterial> {
   const isBase64 = input.isBase64 !== false;
   if (isBase64 && input.content.length > MAX_BASE64_CHARS) {
-    throw new HayzenRpcError("Invalid", `File exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MB import limit.`);
+    throw new HayzenRpcError(
+      "Invalid",
+      `File exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MB import limit.`,
+    );
   }
   if (!isBase64 && Buffer.byteLength(input.content, "utf8") > MAX_IMPORT_BYTES) {
-    throw new HayzenRpcError("Invalid", `File exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MB import limit.`);
+    throw new HayzenRpcError(
+      "Invalid",
+      `File exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MB import limit.`,
+    );
   }
-  const bytes = isBase64 ? Buffer.from(input.content, "base64") : Buffer.from(input.content, "utf8");
+  const bytes = isBase64
+    ? Buffer.from(input.content, "base64")
+    : Buffer.from(input.content, "utf8");
   if (bytes.byteLength === 0) {
     throw new HayzenRpcError("Invalid", "Cannot import an empty file.");
   }
   if (bytes.byteLength > MAX_IMPORT_BYTES) {
-    throw new HayzenRpcError("Invalid", `File exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MB import limit.`);
+    throw new HayzenRpcError(
+      "Invalid",
+      `File exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MB import limit.`,
+    );
   }
 
   const safeFileName = safeDecodeFileName(input.fileName) || "document";
@@ -89,13 +183,19 @@ export async function importLocalMaterial(
 
   // Deduplicate identical file already imported into the same course
   const existingByHash = await store.getMaterialBySha256(sha256, input.courseId);
-  if (existingByHash && existingByHash.courseId === input.courseId && existingByHash.downloadState === "indexed") {
+  if (
+    existingByHash &&
+    existingByHash.courseId === input.courseId &&
+    existingByHash.downloadState === "indexed"
+  ) {
     return existingByHash;
   }
 
   // Extract before writing blob so extraction failure doesn't orphan files on disk.
-  const { pageCount, pages } = await extractDocumentPages(bytes, mimeType, safeFileName);
-  const { byteSize } = await writeBlob(dataDir, bytes);
+  const { pageCount, pages } = await extractDocumentPages(bytes, mimeType, safeFileName, signal);
+  if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
+  const { byteSize } = await writeBlob(dataDir, bytes, sha256);
+  if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
   const cleanTitle = (input.title?.trim() || safeFileName.replace(/\.[^.]+$/, "")).slice(0, 300);
 
   const material: CourseMaterial = {
@@ -162,15 +262,26 @@ export function parseBrightspaceContentToc(
           if (t.IsHidden || typeof t.TopicId !== "number") continue;
           // TopicType 1 = File (TypeIdentifier === "File")
           const isFile = t.TopicType === 1 || t.TypeIdentifier === "File";
-          const isLink = t.TypeIdentifier === "Link" || t.TopicType === 3 || /lti|external/i.test(t.TypeIdentifier ?? "");
+          const isLink =
+            t.TypeIdentifier === "Link" ||
+            t.TopicType === 3 ||
+            /lti|external/i.test(t.TypeIdentifier ?? "");
           if (!isFile && !isLink) continue;
-          const modified = t.LastModifiedDate && !Number.isNaN(Date.parse(t.LastModifiedDate)) ? t.LastModifiedDate : undefined;
+          const modified =
+            t.LastModifiedDate && !Number.isNaN(Date.parse(t.LastModifiedDate))
+              ? t.LastModifiedDate
+              : undefined;
           const url = typeof t.Url === "string" ? t.Url : "";
           const rawFileName = url.split("/").pop()?.split("?")[0] ?? `${t.Title ?? "file"}.pdf`;
           const fileName = safeDecodeFileName(rawFileName) || "document.pdf";
           const stream = isLink || /\.(mp4|mov|mkv|avi|webm|wav|mp3)$/i.test(fileName);
           if (stream && !brightspaceOrigin) continue;
-          const topicUrl = brightspaceOrigin && new URL("/d2l/le/content/" + orgUnitId + "/viewContent/" + t.TopicId + "/View", brightspaceOrigin).href;
+          const topicUrl =
+            brightspaceOrigin &&
+            new URL(
+              "/d2l/le/content/" + orgUnitId + "/viewContent/" + t.TopicId + "/View",
+              brightspaceOrigin,
+            ).href;
           const direct = isLink && /^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url);
           const mimeType = stream ? "application/vnd.hayzen.link" : guessMimeType(fileName);
           // Skip giant video/archive/executable binaries from automatic indexing list
@@ -186,7 +297,7 @@ export function parseBrightspaceContentToc(
             sourceKind: "brightspace_content",
             modulePath: nextTrail.join(" / "),
             title: (t.Title?.trim() || fileName).slice(0, 300),
-            fileName: stream ? (t.Title?.trim() || fileName).slice(0,300) : fileName,
+            fileName: stream ? (t.Title?.trim() || fileName).slice(0, 300) : fileName,
             mimeType,
             byteSize: 0,
             pageCount: 0,
@@ -237,7 +348,11 @@ async function runDownloadBrightspaceMaterial(
   const startOrigin = await store.getOrigin();
   const mat = await store.getMaterial(id);
   if (!mat) throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
-  if (mat.mimeType === "application/vnd.hayzen.link" || (mat.downloadState === "indexed" && mat.sha256)) return mat;
+  if (
+    mat.mimeType === "application/vnd.hayzen.link" ||
+    (mat.downloadState === "indexed" && mat.sha256)
+  )
+    return mat;
   if (mat.sourceKind !== "brightspace_content" || !mat.remoteOrgUnitId || !mat.remoteTopicId) {
     return mat;
   }
@@ -262,7 +377,10 @@ async function runDownloadBrightspaceMaterial(
     throw new HayzenRpcError("Unavailable", "Download cancelled.");
   }
   if (res.redirectedToSso || res.status === 401) {
-    throw new HayzenRpcError("Unauthorized", "Brightspace session expired — sign in again to download this file.");
+    throw new HayzenRpcError(
+      "Unauthorized",
+      "Brightspace session expired — sign in again to download this file.",
+    );
   }
 
   // Never write across a real <-> demo switch or resurrect a deleted/wiped row.
@@ -295,7 +413,12 @@ async function runDownloadBrightspaceMaterial(
   }
 
   const mimeType = guessMimeType(latest.fileName, res.contentType);
-  const { pageCount, pages } = await extractDocumentPages(res.bytes, mimeType, latest.fileName, signal);
+  const { pageCount, pages } = await extractDocumentPages(
+    res.bytes,
+    mimeType,
+    latest.fileName,
+    signal,
+  );
   if (signal.aborted) {
     throw new HayzenRpcError("Unavailable", "Download cancelled.");
   }
@@ -308,6 +431,7 @@ async function runDownloadBrightspaceMaterial(
   }
 
   const { sha256, byteSize } = await writeBlob(dataDir, res.bytes);
+  if (signal.aborted) throw new HayzenRpcError("Unavailable", "Download cancelled.");
   const indexed: CourseMaterial = {
     ...current,
     mimeType,
@@ -351,14 +475,16 @@ export async function downloadBrightspaceMaterial(
       notify: wantsNotify,
       promise: Promise.resolve() as unknown as Promise<CourseMaterial>,
     };
-    const promise = runDownloadBrightspaceMaterial(
-      dataDir,
-      store,
-      bridge,
-      universityId,
-      id,
-      controller.signal,
-      () => created.notify,
+    const promise = startMaterialWrite(store, controller, (signal) =>
+      runDownloadBrightspaceMaterial(
+        dataDir,
+        store,
+        bridge,
+        universityId,
+        id,
+        signal,
+        () => created.notify,
+      ),
     ).finally(() => {
       if (byId!.get(id) === created) byId!.delete(id);
     });
@@ -434,7 +560,10 @@ export async function prefetchBrightspacePdfs(
     // Demo materials point at made-up Brightspace ids.
     if ((await store.getOrigin()) !== "real") return 0;
     const pending = (await store.listMaterials()).filter(
-      (m) => m.sourceKind === "brightspace_content" && m.downloadState === "metadata" && (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
+      (m) =>
+        m.sourceKind === "brightspace_content" &&
+        m.downloadState === "metadata" &&
+        (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
     );
     let downloaded = 0;
     let stop = false;
@@ -447,7 +576,10 @@ export async function prefetchBrightspacePdfs(
         });
         if (res.downloadState === "indexed") downloaded += 1;
       } catch (err) {
-        if (err instanceof HayzenRpcError && (err.code === "Unauthorized" || err.code === "Conflict")) {
+        if (
+          err instanceof HayzenRpcError &&
+          (err.code === "Unauthorized" || err.code === "Conflict")
+        ) {
           stop = true;
         }
       }

@@ -1,11 +1,28 @@
-import { classifyUrgency, dueSortKeyMs, evaluateCourseGrades, getLocalParts, universityLetterGrade } from "@hayzen/core";
+import {
+  classifyUrgency,
+  dueSortKeyMs,
+  evaluateCourseGrades,
+  getLocalParts,
+  universityLetterGrade,
+} from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import type { Course, MaterialSearchHit } from "@hayzen/contracts";
 import { Loader2, MapPin, MessageSquareText, Plus, Search, Timer, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CourseTag, EmptyNote, PageHeader, Progress, UrgencyTag } from "~/components/bits";
 import { Button } from "~/components/ui/button";
-import { COURSE_COLOR, countdownLabel, cx, daysBetween, formatDay, MEETING_KIND_SHORT, pct, WEEK_ORDER, clockLabel, dueLabel } from "~/lib/format";
+import {
+  COURSE_COLOR,
+  countdownLabel,
+  cx,
+  daysBetween,
+  formatDay,
+  MEETING_KIND_SHORT,
+  pct,
+  WEEK_ORDER,
+  clockLabel,
+  dueLabel,
+} from "~/lib/format";
 import { examCourse } from "~/lib/schedule";
 import { courseContextItem, setDragContext } from "~/lib/studyContext";
 import { errorMessage } from "~/rpc/client";
@@ -28,7 +45,11 @@ function Snippet({ text }: { readonly text: string }): ReactNode {
 type SearchState =
   | { readonly status: "idle" }
   | { readonly status: "loading"; readonly query: string }
-  | { readonly status: "done"; readonly query: string; readonly hits: ReadonlyArray<MaterialSearchHit> }
+  | {
+      readonly status: "done";
+      readonly query: string;
+      readonly hits: ReadonlyArray<MaterialSearchHit>;
+    }
   | { readonly status: "error"; readonly query: string; readonly message: string };
 
 /** Full-text search over every synced or imported slide deck, PDF and note; a hit opens that exact page. */
@@ -40,7 +61,10 @@ function MaterialsSearch() {
   const [state, setState] = useState<SearchState>({ status: "idle" });
   const seq = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const courses = useMemo(() => new Map(semester.courses.map((c) => [c.id, c])), [semester.courses]);
+  const courses = useMemo(
+    () => new Map(semester.courses.map((c) => [c.id, c])),
+    [semester.courses],
+  );
   const materialById = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
 
   useEffect(() => {
@@ -54,7 +78,8 @@ function MaterialsSearch() {
       setState({ status: "loading", query: q });
       transport.call("materials.search", { query: q.slice(0, 300), limit: 8 }).then(
         (hits) => id === seq.current && setState({ status: "done", query: q, hits }),
-        (e) => id === seq.current && setState({ status: "error", query: q, message: errorMessage(e) }),
+        (e) =>
+          id === seq.current && setState({ status: "error", query: q, message: errorMessage(e) }),
       );
     }, 250);
     return () => clearTimeout(timer);
@@ -63,10 +88,17 @@ function MaterialsSearch() {
   if (!materialsLoaded || materials.length === 0) return null;
   const hits = state.status === "done" ? state.hits : [];
   // Group by course in best-rank order; a single-course result stays one plain list.
-  const groupMap = new Map<string, { key: string; course: Course | undefined; hits: MaterialSearchHit[] }>();
+  const groupMap = new Map<
+    string,
+    { key: string; course: Course | undefined; hits: MaterialSearchHit[] }
+  >();
   for (const hit of hits) {
     const key = hit.courseId ?? "__none__";
-    const g = groupMap.get(key) ?? { key, course: hit.courseId ? courses.get(hit.courseId) : undefined, hits: [] };
+    const g = groupMap.get(key) ?? {
+      key,
+      course: hit.courseId ? courses.get(hit.courseId) : undefined,
+      hits: [],
+    };
     g.hits.push(hit);
     groupMap.set(key, g);
   }
@@ -76,7 +108,11 @@ function MaterialsSearch() {
   return (
     <div className="mb-6">
       <div className="card flex items-center gap-2 px-3 focus-within:border-line-strong">
-        {state.status === "loading" ? <Loader2 size={14} className="flex-none animate-spin text-fg-subtle" /> : <Search size={14} className="flex-none text-fg-subtle" />}
+        {state.status === "loading" ? (
+          <Loader2 size={14} className="flex-none animate-spin text-fg-subtle" />
+        ) : (
+          <Search size={14} className="flex-none text-fg-subtle" />
+        )}
         <input
           ref={inputRef}
           type="search"
@@ -107,7 +143,8 @@ function MaterialsSearch() {
       {state.status === "error" && <p className="mt-2 text-[0.75rem] text-bad">{state.message}</p>}
       {state.status === "done" && hits.length === 0 && (
         <p className="mt-2 px-1 text-[0.75rem] text-fg-subtle">
-          No passages match “{state.query}”. Files that are only listed (not downloaded yet) aren't searchable until you open them once.
+          No passages match “{state.query}”. Files that are only listed (not downloaded yet) aren't
+          searchable until you open them once.
         </p>
       )}
       {groups.length > 0 && (
@@ -116,8 +153,16 @@ function MaterialsSearch() {
             <Fragment key={g.key}>
               {grouped && (
                 <li className="flex items-center gap-2 bg-surface-2/60 px-3.5 py-1.5">
-                  {g.course ? <CourseTag course={g.course} className="flex-none" /> : <span className="eyebrow text-[0.6rem]">Other materials</span>}
-                  {g.course && <span className="min-w-0 truncate text-[0.72rem] font-medium text-fg-muted">{g.course.name}</span>}
+                  {g.course ? (
+                    <CourseTag course={g.course} className="flex-none" />
+                  ) : (
+                    <span className="eyebrow text-[0.6rem]">Other materials</span>
+                  )}
+                  {g.course && (
+                    <span className="min-w-0 truncate text-[0.72rem] font-medium text-fg-muted">
+                      {g.course.name}
+                    </span>
+                  )}
                   <span className="nums ml-auto flex-none text-[0.68rem] text-fg-subtle">
                     {g.hits.length} match{g.hits.length === 1 ? "" : "es"}
                   </span>
@@ -133,10 +178,18 @@ function MaterialsSearch() {
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       {!grouped && <CourseTag course={g.course} className="flex-none" />}
-                      <span className="min-w-0 truncate text-[0.8125rem] font-medium group-hover:text-brand-ink">{hit.title || materialById.get(hit.materialId)?.fileName}</span>
-                      <span className="nums ml-auto flex-none font-mono text-[0.68rem] text-fg-subtle">p.{hit.pageNumber}</span>
+                      <span className="min-w-0 truncate text-[0.8125rem] font-medium group-hover:text-brand-ink">
+                        {hit.title || materialById.get(hit.materialId)?.fileName}
+                      </span>
+                      <span className="nums ml-auto flex-none font-mono text-[0.68rem] text-fg-subtle">
+                        p.{hit.pageNumber}
+                      </span>
                     </div>
-                    {hit.heading && <p className="mt-0.5 truncate text-[0.72rem] font-medium text-fg-muted">{hit.heading}</p>}
+                    {hit.heading && (
+                      <p className="mt-0.5 truncate text-[0.72rem] font-medium text-fg-muted">
+                        {hit.heading}
+                      </p>
+                    )}
                     <p className="mt-0.5 line-clamp-2 text-[0.75rem] leading-relaxed text-fg-muted">
                       <Snippet text={hit.snippet} />
                     </p>
@@ -178,7 +231,11 @@ export default function CoursesPage() {
           .sort((a, b) => a.date.localeCompare(b.date))[0];
         const meetings = semester.meetings
           .filter((m) => m.courseId === course.id)
-          .sort((a, b) => WEEK_ORDER.indexOf(a.day) - WEEK_ORDER.indexOf(b.day) || a.startTime.localeCompare(b.startTime));
+          .sort(
+            (a, b) =>
+              WEEK_ORDER.indexOf(a.day) - WEEK_ORDER.indexOf(b.day) ||
+              a.startTime.localeCompare(b.startTime),
+          );
         return { course, grades, next, exam, meetings, count: items.length };
       }),
     [semester, today, now, tz],
@@ -228,17 +285,29 @@ export default function CoursesPage() {
                   title={`Open ${course.code} · drag onto the composer to ask about it`}
                   className="card group relative flex h-full flex-col overflow-hidden transition-colors hover:border-line-strong hover:bg-surface-2/40"
                 >
-                  <span aria-hidden className={cx("absolute inset-y-0 left-0 w-[3px]", COURSE_COLOR[course.color].bar)} />
+                  <span
+                    aria-hidden
+                    className={cx(
+                      "absolute inset-y-0 left-0 w-[3px]",
+                      COURSE_COLOR[course.color].bar,
+                    )}
+                  />
                   <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
                     <div className="min-w-0 flex-1">
                       <CourseTag course={course} />
-                      <h2 className="mt-1.5 truncate text-[0.9rem] font-semibold group-hover:text-brand-ink">{course.name}</h2>
+                      <h2
+                        title={course.name}
+                        className="mt-1.5 line-clamp-2 text-[0.9rem] font-semibold group-hover:text-brand-ink"
+                      >
+                        {course.name}
+                      </h2>
                       <p className="mt-0.5 truncate text-[0.72rem] text-fg-subtle">
                         {course.instructor ?? "Instructor not listed"}
                         {days.length > 0 && (
                           <span className="font-mono">
                             {" "}
-                            · {days.join("/")} {meetings[0] ? clockLabel(meetings[0].startTime) : ""}
+                            · {days.join("/")}{" "}
+                            {meetings[0] ? clockLabel(meetings[0].startTime) : ""}
                           </span>
                         )}
                       </p>
@@ -249,9 +318,14 @@ export default function CoursesPage() {
                       ) : (
                         <>
                           <div className="nums text-[1.15rem] font-semibold leading-none">
-                            {pct(current)} <span className="text-[0.8rem] text-fg-muted">{universityLetterGrade(current, course.universityId)}</span>
+                            {pct(current)}{" "}
+                            <span className="text-[0.8rem] text-fg-muted">
+                              {universityLetterGrade(current, course.universityId)}
+                            </span>
                           </div>
-                          <div className="nums mt-1 text-[0.65rem] text-fg-subtle">{pct(s.gradedWeight, 0)} graded</div>
+                          <div className="nums mt-1 text-[0.65rem] text-fg-subtle">
+                            {pct(s.gradedWeight, 0)} graded
+                          </div>
                         </>
                       )}
                     </div>
@@ -262,17 +336,24 @@ export default function CoursesPage() {
                   <div className="mt-auto space-y-1.5 px-4 pb-3 pt-3 text-[0.75rem]">
                     {unreadFeedback > 0 && (
                       <p className="flex items-center gap-1.5 font-medium text-brand-ink">
-                        <MessageSquareText size={12} aria-hidden /> {unreadFeedback} new feedback on Brightspace
+                        <MessageSquareText size={12} aria-hidden /> {unreadFeedback} new feedback on
+                        Brightspace
                       </p>
                     )}
                     {next && urgency ? (
                       <div className="flex items-center gap-2">
                         <UrgencyTag urgency={urgency.status} daysUntil={urgency.daysUntil} />
-                        <span className="min-w-0 flex-1 truncate">{next.title}</span>
-                        <span className="nums flex-none text-fg-subtle">{dueLabel(next.due, now, next.due?.tz)}</span>
+                        <span className="min-w-0 flex-1 truncate" title={next.title}>
+                          {next.title}
+                        </span>
+                        <span className="nums flex-none text-fg-subtle">
+                          {dueLabel(next.due, now, next.due?.tz)}
+                        </span>
                       </div>
                     ) : (
-                      <p className="text-fg-subtle">{count === 0 ? "No assessments yet." : "Nothing dated coming up."}</p>
+                      <p className="text-fg-subtle">
+                        {count === 0 ? "No assessments yet." : "Nothing dated coming up."}
+                      </p>
                     )}
                     {exam && (
                       <div className="flex items-center gap-2 text-fg-muted">
@@ -280,7 +361,10 @@ export default function CoursesPage() {
                           <Timer size={10} /> {countdownLabel(daysBetween(today, exam.date))}
                         </span>
                         <span className="nums truncate">
-                          {exam.examType}{exam.deferral?.status === "submitted" ? " (tentative)" : ""} · {formatDay(exam.date)} {exam.deferral?.timeTba ? "Time TBA" : clockLabel(exam.startTime)}
+                          {exam.examType}
+                          {exam.deferral?.status === "submitted" ? " (tentative)" : ""} ·{" "}
+                          {formatDay(exam.date)}{" "}
+                          {exam.deferral?.timeTba ? "Time TBA" : clockLabel(exam.startTime)}
                         </span>
                         {exam.location && (
                           <span className="ml-auto inline-flex flex-none items-center gap-1 text-fg-subtle">

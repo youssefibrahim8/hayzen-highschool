@@ -12,3 +12,7 @@ For deferrals, check the [Carleton Registrar](https://carleton.ca/registrar/defe
 Usage stays inside each conversation. Provider-reported counts can be incomplete. Cache accounting varies by provider. Each image count represents an attachment or browser screenshot, not inferred image tokens. Local counts cannot establish adoption across installations.
 
 Before any shared analytics rollout, decide consent, retention and the counting method. Use a separate, allowlisted aggregate schema with coarse provider, model family, requested effort, version, error category and numeric totals. Exclude prompts, output, tool arguments, custom model names, URLs, school, courses, account identifiers and raw exception strings. Avoid joining usage to study records. Publish the exact payload and suppression rules for small groups before enabling collection.
+
+### 2026-12-12 · Usage sharing
+
+The packaged desktop added a preselected sharing switch with a notice before first transmission. University demand uses a separate monthly report after a real sync. Its identifier is independent of installation activity. Counter batches carry neither monthly identifier. See [operations](../operations/04_usage.md) and the [wire schema](../../packages/contracts/src/telemetry.ts).

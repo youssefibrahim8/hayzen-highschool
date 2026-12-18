@@ -7,6 +7,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { AppShell } from "./AppShell";
+import { NotFound } from "./routes/not-found";
 
 export interface AssistantSearch {
   readonly thread?: string;
@@ -124,7 +125,9 @@ export const router = createRouter({
   routeTree,
   history: createHashHistory(),
   defaultPreload: "intent",
+  defaultNotFoundComponent: NotFound,
   scrollRestoration: true,
+  scrollToTopSelectors: ["#main"],
 });
 
 declare module "@tanstack/react-router" {

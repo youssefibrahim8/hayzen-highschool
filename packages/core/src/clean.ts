@@ -1,12 +1,14 @@
 import type { AssessmentKind } from "@hayzen/contracts";
+import { removeElementBlocks } from "./html-text.js";
 
-function escapeRegExp(raw: string): string {
+export function escapeRegExp(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // Small words that all-caps-first catalogue titles ("Introduction To Computing I") capitalize mid-title.
 // Only after a word, so a subtitle after ":" or " - " keeps its capital ("Systems: The Relational Model").
-const MINOR_TITLE_WORDS = /(?<=[\p{L}\p{N})'"\]] )(And|Or|Of|To|In|For|The|On|With|At|By|From|Into)(?= \S)/gu;
+const MINOR_TITLE_WORDS =
+  /(?<=[\p{L}\p{N})'"\]] )(And|Or|Of|To|In|For|The|On|With|At|By|From|Into)(?= \S)/gu;
 // Roman numerals typed in title case ("Organic Chemistry Ii").
 const TITLE_CASE_ROMAN = /\b(Ii|Iii|Iv|Vi|Vii|Viii|Ix)\b/g;
 
@@ -65,7 +67,9 @@ export function cleanCourseTitle(raw: string, code = ""): string {
   t = t.replace(/^(?:[A-Z]\d?(?::[A-Z]\d?)+|[A-Z]\d{0,2}|[A-Z]\d{2})\s+(?=\S)/, "");
   t = trimTitleEdges(t, COURSE_EDGE_PUNCTUATION);
   if (t.length < 3) return raw.trim();
-  return t.replace(TITLE_CASE_ROMAN, (n) => n.toUpperCase()).replace(MINOR_TITLE_WORDS, (w) => w.toLowerCase());
+  return t
+    .replace(TITLE_CASE_ROMAN, (n) => n.toUpperCase())
+    .replace(MINOR_TITLE_WORDS, (w) => w.toLowerCase());
 }
 
 const BOILERPLATE =
@@ -167,9 +171,7 @@ function stripHtmlTags(html: string): string {
 
 /** Strip HTML tags and decode basic entities to readable plain text (used for Brightspace bodies). */
 export function htmlToPlainText(html: string): string {
-  const withoutBlocks = html
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>/gi, " ")
+  const withoutBlocks = removeElementBlocks(removeElementBlocks(html, "style"), "script")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:p|div|li|tr|h[1-6])\s*>/gi, "\n");
   return stripHtmlTags(withoutBlocks)

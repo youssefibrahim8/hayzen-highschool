@@ -27,9 +27,19 @@ import {
   Sun,
   SunMoon,
   Library,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
+import { useRestoreFocusOnUnmount } from "~/lib/focus";
 import { MOD_KEY } from "~/components/bits";
 import { cx, relativeTime } from "~/lib/format";
 import { NAV_SHORTCUTS } from "~/lib/shortcuts";
@@ -40,7 +50,7 @@ import { useHayzen, useNow, useStudy, useUi } from "~/state/store";
 
 interface Command {
   readonly id: string;
-  readonly group: "Ask" | "Actions" | "Go to" | "Courses" | "Threads" | "Appearance";
+  readonly group: "Best match" | "Ask" | "Actions" | "Go to" | "Courses" | "Threads" | "Appearance";
   readonly label: string;
   readonly hint?: string | undefined;
   readonly icon: ReactNode;
@@ -48,7 +58,15 @@ interface Command {
   readonly run: () => void;
 }
 
-const GROUP_ORDER: ReadonlyArray<Command["group"]> = ["Ask", "Actions", "Go to", "Courses", "Threads", "Appearance"];
+const GROUP_ORDER: ReadonlyArray<Command["group"]> = [
+  "Best match",
+  "Ask",
+  "Actions",
+  "Go to",
+  "Courses",
+  "Threads",
+  "Appearance",
+];
 
 function score(cmd: Command, q: string): number {
   if (!q) return 1;
@@ -59,68 +77,38 @@ function score(cmd: Command, q: string): number {
   return needle.split(/\s+/).every((w) => hay.includes(w)) ? 1 : 0;
 }
 
-export function CommandPalette() {
-  const { paletteOpen, setPaletteOpen, toggleSidebar, requestNewChat, requestRenameThread, setConnectOpen, setAddDialog } = useUi();
+export function CommandPalette({
+  shortcutsOpen,
+  setShortcutsOpen,
+}: {
+  readonly shortcutsOpen: boolean;
+  readonly setShortcutsOpen: (open: boolean) => void;
+}) {
+  const {
+    paletteOpen,
+    setPaletteOpen,
+    toggleSidebar,
+    requestNewChat,
+    requestRenameThread,
+    setConnectOpen,
+    setAddDialog,
+  } = useUi();
   const { semester, threads, pinThread, syncAll, mode, updateSettings, settings } = useHayzen();
   const { toggleSideView, openFlashcardsTab } = useStudy();
   const now = useNow();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  useRestoreFocusOnUnmount();
   const listRef = useRef<HTMLDivElement>(null);
   const exportCalendar = useCalendarExportOptional();
 
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const activeThread = useRouterState({
-    select: (s) => (s.location.pathname === "/ask" ? (s.location.search as { thread?: string }).thread : undefined),
+    select: (s) =>
+      s.location.pathname === "/ask"
+        ? (s.location.search as { thread?: string }).thread
+        : undefined,
   });
-
-  // Global shortcuts (listed in the Keyboard shortcuts sheet, Ctrl/⌘+/).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod || e.altKey) return;
-      const key = e.key.toLowerCase();
-      const nav = NAV_SHORTCUTS.find((n) => n.key === key);
-      if (key === "k") {
-        e.preventDefault();
-        setPaletteOpen(!paletteOpen);
-      } else if (key === "b" && !e.shiftKey) {
-        e.preventDefault();
-        toggleSidebar();
-      } else if (key === "j" && !e.shiftKey) {
-        e.preventDefault();
-        toggleSideView();
-      } else if (key === "n" && !e.shiftKey) {
-        e.preventDefault();
-        setPaletteOpen(false);
-        requestNewChat();
-        void navigate({ to: "/ask", search: {} });
-      } else if (key === "," && !e.shiftKey) {
-        e.preventDefault();
-        setPaletteOpen(false);
-        void navigate({ to: "/settings" });
-      } else if (key === "/" || (key === "?" && e.shiftKey)) {
-        e.preventDefault();
-        setPaletteOpen(false);
-        setShortcutsOpen((o) => !o);
-      } else if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight") && threads.length > 0) {
-        // Previous / next chat, in sidebar order (newest first).
-        e.preventDefault();
-        setPaletteOpen(false);
-        const at = threads.findIndex((t) => t.id === activeThread);
-        const next = e.code === "BracketLeft" ? (at <= 0 ? -1 : at - 1) : Math.min(threads.length - 1, at + 1);
-        const target = threads[next];
-        if (target && target.id !== activeThread) void navigate({ to: "/ask", search: { thread: target.id } });
-      } else if (nav && !e.shiftKey) {
-        e.preventDefault();
-        setPaletteOpen(false);
-        void navigate({ to: nav.to, search: {} } as never);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [paletteOpen, setPaletteOpen, toggleSidebar, toggleSideView, requestNewChat, navigate, threads, activeThread]);
 
   useEffect(() => {
     if (paletteOpen) {
@@ -158,9 +146,16 @@ export function CommandPalette() {
               group: "Actions" as const,
               label: currentThread.pinnedAt ? "Unpin current chat" : "Pin current chat",
               hint: currentThread.title,
-              icon: currentThread.pinnedAt ? <PinOff className="size-4" /> : <Pin className="size-4" />,
+              icon: currentThread.pinnedAt ? (
+                <PinOff className="size-4" />
+              ) : (
+                <Pin className="size-4" />
+              ),
               keywords: "pin unpin bookmark thread current",
-              run: go(() => void pinThread(currentThread.id, !currentThread.pinnedAt).catch(() => undefined)),
+              run: go(
+                () =>
+                  void pinThread(currentThread.id, !currentThread.pinnedAt).catch(() => undefined),
+              ),
             },
             {
               id: "rename-current-thread",
@@ -260,14 +255,78 @@ export function CommandPalette() {
         keywords: "keys hotkeys help",
         run: go(() => setShortcutsOpen(true)),
       },
-      { id: "nav-today", group: "Go to", label: "Today", hint: `${MOD_KEY} 1`, icon: <Sun className="size-4" />, keywords: "home plan due next class", run: go(() => void navigate({ to: "/", search: {} })) },
-      { id: "nav-study", group: "Go to", label: "Study", hint: `${MOD_KEY} 2`, icon: <Library className="size-4" />, keywords: "desk materials lecture notes slides library", run: go(() => void navigate({ to: "/study" })) },
-      { id: "nav-assistant", group: "Go to", label: "Ask", hint: `${MOD_KEY} 3`, icon: <MessageSquare className="size-4" />, keywords: "ai chat assistant jobs", run: go(() => void navigate({ to: "/ask", search: {} })) },
-      { id: "nav-calendar", group: "Go to", label: "Calendar", hint: `${MOD_KEY} 4`, icon: <CalendarClock className="size-4" />, keywords: "schedule timetable exam week month", run: go(() => void navigate({ to: "/calendar" })) },
-      { id: "nav-courses", group: "Go to", label: "Courses & Grades", hint: `${MOD_KEY} 5`, icon: <BookOpen className="size-4" />, keywords: "grades simulator", run: go(() => void navigate({ to: "/courses" })) },
-      { id: "nav-degree", group: "Go to", label: "Degree & Transcript", hint: `${MOD_KEY} 6`, icon: <GraduationCap className="size-4" />, keywords: "cgpa gpa audit transcript program", run: go(() => void navigate({ to: "/degree" })) },
-      { id: "nav-inbox", group: "Go to", label: "Inbox", hint: `${MOD_KEY} 7`, icon: <Inbox className="size-4" />, keywords: "changes approve review", run: go(() => void navigate({ to: "/inbox", search: {} })) },
-      { id: "nav-settings", group: "Go to", label: "Settings", hint: `${MOD_KEY} ,`, icon: <Settings className="size-4" />, keywords: "providers ai mcp data", run: go(() => void navigate({ to: "/settings" })) },
+      {
+        id: "nav-today",
+        group: "Go to",
+        label: "Today",
+        hint: `${MOD_KEY} 1`,
+        icon: <Sun className="size-4" />,
+        keywords: "home plan due next class",
+        run: go(() => void navigate({ to: "/", search: {} })),
+      },
+      {
+        id: "nav-study",
+        group: "Go to",
+        label: "Study",
+        hint: `${MOD_KEY} 2`,
+        icon: <Library className="size-4" />,
+        keywords: "desk materials lecture notes slides library",
+        run: go(() => void navigate({ to: "/study" })),
+      },
+      {
+        id: "nav-assistant",
+        group: "Go to",
+        label: "Ask",
+        hint: `${MOD_KEY} 3`,
+        icon: <MessageSquare className="size-4" />,
+        keywords: "ai chat assistant jobs",
+        run: go(() => void navigate({ to: "/ask", search: {} })),
+      },
+      {
+        id: "nav-calendar",
+        group: "Go to",
+        label: "Calendar",
+        hint: `${MOD_KEY} 4`,
+        icon: <CalendarClock className="size-4" />,
+        keywords: "schedule timetable exam week month",
+        run: go(() => void navigate({ to: "/calendar" })),
+      },
+      {
+        id: "nav-courses",
+        group: "Go to",
+        label: "Courses & Grades",
+        hint: `${MOD_KEY} 5`,
+        icon: <BookOpen className="size-4" />,
+        keywords: "grades simulator",
+        run: go(() => void navigate({ to: "/courses" })),
+      },
+      {
+        id: "nav-degree",
+        group: "Go to",
+        label: "Degree & Transcript",
+        hint: `${MOD_KEY} 6`,
+        icon: <GraduationCap className="size-4" />,
+        keywords: "cgpa gpa audit transcript program",
+        run: go(() => void navigate({ to: "/degree" })),
+      },
+      {
+        id: "nav-inbox",
+        group: "Go to",
+        label: "Inbox",
+        hint: `${MOD_KEY} 7`,
+        icon: <Inbox className="size-4" />,
+        keywords: "changes approve review",
+        run: go(() => void navigate({ to: "/inbox", search: {} })),
+      },
+      {
+        id: "nav-settings",
+        group: "Go to",
+        label: "Settings",
+        hint: `${MOD_KEY} ,`,
+        icon: <Settings className="size-4" />,
+        keywords: "providers ai mcp data",
+        run: go(() => void navigate({ to: "/settings" })),
+      },
     ];
     for (const c of semester?.courses ?? []) {
       list.push({
@@ -294,16 +353,43 @@ export function CommandPalette() {
     const setTheme = (t: "dark" | "light" | "system") =>
       go(() => void updateSettings({ theme: t }).catch(() => undefined));
     list.push(
-      { id: "theme-dark", group: "Appearance", label: "Dark mode", hint: theme === "dark" ? "Current" : undefined, icon: <Moon className="size-4" />, keywords: "appearance theme", run: setTheme("dark") },
-      { id: "theme-light", group: "Appearance", label: "Light mode", hint: theme === "light" ? "Current" : undefined, icon: <Sun className="size-4" />, keywords: "appearance theme", run: setTheme("light") },
-      { id: "theme-system", group: "Appearance", label: "Match system mode", hint: theme === "system" ? "Current" : undefined, icon: <SunMoon className="size-4" />, keywords: "appearance theme auto", run: setTheme("system") },
+      {
+        id: "theme-dark",
+        group: "Appearance",
+        label: "Dark mode",
+        hint: theme === "dark" ? "Current" : undefined,
+        icon: <Moon className="size-4" />,
+        keywords: "appearance theme",
+        run: setTheme("dark"),
+      },
+      {
+        id: "theme-light",
+        group: "Appearance",
+        label: "Light mode",
+        hint: theme === "light" ? "Current" : undefined,
+        icon: <Sun className="size-4" />,
+        keywords: "appearance theme",
+        run: setTheme("light"),
+      },
+      {
+        id: "theme-system",
+        group: "Appearance",
+        label: "Match system mode",
+        hint: theme === "system" ? "Current" : undefined,
+        icon: <SunMoon className="size-4" />,
+        keywords: "appearance theme auto",
+        run: setTheme("system"),
+      },
     );
     for (const t of THEME_PRESETS) {
       list.push({
         id: `palette-${t.id}`,
         group: "Appearance",
         label: `${t.label} theme`,
-        hint: !settings?.themePackId && (settings?.themeId ?? "hayzen") === t.id ? "Current" : undefined,
+        hint:
+          !settings?.themePackId && (settings?.themeId ?? "hayzen") === t.id
+            ? "Current"
+            : undefined,
         icon: <Palette className="size-4" />,
         keywords: "appearance palette colour color",
         run: go(() => void updateSettings(stockPalettePatch(t.id)).catch(() => undefined)),
@@ -330,15 +416,52 @@ export function CommandPalette() {
       }
     }
     return list;
-  }, [semester?.courses, threads, currentThread, pinThread, requestRenameThread, now, mode, anyConnected, settings, exportCalendar, navigate, requestNewChat, setConnectOpen, setAddDialog, setPaletteOpen, syncAll, toggleSidebar, toggleSideView, openFlashcardsTab, updateSettings]);
+  }, [
+    semester?.courses,
+    threads,
+    currentThread,
+    pinThread,
+    requestRenameThread,
+    now,
+    mode,
+    anyConnected,
+    settings,
+    exportCalendar,
+    navigate,
+    requestNewChat,
+    setConnectOpen,
+    setAddDialog,
+    setPaletteOpen,
+    syncAll,
+    toggleSidebar,
+    toggleSideView,
+    openFlashcardsTab,
+    updateSettings,
+  ]);
 
   const results = useMemo(() => {
     const q = query.trim();
     const scored = commands
       .map((c) => ({ c, s: score(c, q) }))
       .filter((x) => x.s > 0)
-      .sort((a, b) => (q ? b.s - a.s : 0) || GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group));
+      .sort(
+        (a, b) =>
+          (q ? b.s - a.s : 0) || GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group),
+      );
     const out: Command[] = [];
+    // A command whose name starts with what was typed ("Calendar", "Add task") runs on Enter;
+    // anything else is a question for Hayzen.
+    const needle = q.toLowerCase();
+    const best = q
+      ? scored
+          .filter((x) => x.c.label.toLowerCase().startsWith(needle))
+          .sort(
+            (a, b) =>
+              a.c.label.length - b.c.label.length ||
+              GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group),
+          )[0]?.c
+      : undefined;
+    if (best) out.push({ ...best, group: "Best match" });
     if (q) {
       out.push({
         id: "ask",
@@ -352,11 +475,14 @@ export function CommandPalette() {
       });
     }
     let threadCount = 0;
-    const limited = q ? scored.slice(0, 24) : scored.filter((x) => x.c.group !== "Threads" || threadCount++ < 6);
+    const limited = q
+      ? scored.slice(0, 24)
+      : scored.filter((x) => x.c.group !== "Threads" || threadCount++ < 6);
     const grouped = [...limited].sort(
-      (a, b) => GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group) || (q ? b.s - a.s : 0),
+      (a, b) =>
+        GROUP_ORDER.indexOf(a.c.group) - GROUP_ORDER.indexOf(b.c.group) || (q ? b.s - a.s : 0),
     );
-    out.push(...grouped.map((x) => x.c));
+    out.push(...grouped.filter((x) => x.c !== best).map((x) => x.c));
     return out;
   }, [commands, query, navigate, setPaletteOpen]);
 
@@ -382,90 +508,112 @@ export function CommandPalette() {
 
   return (
     <>
-    <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-    <Dialog.Root open={paletteOpen} onOpenChange={setPaletteOpen}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-        <Dialog.Popup
-          aria-label="Command palette"
-          className="fixed left-1/2 top-[14vh] z-50 flex max-h-[min(560px,72vh)] w-[min(640px,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/20 outline-none"
-        >
-          <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5">
-            <Search className="size-4 flex-none text-muted-foreground" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Jump to a view, course or thread — or ask Hayzen…"
-              aria-label="Search commands"
-              className="h-12 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-            />
-            <Kbd>Esc</Kbd>
-          </div>
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <Dialog.Root open={paletteOpen} onOpenChange={setPaletteOpen}>
+        <Dialog.Portal>
+          <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
+          <Dialog.Popup
+            aria-label="Command palette"
+            className="fixed left-1/2 top-[14vh] z-50 flex max-h-[min(560px,72vh)] w-[min(640px,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/20 outline-none"
+          >
+            <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5">
+              <Search className="size-4 flex-none text-muted-foreground" />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder="Jump to a view, course or thread — or ask Hayzen…"
+                aria-label="Search commands"
+                className="h-12 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              />
+              <Kbd>Esc</Kbd>
+            </div>
 
-          <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label="Commands">
-            {results.length === 0 && (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matches.</p>
-            )}
-            {results.map((cmd, i) => {
-              const header = cmd.group !== lastGroup ? cmd.group : null;
-              lastGroup = cmd.group;
-              const selected = i === index;
-              return (
-                <div key={cmd.id}>
-                  {header && (
-                    <div className="px-2.5 pb-1 pt-2.5 text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {header}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    role="option"
-                    data-index={i}
-                    aria-selected={selected}
-                    onMouseMove={() => setIndex(i)}
-                    onClick={cmd.run}
-                    className={cx(
-                      "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
-                      selected ? "bg-accent text-accent-foreground" : "text-foreground/90",
-                      cmd.group === "Ask" && "text-primary",
+            <div
+              ref={listRef}
+              className="min-h-0 flex-1 overflow-y-auto p-1.5"
+              role="listbox"
+              aria-label="Commands"
+            >
+              {results.length === 0 && (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">No matches.</p>
+              )}
+              {results.map((cmd, i) => {
+                const header = cmd.group !== lastGroup ? cmd.group : null;
+                lastGroup = cmd.group;
+                const selected = i === index;
+                return (
+                  <div key={cmd.id}>
+                    {header && (
+                      <div className="px-2.5 pb-1 pt-2.5 text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {header}
+                      </div>
                     )}
-                  >
-                    <span className={cx("flex-none", cmd.group === "Ask" ? "text-primary" : "text-muted-foreground")}>
-                      {cmd.icon}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{cmd.label}</span>
-                    {cmd.hint && <span className="flex-none text-xs tabular-nums text-muted-foreground">{cmd.hint}</span>}
-                    {selected && <CornerDownLeft className="size-3.5 flex-none text-muted-foreground" />}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <button
+                      type="button"
+                      role="option"
+                      data-index={i}
+                      aria-selected={selected}
+                      onMouseMove={() => setIndex(i)}
+                      onClick={cmd.run}
+                      className={cx(
+                        "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
+                        selected ? "bg-accent text-accent-foreground" : "text-foreground/90",
+                        cmd.group === "Ask" && "text-primary",
+                      )}
+                    >
+                      <span
+                        className={cx(
+                          "flex-none",
+                          cmd.group === "Ask" ? "text-primary" : "text-muted-foreground",
+                        )}
+                      >
+                        {cmd.icon}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{cmd.label}</span>
+                      {cmd.hint && (
+                        <span className="flex-none text-xs tabular-nums text-muted-foreground">
+                          {cmd.hint}
+                        </span>
+                      )}
+                      {selected && (
+                        <CornerDownLeft className="size-3.5 flex-none text-muted-foreground" />
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
 
-          <div className="flex items-center gap-3 border-t border-border/70 bg-muted/30 px-3.5 py-2 text-[0.7rem] text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <KbdGroup>
-                <Kbd>↑</Kbd>
-                <Kbd>↓</Kbd>
-              </KbdGroup>
-              navigate
-            </span>
-            <span className="flex items-center gap-1">
-              <Kbd>↵</Kbd> run
-            </span>
-            <span className="ml-auto">Type a question to ask Hayzen</span>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+            <div className="flex items-center gap-3 border-t border-border/70 bg-muted/30 px-3.5 py-2 text-[0.7rem] text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <KbdGroup>
+                  <Kbd>↑</Kbd>
+                  <Kbd>↓</Kbd>
+                </KbdGroup>
+                navigate
+              </span>
+              <span className="flex items-center gap-1">
+                <Kbd>↵</Kbd> run
+              </span>
+              <span className="ml-auto">Type a question to ask Hayzen</span>
+            </div>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
     </>
   );
 }
 
 /** Every global shortcut in one sheet (Ctrl/⌘+/). */
-function ShortcutsDialog({ open, onOpenChange }: { readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+function ShortcutsDialog({
+  open,
+  onOpenChange,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
   const rows: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
     ["Search or ask anything", [MOD_KEY, "K"]],
     ["New chat", [MOD_KEY, "N"]],
@@ -488,10 +636,18 @@ function ShortcutsDialog({ open, onOpenChange }: { readonly open: boolean; reado
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Popup className="fixed left-1/2 top-[12vh] z-50 w-[min(440px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-lg/20 outline-none">
-          <Dialog.Title className="border-b border-border/70 px-4 py-3 text-sm font-semibold">Keyboard shortcuts</Dialog.Title>
+          <div className="flex items-center justify-between border-b border-border/70 py-2 pl-4 pr-2">
+            <Dialog.Title className="text-sm font-semibold">Keyboard shortcuts</Dialog.Title>
+            <Dialog.Close render={<Button size="icon-sm" variant="ghost" aria-label="Close" />}>
+              <X />
+            </Dialog.Close>
+          </div>
           <ul className="max-h-[65vh] divide-y divide-border/50 overflow-y-auto">
             {rows.map(([label, keys]) => (
-              <li key={label} className="flex items-center justify-between gap-4 px-4 py-2 text-[0.8125rem]">
+              <li
+                key={label}
+                className="flex items-center justify-between gap-4 px-4 py-2 text-[0.8125rem]"
+              >
                 <span className="text-foreground/90">{label}</span>
                 <KbdGroup>
                   {keys.map((k) => (

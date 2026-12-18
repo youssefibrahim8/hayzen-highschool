@@ -19,14 +19,26 @@ import {
 } from "./theme-pack.js";
 
 /** Named palettes, each with a light and a dark variant (like t3code's themes). */
-export const ThemeIdSchema = z.enum(["hayzen", "classic", "paper", "grove", "ocean", "ember", "iris", "rose"]);
+export const ThemeIdSchema = z.enum([
+  "hayzen",
+  "classic",
+  "paper",
+  "grove",
+  "ocean",
+  "ember",
+  "iris",
+  "rose",
+]);
 export type ThemeId = z.infer<typeof ThemeIdSchema>;
 
 // ── Theme packs (.hayzen-theme.json) ─────────────────────────────────────────
 // Untrusted data: see theme-pack.ts and SECURITY.md. @hayzen/core validateThemePack() is the same
 // check in plain TS for the renderer; core tests keep the two in agreement.
-const ThemeColorSchema = z.string().refine(isSafeThemeColor, "Colours must be #hex, rgb(), hsl() or oklch(), without alpha");
-const themeText = (max: number) => z.string().refine((v) => isSafeThemeText(v, max), `Plain text, at most ${max} characters`);
+const ThemeColorSchema = z
+  .string()
+  .refine(isSafeThemeColor, "Colours must be #hex, rgb(), hsl() or oklch(), without alpha");
+const themeText = (max: number) =>
+  z.string().refine((v) => isSafeThemeText(v, max), `Plain text, at most ${max} characters`);
 
 export const ThemePackTokensSchema = z.object({
   canvas: ThemeColorSchema,
@@ -53,7 +65,10 @@ export const ThemePackSchema = z
     light: ThemePackTokensSchema.optional(),
     dark: ThemePackTokensSchema.optional(),
     font: z
-      .object({ body: z.enum(THEME_BODY_FONTS).optional(), display: z.enum(THEME_DISPLAY_FONTS).optional() })
+      .object({
+        body: z.enum(THEME_BODY_FONTS).optional(),
+        display: z.enum(THEME_DISPLAY_FONTS).optional(),
+      })
       .optional(),
     radius: z.enum(THEME_RADII).optional(),
     border: z.enum(THEME_BORDERS).optional(),
@@ -61,7 +76,10 @@ export const ThemePackSchema = z
     effects: z.array(z.enum(THEME_EFFECTS)).max(THEME_PACK_LIMITS.effects).optional(),
     backdrop: z.enum(THEME_BACKDROPS).optional(),
   })
-  .refine((p) => p.light !== undefined || p.dark !== undefined, "A theme needs light or dark colours (or both)");
+  .refine(
+    (p) => p.light !== undefined || p.dark !== undefined,
+    "A theme needs light or dark colours (or both)",
+  );
 export type ThemePack = z.infer<typeof ThemePackSchema>;
 
 export const AppSettingsSchema = z.object({
@@ -75,7 +93,9 @@ export const AppSettingsSchema = z.object({
    */
   installedThemes: z
     .array(ThemePackSchema.nullable().catch(null))
-    .transform((list) => list.filter((t): t is ThemePack => t !== null).slice(0, THEME_PACK_MAX_INSTALLED))
+    .transform((list) =>
+      list.filter((t): t is ThemePack => t !== null).slice(0, THEME_PACK_MAX_INSTALLED),
+    )
     .catch([])
     .default([]),
   /** The installed theme pack in use, drawn over the palette; null means the stock palette. */
@@ -89,6 +109,7 @@ export const AppSettingsSchema = z.object({
   timezone: IanaTimezoneSchema.default("America/Toronto"),
   universityId: UniversityIdSchema.default("carleton"),
   mcpEnabled: z.boolean().default(false),
+  shareUsage: z.boolean().nullable().default(null),
   /** Set when the student finishes or skips first-run setup; null means setup has not been seen. */
   onboardingCompletedAt: z.string().datetime({ offset: true }).nullable().default(null),
 });
@@ -97,14 +118,20 @@ export type AppSettings = z.infer<typeof AppSettingsSchema>;
 /** Every field optional and, unlike `.partial()` in Zod 4, no defaults (or prefaults) filled in. */
 type PatchShape<T extends z.ZodRawShape> = {
   [K in keyof T]: z.ZodOptional<
-    T[K] extends z.ZodDefault<infer Inner> ? Inner : T[K] extends z.ZodPrefault<infer Inner> ? Inner : T[K]
+    T[K] extends z.ZodDefault<infer Inner>
+      ? Inner
+      : T[K] extends z.ZodPrefault<infer Inner>
+        ? Inner
+        : T[K]
   >;
 };
 function patchSchemaOf<T extends z.ZodRawShape>(shape: T): z.ZodObject<PatchShape<T>> {
   const out: Record<string, z.ZodType> = {};
   for (const [key, field] of Object.entries(shape)) {
     const inner =
-      field instanceof z.ZodDefault || field instanceof z.ZodPrefault ? (field.unwrap() as z.ZodType) : (field as z.ZodType);
+      field instanceof z.ZodDefault || field instanceof z.ZodPrefault
+        ? (field.unwrap() as z.ZodType)
+        : (field as z.ZodType);
     out[key] = inner.optional();
   }
   return z.object(out) as unknown as z.ZodObject<PatchShape<T>>;

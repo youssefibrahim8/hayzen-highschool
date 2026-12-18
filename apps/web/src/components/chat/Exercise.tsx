@@ -38,7 +38,9 @@ function Question({
   const result = retry ? undefined : saved;
   const current = result?.value ?? value;
   const multi = Array.isArray(q.answer) && q.answer.length > 1;
-  const key = Array.isArray(q.answer) ? q.answer.map((i) => q.options![i]).join(" · ") : String(q.answer);
+  const key = Array.isArray(q.answer)
+    ? q.answer.map((i) => q.options![i]).join(" · ")
+    : String(q.answer);
   const empty = Array.isArray(value)
     ? !value.length
     : !value.trim() || (typeof q.answer === "number" && !Number.isFinite(Number(value)));
@@ -141,7 +143,9 @@ function Question({
                     "Review this attempt, then give me a similar exercise with less help.\n" +
                       q.prompt +
                       "\nMy answer: " +
-                      (Array.isArray(current) ? current.map((i) => q.options?.[i]).join(", ") : current),
+                      (Array.isArray(current)
+                        ? current.map((i) => q.options?.[i]).join(", ")
+                        : current),
                   )
                 }
               >
@@ -164,7 +168,9 @@ function Sorting({ values }: { values: number[] }) {
     .split(/[,\s]+/)
     .map(Number);
   const rounds =
-    nums.length >= 2 && nums.length <= 16 && nums.every(Number.isFinite) ? sortingRounds(nums, method) : [];
+    nums.length >= 2 && nums.length <= 16 && nums.every(Number.isFinite)
+      ? sortingRounds(nums, method)
+      : [];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -200,7 +206,11 @@ function Sorting({ values }: { values: number[] }) {
             {rounds[round]?.map((n, i) => {
               const done =
                 round === rounds.length - 1 ||
-                (method === "Bubble" ? i >= nums.length - round : method === "Selection" ? i < round : i <= round);
+                (method === "Bubble"
+                  ? i >= nums.length - round
+                  : method === "Selection"
+                    ? i < round
+                    : i <= round);
               return (
                 <span
                   key={i}
@@ -231,7 +241,11 @@ function Sorting({ values }: { values: number[] }) {
             <span className="flex-1 text-center text-xs">
               Round {round}/{nums.length - 1}
             </span>
-            <button className={button} disabled={round >= nums.length - 1} onClick={() => go(round + 1)}>
+            <button
+              className={button}
+              disabled={round >= nums.length - 1}
+              onClick={() => go(round + 1)}
+            >
               Next round
             </button>
           </div>
@@ -303,11 +317,19 @@ export default function Exercise({
                     disabled={busy || done === m.sections}
                     onClick={() => save({ item, value: done + 1 })}
                   >
-                    {done === m.sections ? "Done" : m.sections === 1 ? "Mark covered" : "Finish section"}
+                    {done === m.sections
+                      ? "Done"
+                      : m.sections === 1
+                        ? "Mark covered"
+                        : "Finish section"}
                   </button>
                 </div>
               </div>
-              <progress className="block h-1.5 w-full accent-current" value={done} max={m.sections} />
+              <progress
+                className="block h-1.5 w-full accent-current"
+                value={done}
+                max={m.sections}
+              />
             </div>
           );
         })}
@@ -317,9 +339,11 @@ export default function Exercise({
             {records.filter((r) => r.correct).length} correct{" "}
             {records.filter((r) => r.correct !== undefined).length === b.questions.length &&
               "(" +
-                Math.round((1000 * records.filter((r) => r.correct).length) / b.questions.length) / 10 +
+                Math.round((1000 * records.filter((r) => r.correct).length) / b.questions.length) /
+                  10 +
                 "%)"}{" "}
-            · {records.filter((r) => r.correct !== undefined).length}/{b.questions.length} marked · practice only
+            · {records.filter((r) => r.correct !== undefined).length}/{b.questions.length} marked ·
+            practice only
           </p>
           {b.questions.map((q, i) => (
             <Question key={i} q={q} item={i} saved={entry(i)} save={save} busy={busy} r={r} />
@@ -333,7 +357,10 @@ export default function Exercise({
               {i + 1}. <Text text={s} r={r} />
             </div>
           ))}
-          <button className={button} onClick={() => reveal(count === b.steps.length ? 1 : count + 1)}>
+          <button
+            className={button}
+            onClick={() => reveal(count === b.steps.length ? 1 : count + 1)}
+          >
             {count === b.steps.length ? "Start over" : "Reveal next step"}
           </button>
         </>

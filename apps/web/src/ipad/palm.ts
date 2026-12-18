@@ -99,7 +99,12 @@ export function installPenTracker(): void {
 }
 
 /** Pointer events report a contact's diameter, touch events its radius. Unknown sizes aren't palms. */
-export function isPalmContact(c: { readonly width?: number; readonly height?: number; readonly radiusX?: number; readonly radiusY?: number }): boolean {
+export function isPalmContact(c: {
+  readonly width?: number;
+  readonly height?: number;
+  readonly radiusX?: number;
+  readonly radiusY?: number;
+}): boolean {
   const radius = Math.max((c.width ?? 0) / 2, (c.height ?? 0) / 2, c.radiusX ?? 0, c.radiusY ?? 0);
   return radius >= PALM_RADIUS;
 }
@@ -114,7 +119,10 @@ export interface TouchStart {
  * Where the page was before the hand started moving it, given the touches still on the glass when
  * the Pencil came down at `penAt`. Null when no touch landed recently enough to be that hand.
  */
-export function scrollBeforePalm(onGlass: Iterable<TouchStart>, penAt: number): { top: number; left: number } | null {
+export function scrollBeforePalm(
+  onGlass: Iterable<TouchStart>,
+  penAt: number,
+): { top: number; left: number } | null {
   let first: TouchStart | null = null;
   for (const t of onGlass) {
     if (penAt - t.at > PALM_LEAD_MS) continue;

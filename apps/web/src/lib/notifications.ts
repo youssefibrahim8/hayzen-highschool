@@ -4,7 +4,8 @@ import type { ClockTime, NotificationPrefs } from "@hayzen/contracts";
  * Same allowlist as `NOTIFICATION_ROUTE_PATTERN` in `@hayzen/contracts`, inlined here so the
  * browser bundle stays free of Zod. Checked in main, preload and renderer across the IPC boundary.
  */
-const NOTIFICATION_ROUTE = /^\/(?:today|calendar|inbox|settings|courses(?:\/[A-Za-z0-9_.:%-]{1,200})?)$/;
+const NOTIFICATION_ROUTE =
+  /^\/(?:today|calendar|inbox|settings|courses(?:\/[A-Za-z0-9_.:%-]{1,200})?)$/;
 
 export type NotificationRouteTarget =
   | { readonly to: "/today" | "/calendar" | "/inbox" | "/settings" | "/courses" }
@@ -56,7 +57,10 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
 
 export const MAX_DEADLINE_LEADS = 3;
 
-export const DEADLINE_LEAD_OPTIONS: ReadonlyArray<{ readonly minutes: number; readonly label: string }> = [
+export const DEADLINE_LEAD_OPTIONS: ReadonlyArray<{
+  readonly minutes: number;
+  readonly label: string;
+}> = [
   { minutes: 30, label: "30 min" },
   { minutes: 120, label: "2 hours" },
   { minutes: 1440, label: "1 day" },

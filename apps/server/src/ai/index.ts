@@ -1,4 +1,9 @@
-export { createAiService, buildSystemPrompt, providerKeySecret, type AiServiceDeps } from "./service.js";
+export {
+  createAiService,
+  buildSystemPrompt,
+  providerKeySecret,
+  type AiServiceDeps,
+} from "./service.js";
 export {
   createChatGptOAuth,
   openWithPlatformBrowser,

@@ -40,9 +40,13 @@ import {
   type UnaryMethodName,
 } from "~/rpc/client";
 import { setClockFormat } from "~/lib/format";
-import { OfflinePreviewTransport } from "~/rpc/offline";
 import { contextItemKey, MAX_CONTEXT_ITEMS, readFilePayload } from "~/lib/studyContext";
-import { activeThemePack, cacheThemePack, paintThemePack, readCachedThemePack } from "~/lib/themePacks";
+import {
+  activeThemePack,
+  cacheThemePack,
+  paintThemePack,
+  readCachedThemePack,
+} from "~/lib/themeRuntime";
 import { ensureThemeLayers, startThemeEffects } from "~/lib/themeEffects";
 
 export interface HayzenStore {
@@ -53,11 +57,12 @@ export interface HayzenStore {
   readonly semester: SemesterView | null;
   readonly loadError: string | null;
   readonly settings: AppSettings | null;
-  readonly syncProgress: SyncProgressEvent | null;
-  readonly syncLog: ReadonlyArray<SyncLogEntry>;
   readonly refresh: () => Promise<void>;
   /** Call a mutating method, then refresh the semester read model. */
-  readonly mutate: <M extends UnaryMethodName>(method: M, input?: RpcInput<M>) => Promise<RpcOutput<M>>;
+  readonly mutate: <M extends UnaryMethodName>(
+    method: M,
+    input?: RpcInput<M>,
+  ) => Promise<RpcOutput<M>>;
   readonly updateSettings: (patch: AppSettingsPatch) => Promise<void>;
   readonly retry: () => void;
   /** Recent Ask Hayzen threads, shared by the sidebar, palette and assistant. */
@@ -72,6 +77,11 @@ export interface HayzenStore {
   readonly signInAndSync: (universityId?: UniversityId) => Promise<SyncSummary | null>;
   readonly syncing: boolean;
   readonly lastSync: SyncOutcome | null;
+}
+
+export interface SyncProgressStore {
+  readonly syncProgress: SyncProgressEvent | null;
+  readonly syncLog: ReadonlyArray<SyncLogEntry>;
 }
 
 export interface SyncLogEntry {
@@ -91,12 +101,18 @@ export interface SyncSummary {
   readonly connections?: ReadonlyArray<Connection>;
 }
 
-export type SyncOutcome = { readonly ok: true; readonly summary: SyncSummary; readonly at: number } | { readonly ok: false; readonly message: string; readonly at: number };
+export type SyncOutcome =
+  | { readonly ok: true; readonly summary: SyncSummary; readonly at: number }
+  | { readonly ok: false; readonly message: string; readonly at: number };
 
 /** Which editor dialog is open: a new item when no id is given, otherwise that item. */
 export type EditorRequest =
   | { readonly kind: "task"; readonly taskId?: TaskId; readonly courseId?: CourseId }
-  | { readonly kind: "assessment"; readonly assessmentId?: AssessmentId; readonly courseId?: CourseId }
+  | {
+      readonly kind: "assessment";
+      readonly assessmentId?: AssessmentId;
+      readonly courseId?: CourseId;
+    }
   | { readonly kind: "course"; readonly courseId: CourseId };
 
 export type ResolvedTheme = "dark" | "light";
@@ -117,10 +133,17 @@ export interface Appearance {
   readonly contrast: AppSettings["contrast"];
   readonly textSize: AppSettings["textSize"];
 }
-const DEFAULT_APPEARANCE: Appearance = { themeId: "hayzen", contrast: "standard", textSize: "default" };
+const DEFAULT_APPEARANCE: Appearance = {
+  themeId: "hayzen",
+  contrast: "standard",
+  textSize: "default",
+};
 
 function systemTheme(): ResolvedTheme {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  return typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: light)").matches
+    ? "light"
+    : "dark";
 }
 
 /** The validated theme pack being painted, if any, and the last preference and palette applied. */
@@ -154,7 +177,8 @@ function applyPalette(): void {
   // Never set data-theme-id: t3code.css maps html[data-theme-id] to --app-theme-* vars Hayzen does not define.
   delete root.dataset.themeId;
   if (activePack) root.dataset.palette = "pack";
-  else if (lastAppearance.themeId === "hayzen" || lastAppearance.themeId === "classic") delete root.dataset.palette;
+  else if (lastAppearance.themeId === "hayzen" || lastAppearance.themeId === "classic")
+    delete root.dataset.palette;
   else root.dataset.palette = lastAppearance.themeId;
   // The folder look (styles/themes.css, the `folder:` variant) belongs to the stock palette only.
   root.toggleAttribute("data-folder", !activePack && lastAppearance.themeId === "hayzen");
@@ -184,6 +208,7 @@ export function applyThemePack(pack: ThemePack | null): void {
   cacheThemePack(activePack);
   applyPalette();
   applyTheme(lastPref);
+  if (activePack) startThemeEffects();
 }
 
 /** Called before first render: paint with the cached preference (dark by default). */
@@ -203,11 +228,11 @@ export function bootTheme(): void {
   } catch {
     // ignore
   }
-  ensureThemeLayers();
   activePack = readCachedThemePack();
+  if (activePack) ensureThemeLayers();
   applyAppearance(appearance);
   applyTheme(pref);
-  startThemeEffects();
+  if (activePack) startThemeEffects();
 }
 
 function readFlag(key: string, fallback: boolean): boolean {
@@ -319,7 +344,11 @@ export interface StudyStore {
   readonly setSideViewWidth: (width: number) => void;
   /** `reveal: false` only moves an already-open tab's page, without raising or restoring its window (iPad follow). */
   readonly openBrowser: (url?: string, universityId?: UniversityId) => void;
-  readonly openMaterialTab: (materialId: MaterialId, pageNumber?: number, options?: { readonly reveal?: boolean }) => void;
+  readonly openMaterialTab: (
+    materialId: MaterialId,
+    pageNumber?: number,
+    options?: { readonly reveal?: boolean },
+  ) => void;
   readonly openFlashcardsTab: (courseId?: CourseId) => void;
   readonly openEvidenceTab: (sourceId: SourceId) => void;
   readonly activateTab: (id: string | null) => void;
@@ -329,7 +358,13 @@ export interface StudyStore {
   readonly floatTab: (id: string, rect: WindowRect) => void;
   /** Puts a floating tab back in the Side View, as the shown tab. */
   readonly dockTab: (id: string) => void;
-  readonly setWindowRect: (id: string, rect: WindowRect, restore?: WindowRect, snapped?: "left" | "fill", restoreSnapped?: "left") => void;
+  readonly setWindowRect: (
+    id: string,
+    rect: WindowRect,
+    restore?: WindowRect,
+    snapped?: "left" | "fill",
+    restoreSnapped?: "left",
+  ) => void;
   readonly setWindowMinimized: (id: string, minimized: boolean) => void;
   /** Brings a window to the front, restoring it if minimized. */
   readonly raiseWindow: (id: string) => void;
@@ -353,17 +388,26 @@ export const SIDE_VIEW_MIN_WIDTH = 320;
 export const SIDE_VIEW_DEFAULT_WIDTH = 460;
 const SIDE_VIEW_WIDTH_KEY = "hayzen.sideView.width";
 
-const topZ = (windows: Readonly<Record<string, FloatingWindow>>) => Object.values(windows).reduce((z, w) => Math.max(z, w.z), 0);
+const topZ = (windows: Readonly<Record<string, FloatingWindow>>) =>
+  Object.values(windows).reduce((z, w) => Math.max(z, w.z), 0);
 
 /** The docked tab to show after the one at `index` leaves the Side View. */
-function nextDocked(tabs: ReadonlyArray<SideTab>, windows: Readonly<Record<string, FloatingWindow>>, index: number): string | null {
+function nextDocked(
+  tabs: ReadonlyArray<SideTab>,
+  windows: Readonly<Record<string, FloatingWindow>>,
+  index: number,
+): string | null {
   const after = tabs.slice(index).find((t) => !windows[t.id]);
-  const before = tabs.slice(0, index).reverse().find((t) => !windows[t.id]);
+  const before = tabs
+    .slice(0, index)
+    .reverse()
+    .find((t) => !windows[t.id]);
   return (after ?? before)?.id ?? null;
 }
 
 export function clampSideViewWidth(width: number): number {
-  const max = typeof window === "undefined" ? 1200 : Math.max(SIDE_VIEW_MIN_WIDTH, window.innerWidth - 380);
+  const max =
+    typeof window === "undefined" ? 1200 : Math.max(SIDE_VIEW_MIN_WIDTH, window.innerWidth - 380);
   return Math.round(Math.min(max, Math.max(SIDE_VIEW_MIN_WIDTH, width)));
 }
 
@@ -376,7 +420,12 @@ function readWidth(): number {
   }
 }
 
-function useStudyState(transport: RpcTransport, ready: boolean, semester: SemesterView | null, live: boolean): StudyStore {
+function useStudyState(
+  transport: RpcTransport,
+  ready: boolean,
+  semester: SemesterView | null,
+  live: boolean,
+): StudyStore {
   // ── Materials ──
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
   const [materialsLoaded, setMaterialsLoaded] = useState(false);
@@ -392,9 +441,22 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
   }, [transport]);
   const revision = semester?.revision;
   const origin = semester?.origin;
+  const lastLoadedMaterialsKey = useRef<string | null>(null);
   useEffect(() => {
-    if (ready) void reloadMaterials();
-  }, [ready, revision, origin, reloadMaterials]);
+    lastLoadedMaterialsKey.current = null;
+  }, [transport]);
+  useEffect(() => {
+    if (!ready) {
+      lastLoadedMaterialsKey.current = null;
+      return;
+    }
+    // Wait for initial semester to arrive on live connections so we don't fire materials.list twice at boot.
+    if (revision === undefined && live) return;
+    const key = `${origin ?? "init"}:${revision ?? 0}`;
+    if (lastLoadedMaterialsKey.current === key) return;
+    lastLoadedMaterialsKey.current = key;
+    void reloadMaterials();
+  }, [ready, live, revision, origin, reloadMaterials]);
 
   const importFiles = useCallback(
     async (files: ReadonlyArray<File>, courseId?: CourseId): Promise<ImportResult> => {
@@ -430,9 +492,18 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     activeTabId: null,
     windows: {},
   }));
-  const setSideViewOpen = useCallback((open: boolean) => setSideView((s) => ({ ...s, open, ...(open ? {} : { maximized: false }) })), []);
-  const toggleSideView = useCallback(() => setSideView((s) => ({ ...s, open: !s.open, maximized: s.open ? false : s.maximized })), []);
-  const setSideViewMaximized = useCallback((maximized: boolean) => setSideView((s) => ({ ...s, maximized, open: true })), []);
+  const setSideViewOpen = useCallback(
+    (open: boolean) => setSideView((s) => ({ ...s, open, ...(open ? {} : { maximized: false }) })),
+    [],
+  );
+  const toggleSideView = useCallback(
+    () => setSideView((s) => ({ ...s, open: !s.open, maximized: s.open ? false : s.maximized })),
+    [],
+  );
+  const setSideViewMaximized = useCallback(
+    (maximized: boolean) => setSideView((s) => ({ ...s, maximized, open: true })),
+    [],
+  );
   const setSideViewWidth = useCallback((width: number) => {
     const next = clampSideViewWidth(width);
     setSideView((s) => (s.width === next ? s : { ...s, width: next }));
@@ -452,43 +523,78 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
    * Focuses an existing tab matching `match`, or appends `make()`. A floating tab's window comes to
    * the front instead (or, with `reveal: false`, is only patched where it is).
    */
-  const upsertTab = useCallback((match: (t: SideTab) => boolean, make: () => SideTab, patch?: Partial<SideTab>, reveal = true) => {
-    setSideView((s) => {
-      const existing = s.tabs.find(match);
-      if (existing) {
-        const updated = patch ? ({ ...existing, ...patch } as SideTab) : existing;
-        const tabs = patch ? s.tabs.map((t) => (t.id === existing.id ? updated : t)) : s.tabs;
-        const win = s.windows[existing.id];
-        if (win) return { ...s, tabs, windows: reveal ? { ...s.windows, [existing.id]: { ...win, minimized: false, z: topZ(s.windows) + 1 } } : s.windows };
-        return { ...s, open: true, activeTabId: existing.id, tabs };
-      }
-      const tab = make();
-      return { ...s, open: true, activeTabId: tab.id, tabs: [...s.tabs, tab] };
-    });
-  }, []);
+  const upsertTab = useCallback(
+    (
+      match: (t: SideTab) => boolean,
+      make: () => SideTab,
+      patch?: Partial<SideTab>,
+      reveal = true,
+    ) => {
+      setSideView((s) => {
+        const existing = s.tabs.find(match);
+        if (existing) {
+          const updated = patch ? ({ ...existing, ...patch } as SideTab) : existing;
+          const tabs = patch ? s.tabs.map((t) => (t.id === existing.id ? updated : t)) : s.tabs;
+          const win = s.windows[existing.id];
+          if (win)
+            return {
+              ...s,
+              tabs,
+              windows: reveal
+                ? {
+                    ...s.windows,
+                    [existing.id]: { ...win, minimized: false, z: topZ(s.windows) + 1 },
+                  }
+                : s.windows,
+            };
+          return { ...s, open: true, activeTabId: existing.id, tabs };
+        }
+        const tab = make();
+        return { ...s, open: true, activeTabId: tab.id, tabs: [...s.tabs, tab] };
+      });
+    },
+    [],
+  );
 
-  const openBrowser = useCallback((url?: string, universityId?: UniversityId) => {
-    const id = "browser:" + crypto.randomUUID();
-    upsertTab(t => !!url && t.kind === "browser" && t.url === url && t.universityId === universityId,
-      () => ({id, kind:"browser", title:"Browser", url, universityId}));
-  }, [upsertTab]);
-  useEffect(() => window.hayzen?.onBrowser?.(state => {
-    setSideView(s => {
-      const current = s.tabs.find(t => t.id === state.id);
-      if (!current && state.agent) {
-        const tab: SideTab = {id:state.id,kind:"browser",title:state.title};
-        return {...s, open:true, activeTabId:tab.id, tabs:[...s.tabs,tab]};
-      }
-      if (!current || current.title === state.title) return s;
-      return {...s,tabs:s.tabs.map(t => t === current ? {...t,title:state.title} : t)};
-    });
-  }), []);
+  const openBrowser = useCallback(
+    (url?: string, universityId?: UniversityId) => {
+      const id = "browser:" + crypto.randomUUID();
+      upsertTab(
+        (t) => !!url && t.kind === "browser" && t.url === url && t.universityId === universityId,
+        () => ({ id, kind: "browser", title: "Browser", url, universityId }),
+      );
+    },
+    [upsertTab],
+  );
+  useEffect(
+    () =>
+      window.hayzen?.onBrowser?.((state) => {
+        setSideView((s) => {
+          const current = s.tabs.find((t) => t.id === state.id);
+          if (!current && state.agent) {
+            const tab: SideTab = { id: state.id, kind: "browser", title: state.title };
+            return { ...s, open: true, activeTabId: tab.id, tabs: [...s.tabs, tab] };
+          }
+          if (!current || current.title === state.title) return s;
+          return {
+            ...s,
+            tabs: s.tabs.map((t) => (t === current ? { ...t, title: state.title } : t)),
+          };
+        });
+      }),
+    [],
+  );
   const openMaterialTab = useCallback(
     (materialId: MaterialId, pageNumber?: number, options?: { readonly reveal?: boolean }) => {
       const mat = materialsRef.current.find((m) => m.id === materialId);
       if (mat?.mimeType === "application/vnd.hayzen.link" && mat.remoteUrl) {
-        const universityId = semesterRef.current?.courses.find(c => c.id === mat.courseId)?.universityId;
-        openBrowser(mat.remoteUrl, new URL(mat.remoteUrl).pathname.startsWith("/d2l/") ? universityId : undefined);
+        const universityId = semesterRef.current?.courses.find(
+          (c) => c.id === mat.courseId,
+        )?.universityId;
+        openBrowser(
+          mat.remoteUrl,
+          new URL(mat.remoteUrl).pathname.startsWith("/d2l/") ? universityId : undefined,
+        );
         return;
       }
       upsertTab(
@@ -510,7 +616,12 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     (courseId?: CourseId) => {
       upsertTab(
         (t) => t.kind === "flashcards",
-        () => ({ id: "flashcards", kind: "flashcards", title: "Flashcards", ...(courseId ? { courseId } : {}) }),
+        () => ({
+          id: "flashcards",
+          kind: "flashcards",
+          title: "Flashcards",
+          ...(courseId ? { courseId } : {}),
+        }),
         courseId ? { courseId } : undefined,
       );
     },
@@ -521,24 +632,40 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
       const src = semesterRef.current?.sources.find((x) => x.id === sourceId);
       upsertTab(
         (t) => t.kind === "evidence" && t.sourceId === sourceId,
-        () => ({ id: `evidence:${sourceId}`, kind: "evidence", title: src?.title ?? "Evidence", sourceId }),
+        () => ({
+          id: `evidence:${sourceId}`,
+          kind: "evidence",
+          title: src?.title ?? "Evidence",
+          sourceId,
+        }),
       );
     },
     [upsertTab],
   );
   const activateTab = useCallback(
-    (id: string | null) => setSideView((s) => (id === null || (s.tabs.some((t) => t.id === id) && !s.windows[id]) ? { ...s, activeTabId: id, open: true } : s)),
+    (id: string | null) =>
+      setSideView((s) =>
+        id === null || (s.tabs.some((t) => t.id === id) && !s.windows[id])
+          ? { ...s, activeTabId: id, open: true }
+          : s,
+      ),
     [],
   );
   const closeTab = useCallback((id: string) => {
-    if (/^(browser|research):/.test(id)) void window.hayzen?.browser?.({id,action:"close"});
+    if (/^(browser|research):/.test(id)) void window.hayzen?.browser?.({ id, action: "close" });
     setSideView((s) => {
       const index = s.tabs.findIndex((t) => t.id === id);
       if (index < 0) return s;
       const tabs = s.tabs.filter((t) => t.id !== id);
       const { [id]: _closed, ...windows } = s.windows;
       const activeTabId = s.activeTabId === id ? nextDocked(tabs, windows, index) : s.activeTabId;
-      return { ...s, tabs, windows, activeTabId, ...(tabs.length === 0 ? { maximized: false } : {}) };
+      return {
+        ...s,
+        tabs,
+        windows,
+        activeTabId,
+        ...(tabs.length === 0 ? { maximized: false } : {}),
+      };
     });
   }, []);
   const floatTab = useCallback((id: string, rect: WindowRect) => {
@@ -557,17 +684,37 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
       return { ...s, windows, activeTabId: id, open: true };
     });
   }, []);
-  const setWindowRect = useCallback((id: string, rect: WindowRect, restore?: WindowRect, snapped?: "left" | "fill", restoreSnapped?: "left") => {
-    setSideView((s) => {
-      const win = s.windows[id];
-      return win ? { ...s, windows: { ...s.windows, [id]: { ...win, rect, restore, snapped, restoreSnapped } } } : s;
-    });
-  }, []);
+  const setWindowRect = useCallback(
+    (
+      id: string,
+      rect: WindowRect,
+      restore?: WindowRect,
+      snapped?: "left" | "fill",
+      restoreSnapped?: "left",
+    ) => {
+      setSideView((s) => {
+        const win = s.windows[id];
+        return win
+          ? {
+              ...s,
+              windows: { ...s.windows, [id]: { ...win, rect, restore, snapped, restoreSnapped } },
+            }
+          : s;
+      });
+    },
+    [],
+  );
   const setWindowMinimized = useCallback((id: string, minimized: boolean) => {
     setSideView((s) => {
       const win = s.windows[id];
       if (!win || win.minimized === minimized) return s;
-      return { ...s, windows: { ...s.windows, [id]: { ...win, minimized, ...(minimized ? {} : { z: topZ(s.windows) + 1 }) } } };
+      return {
+        ...s,
+        windows: {
+          ...s.windows,
+          [id]: { ...win, minimized, ...(minimized ? {} : { z: topZ(s.windows) + 1 }) },
+        },
+      };
     });
   }, []);
   const raiseWindow = useCallback((id: string) => {
@@ -580,7 +727,12 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     });
   }, []);
   const setTabPage = useCallback((id: string, pageNumber: number) => {
-    setSideView((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === id && t.pageNumber !== pageNumber ? { ...t, pageNumber } : t)) }));
+    setSideView((s) => ({
+      ...s,
+      tabs: s.tabs.map((t) =>
+        t.id === id && t.pageNumber !== pageNumber ? { ...t, pageNumber } : t,
+      ),
+    }));
   }, []);
 
   // Keep material tab titles in sync with renamed / late-loaded materials.
@@ -612,7 +764,10 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
     setComposerContext(next);
     return true;
   }, []);
-  const removeContextItem = useCallback((key: string) => setComposerContext((c) => c.filter((x) => contextItemKey(x) !== key)), []);
+  const removeContextItem = useCallback(
+    (key: string) => setComposerContext((c) => c.filter((x) => contextItemKey(x) !== key)),
+    [],
+  );
   const clearContextItems = useCallback(() => setComposerContext([]), []);
   const [composerFocusNonce, setComposerFocusNonce] = useState(0);
   const requestComposerFocus = useCallback(() => setComposerFocusNonce((n) => n + 1), []);
@@ -704,24 +859,50 @@ function useStudyState(transport: RpcTransport, ready: boolean, semester: Semest
 }
 
 const StoreContext = createContext<HayzenStore | null>(null);
+const SyncProgressContext = createContext<SyncProgressStore>({ syncProgress: null, syncLog: [] });
 const UiContext = createContext<UiStore | null>(null);
 const StudyContext = createContext<StudyStore | null>(null);
 const NowContext = createContext<Date>(new Date());
+
+/**
+ * Isolated 30s clock provider so timer ticks never re-render HayzenProvider or useStudyState,
+ * and pause while the window is hidden.
+ */
+function NowProvider({ children }: { readonly children: ReactNode }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => {
+      if (!document.hidden) setNow(new Date());
+    };
+    const t = setInterval(tick, 30_000);
+    const onVisible = () => {
+      if (!document.hidden) setNow(new Date());
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+  return <NowContext.Provider value={now}>{children}</NowContext.Provider>;
+}
 
 function createInitialTransport(): RpcTransport {
   const resolver = detectEndpointResolver();
   if (resolver) {
     return new LiveRpcClient(resolver);
   }
-  // No bridge and no configured URL. Only a local `vite dev` preview may fall back to demo data.
-  if (import.meta.env.DEV) return new OfflinePreviewTransport();
   return new LiveRpcClient(() => Promise.reject(new Error("unconfigured")));
 }
 
 export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   const [transport, setTransport] = useState<RpcTransport>(createInitialTransport);
   const [status, setStatus] = useState<TransportStatus>(() =>
-    transport.mode === "offline" || detectEndpointResolver() ? transport.status : { kind: "unconfigured" },
+    transport.mode === "offline" || detectEndpointResolver()
+      ? transport.status
+      : import.meta.env.DEV
+        ? { kind: "connecting", attempt: 0 }
+        : { kind: "unconfigured" },
   );
   const [semester, setSemester] = useState<SemesterView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -733,14 +914,23 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   const semesterRef = useRef<SemesterView | null>(null);
   semesterRef.current = semester;
 
-  // ── Status tracking (+ dev-only fallback to Offline preview if no server ever answered) ──
+  // ── Status tracking (+ dev-only lazy fallback to Offline preview if no server ever answered) ──
   useEffect(() => {
     if (transport.mode === "offline") return;
+    let alive = true;
+    const loadOffline = () => {
+      void import("~/rpc/offline").then(({ OfflinePreviewTransport }) => {
+        if (alive) setTransport(new OfflinePreviewTransport());
+      });
+    };
     const live = transport as LiveRpcClient;
     if (!detectEndpointResolver()) {
       live.stop();
-      setStatus({ kind: "unconfigured" });
-      return;
+      if (import.meta.env.DEV) loadOffline();
+      else setStatus({ kind: "unconfigured" });
+      return () => {
+        alive = false;
+      };
     }
     const off = live.onStatus((s) => {
       if (s.kind === "open") everOpened.current = true;
@@ -751,13 +941,14 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
         s.kind === "reconnecting"
       ) {
         live.stop();
-        setTransport(new OfflinePreviewTransport());
+        loadOffline();
         return;
       }
       setStatus(s);
     });
     live.start();
     return () => {
+      alive = false;
       off();
       live.stop();
     };
@@ -766,30 +957,56 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   // ── Semester read model: coalesced refreshes ──
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
-  const refresh = useCallback((): Promise<void> => {
-    if (inflight.current) {
-      again.current = true;
+  const lastFetchedRevision = useRef<{ revision: number; origin: SemesterView["origin"] } | null>(
+    null,
+  );
+  const refresh = useCallback(
+    (hint?: { revision: number; origin: SemesterView["origin"] }): Promise<void> => {
+      if (
+        hint &&
+        lastFetchedRevision.current &&
+        lastFetchedRevision.current.revision === hint.revision &&
+        lastFetchedRevision.current.origin === hint.origin
+      ) {
+        return inflight.current ?? Promise.resolve();
+      }
+      if (inflight.current) {
+        again.current = true;
+        return inflight.current;
+      }
+      const run = async (): Promise<void> => {
+        do {
+          again.current = false;
+          try {
+            const next = await transport.call("semester.get");
+            lastFetchedRevision.current = { revision: next.revision, origin: next.origin };
+            setSemester((prev) =>
+              prev &&
+              prev.revision === next.revision &&
+              prev.origin === next.origin &&
+              !again.current
+                ? prev
+                : next,
+            );
+            setLoadError(null);
+          } catch (err) {
+            setLoadError(errorMessage(err));
+          }
+        } while (again.current);
+      };
+      inflight.current = run().finally(() => {
+        inflight.current = null;
+      });
       return inflight.current;
-    }
-    const run = async (): Promise<void> => {
-      do {
-        again.current = false;
-        try {
-          const next = await transport.call("semester.get");
-          setSemester((prev) => (prev && prev.revision === next.revision && prev.origin === next.origin && !again.current ? prev : next));
-          setLoadError(null);
-        } catch (err) {
-          setLoadError(errorMessage(err));
-        }
-      } while (again.current);
-    };
-    inflight.current = run().finally(() => {
-      inflight.current = null;
-    });
-    return inflight.current;
-  }, [transport]);
+    },
+    [transport],
+  );
 
   const ready = transport.mode === "offline" || status.kind === "open";
+
+  useEffect(() => {
+    lastFetchedRevision.current = null;
+  }, [transport, ready]);
 
   useEffect(() => {
     if (!ready) return;
@@ -800,7 +1017,9 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     const offRevision = transport.subscribe("semester.subscribe", {}, (evt) => {
       const prev = semesterRef.current;
-      if (!prev || evt.revision !== prev.revision || evt.origin !== prev.origin) void refresh();
+      if (!prev || evt.revision !== prev.revision || evt.origin !== prev.origin) {
+        void refresh({ revision: evt.revision, origin: evt.origin });
+      }
     });
     const offSync = transport.subscribe("sync.progress", {}, (evt) => {
       setSyncProgress(evt);
@@ -819,7 +1038,8 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
           return [...prev.slice(-39), entry];
         });
       }
-      if (evt.phase === "done" || evt.phase === "error" || evt.phase === "needs_reauth") void refresh();
+      if (evt.phase === "done" || evt.phase === "error" || evt.phase === "needs_reauth")
+        void refresh();
     });
     return () => {
       offRevision();
@@ -847,7 +1067,15 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   const installedThemes = settings?.installedThemes;
   const themePackId = settings?.themePackId;
   const themePackJson = useMemo(
-    () => (settingsLoaded ? JSON.stringify(activeThemePack({ installedThemes: installedThemes ?? [], themePackId: themePackId ?? null })) : null),
+    () =>
+      settingsLoaded
+        ? JSON.stringify(
+            activeThemePack({
+              installedThemes: installedThemes ?? [],
+              themePackId: themePackId ?? null,
+            }),
+          )
+        : null,
     [settingsLoaded, installedThemes, themePackId],
   );
   useEffect(() => {
@@ -874,7 +1102,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     return [...list].sort((a, b) => {
       const ap = a.pinnedAt ? Date.parse(a.pinnedAt) : 0;
       const bp = b.pinnedAt ? Date.parse(b.pinnedAt) : 0;
-      if ((ap > 0) !== (bp > 0)) return bp > 0 ? 1 : -1;
+      if (ap > 0 !== bp > 0) return bp > 0 ? 1 : -1;
       if (ap !== bp) return bp - ap;
       return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
     });
@@ -975,8 +1203,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       try {
         summary = await runSyncOnce();
       } catch (err) {
-        const needsReauth =
-          err instanceof HayzenRpcError && err.code === "Unauthorized";
+        const needsReauth = err instanceof HayzenRpcError && err.code === "Unauthorized";
         if (!needsReauth || transport.mode !== "live") throw err;
         // Seamless auto-reauth: if SSO expired mid-session, pop open the university login window once
         // and automatically resume syncing as soon as the student signs in.
@@ -987,14 +1214,17 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
           done: 0,
           total: 1,
         });
-        const conn = await transport.call("brightspace.connect", {
-          ...(settings?.universityId ? { universityId: settings.universityId } : {}),
-        });
+        const conn = await transport.call(
+          "brightspace.connect",
+          settings?.universityId ? { universityId: settings.universityId } : {},
+        );
         if (conn.state !== "connected") throw err;
         setSyncLog([]);
         summary = await runSyncOnce();
       }
-      const failed = (summary.connections ?? []).filter((c) => c.state === "error" || c.state === "needs_reauth");
+      const failed = (summary.connections ?? []).filter(
+        (c) => c.state === "error" || c.state === "needs_reauth",
+      );
       const succeeded = (summary.connections ?? []).some((c) => c.state === "connected");
       if (failed.length > 0 && !succeeded) {
         setLastSync({
@@ -1019,9 +1249,10 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   const signInAndSync = useCallback(
     async (universityId?: UniversityId): Promise<SyncSummary | null> => {
       const targetUni = universityId ?? settings?.universityId;
-      const conn = await transport.call("brightspace.connect", {
-        ...(targetUni ? { universityId: targetUni } : {}),
-      });
+      const conn = await transport.call(
+        "brightspace.connect",
+        targetUni ? { universityId: targetUni } : {},
+      );
       await refresh();
       if (conn.state !== "connected") return null;
       return syncAll();
@@ -1045,14 +1276,16 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       setSettings((prev) => {
         if (!prev) return prev;
         const next: AppSettings = { ...prev };
-        for (const [k, v] of Object.entries(patch)) if (v !== undefined) (next as Record<string, unknown>)[k] = v;
+        for (const [k, v] of Object.entries(patch))
+          if (v !== undefined) (next as Record<string, unknown>)[k] = v;
         return next;
       });
       try {
         const updated = await transport.call("settings.update", patch);
         if (seq === settingsReqSeq.current) setSettings(updated);
       } catch (err) {
-        if (seq === settingsReqSeq.current) transport.call("settings.get").then(setSettings, () => undefined);
+        if (seq === settingsReqSeq.current)
+          transport.call("settings.get").then(setSettings, () => undefined);
         throw err;
       }
     },
@@ -1062,13 +1295,21 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   // The old single "paper" theme is now light mode + the Paper palette.
   const legacyPaper = settings?.theme === "paper";
   useEffect(() => {
-    if (legacyPaper) void updateSettings({ theme: "light", themeId: "paper" }).catch(() => undefined);
+    if (legacyPaper)
+      void updateSettings({ theme: "light", themeId: "paper" }).catch(() => undefined);
   }, [legacyPaper, updateSettings]);
 
   const retry = useCallback(() => {
-    if (transport instanceof LiveRpcClient) transport.retryNow();
+    // An open socket with a failed load needs the load retried, not a reconnect (retryNow is a no-op while open).
+    if (transport instanceof LiveRpcClient && transport.status.kind !== "open")
+      transport.retryNow();
     else void refresh();
   }, [transport, refresh]);
+
+  const syncProgressValue = useMemo<SyncProgressStore>(
+    () => ({ syncProgress, syncLog }),
+    [syncProgress, syncLog],
+  );
 
   const value = useMemo<HayzenStore>(
     () => ({
@@ -1078,8 +1319,6 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       semester,
       loadError,
       settings,
-      syncProgress,
-      syncLog,
       refresh,
       mutate,
       updateSettings,
@@ -1100,8 +1339,6 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       semester,
       loadError,
       settings,
-      syncProgress,
-      syncLog,
       refresh,
       mutate,
       updateSettings,
@@ -1119,10 +1356,17 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   );
 
   // ── Study workspace (materials, Side View, composer chips, live annotations) ──
-  const study = useStudyState(transport, ready, semester, transport.mode === "live" && status.kind === "open");
+  const study = useStudyState(
+    transport,
+    ready,
+    semester,
+    transport.mode === "live" && status.kind === "open",
+  );
 
   // ── UI-only state ──
-  const activeSideTab = study.sideView.open ? study.sideView.tabs.find((t) => t.id === study.sideView.activeTabId) : undefined;
+  const activeSideTab = study.sideView.open
+    ? study.sideView.tabs.find((t) => t.id === study.sideView.activeTabId)
+    : undefined;
   const evidenceId = activeSideTab?.kind === "evidence" ? (activeSideTab.sourceId ?? null) : null;
   const { openEvidenceTab, closeTab } = study;
   const openEvidence = useCallback((id: SourceId) => openEvidenceTab(id), [openEvidenceTab]);
@@ -1132,7 +1376,8 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   const [connectOpen, setConnectOpen] = useState(false);
   const [addDialog, setAddDialogState] = useState<EditorRequest | null>(null);
   const setAddDialog = useCallback(
-    (which: "task" | "assessment" | EditorRequest | null) => setAddDialogState(typeof which === "string" ? { kind: which } : which),
+    (which: "task" | "assessment" | EditorRequest | null) =>
+      setAddDialogState(typeof which === "string" ? { kind: which } : which),
     [],
   );
   const [sidebarOpen, setSidebarOpenState] = useState(() =>
@@ -1140,7 +1385,10 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newChatNonce, setNewChatNonce] = useState(0);
-  const [renameThreadRequest, setRenameThreadRequest] = useState<{ readonly threadId: ThreadId; readonly nonce: number } | null>(null);
+  const [renameThreadRequest, setRenameThreadRequest] = useState<{
+    readonly threadId: ThreadId;
+    readonly nonce: number;
+  } | null>(null);
   const setSidebarOpen = useCallback((open: boolean) => {
     setSidebarOpenState(open);
     writeFlag("hayzen.sidebar", open);
@@ -1178,30 +1426,33 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       renameThreadRequest,
       requestRenameThread,
     }),
-    [evidenceId, openEvidence, closeEvidence, connectOpen, addDialog, setAddDialog, sidebarOpen, setSidebarOpen, toggleSidebar, paletteOpen, newChatNonce, requestNewChat, renameThreadRequest, requestRenameThread],
+    [
+      evidenceId,
+      openEvidence,
+      closeEvidence,
+      connectOpen,
+      addDialog,
+      setAddDialog,
+      sidebarOpen,
+      setSidebarOpen,
+      toggleSidebar,
+      paletteOpen,
+      newChatNonce,
+      requestNewChat,
+      renameThreadRequest,
+      requestRenameThread,
+    ],
   );
-
-  // ── Clock: one tick per 30s keeps "in progress" / "due today" honest. ──
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 30_000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") setNow(new Date());
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
 
   return (
     <StoreContext.Provider value={value}>
-      <UiContext.Provider value={ui}>
-        <StudyContext.Provider value={study}>
-          <NowContext.Provider value={now}>{children}</NowContext.Provider>
-        </StudyContext.Provider>
-      </UiContext.Provider>
+      <SyncProgressContext.Provider value={syncProgressValue}>
+        <UiContext.Provider value={ui}>
+          <StudyContext.Provider value={study}>
+            <NowProvider>{children}</NowProvider>
+          </StudyContext.Provider>
+        </UiContext.Provider>
+      </SyncProgressContext.Provider>
     </StoreContext.Provider>
   );
 }
@@ -1210,6 +1461,10 @@ export function useHayzen(): HayzenStore {
   const ctx = useContext(StoreContext);
   if (!ctx) throw new Error("useHayzen must be used inside <HayzenProvider>");
   return ctx;
+}
+
+export function useSyncProgress(): SyncProgressStore {
+  return useContext(SyncProgressContext);
 }
 
 export function useUi(): UiStore {
@@ -1226,7 +1481,8 @@ export function useStudy(): StudyStore {
 
 /** The light/dark appearance actually on screen (System resolved), kept live. */
 export function useResolvedTheme(): ResolvedTheme {
-  const read = (): ResolvedTheme => (document.documentElement.classList.contains("dark") ? "dark" : "light");
+  const read = (): ResolvedTheme =>
+    document.documentElement.classList.contains("dark") ? "dark" : "light";
   const [theme, setTheme] = useState<ResolvedTheme>(read);
   useEffect(() => {
     const obs = new MutationObserver(() => setTheme(read()));

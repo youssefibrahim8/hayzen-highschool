@@ -54,7 +54,10 @@ export const SaveProviderInputSchema = z.object({
   baseUrl: z
     .string()
     .max(500)
-    .refine((v) => v.trim() === "" || isValidHttpUrl(v.trim()), "baseUrl must be an http:// or https:// URL")
+    .refine(
+      (v) => v.trim() === "" || isValidHttpUrl(v.trim()),
+      "baseUrl must be an http:// or https:// URL",
+    )
     .optional(),
 });
 export type SaveProviderInput = z.infer<typeof SaveProviderInputSchema>;
@@ -85,11 +88,18 @@ export const ChatMessageSchema = z.object({
   /** The student stopped this answer part-way; `content` is what arrived before the stop. */
   stopped: z.boolean().optional(),
   study: StudyStateSchema.optional(),
-  usage: z.object({
-    input: z.number().int().nonnegative().optional(), output: z.number().int().nonnegative().optional(),
-    images: z.number().int().nonnegative(), imageTokens: z.number().int().nonnegative().optional(),
-    effort: ReasoningEffortSchema.optional(), toolErrors: z.number().int().nonnegative(),
-  }).optional(),
+  usage: z
+    .object({
+      input: z.number().int().nonnegative().optional(),
+      output: z.number().int().nonnegative().optional(),
+      images: z.number().int().nonnegative(),
+      imageTokens: z.number().int().nonnegative().optional(),
+      cached: z.number().int().nonnegative().optional(),
+      reasoning: z.number().int().nonnegative().optional(),
+      effort: ReasoningEffortSchema.optional(),
+      toolErrors: z.number().int().nonnegative(),
+    })
+    .optional(),
   createdAt: z.string().datetime({ offset: true }),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;

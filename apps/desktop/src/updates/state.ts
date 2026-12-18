@@ -28,7 +28,8 @@ export function getDisabledReason(args: {
 }): string | null {
   if (!args.isPackaged) return "Updates are only available in installed builds of Hayzen.";
   if (!args.hasFeedConfig) return "This build has no update feed, so it can't update itself.";
-  if (args.disabledByEnv) return "Updates are turned off by the HAYZEN_DISABLE_AUTO_UPDATE setting.";
+  if (args.disabledByEnv)
+    return "Updates are turned off by the HAYZEN_DISABLE_AUTO_UPDATE setting.";
   if (args.platform === "linux" && !args.isAppImage && !args.isDeb) {
     return "On Linux, automatic updates need the AppImage or .deb install.";
   }
@@ -100,12 +101,23 @@ export function onNoUpdate(s: DesktopUpdateState, at: string): DesktopUpdateStat
   };
 }
 
-export function onCheckFailure(s: DesktopUpdateState, message: string, at: string): DesktopUpdateState {
+export function onCheckFailure(
+  s: DesktopUpdateState,
+  message: string,
+  at: string,
+): DesktopUpdateState {
   return { ...s, status: "error", message, checkedAt: at, errorContext: "check", canRetry: true };
 }
 
 export function onDownloadStart(s: DesktopUpdateState): DesktopUpdateState {
-  return { ...s, status: "downloading", downloadPercent: 0, message: null, errorContext: null, canRetry: false };
+  return {
+    ...s,
+    status: "downloading",
+    downloadPercent: 0,
+    message: null,
+    errorContext: null,
+    canRetry: false,
+  };
 }
 
 export function onDownloadProgress(s: DesktopUpdateState, percent: number): DesktopUpdateState {
@@ -116,7 +128,9 @@ export function onDownloadProgress(s: DesktopUpdateState, percent: number): Desk
 /** Progress events fire many times a second; only tell the renderer about each new 10% step. */
 export function shouldBroadcastProgress(current: DesktopUpdateState, nextPercent: number): boolean {
   if (current.status !== "downloading" || current.downloadPercent === null) return true;
-  return Math.floor(current.downloadPercent / 10) !== Math.floor(nextPercent / 10) || nextPercent >= 100;
+  return (
+    Math.floor(current.downloadPercent / 10) !== Math.floor(nextPercent / 10) || nextPercent >= 100
+  );
 }
 
 export function onDownloadComplete(s: DesktopUpdateState, version: string): DesktopUpdateState {
@@ -147,7 +161,10 @@ export function onInstallFailure(s: DesktopUpdateState, message: string): Deskto
   return { ...s, status: "downloaded", message, errorContext: "install", canRetry: true };
 }
 
-export function onChannelChange(s: DesktopUpdateState, channel: DesktopUpdateChannel): DesktopUpdateState {
+export function onChannelChange(
+  s: DesktopUpdateState,
+  channel: DesktopUpdateChannel,
+): DesktopUpdateState {
   return {
     ...s,
     channel,
@@ -170,7 +187,10 @@ export function redactMessage(raw: unknown): string {
     firstLine
       .replace(/\b(?:https?|file):\/\/[^\s"'<>]+/gi, "[url]")
       .replace(/\b(?:Bearer|Basic|token)\s+[^\s,;]+/gi, "[credential]")
-      .replace(/\b[\w-]*(?:token|password|secret|api[_-]?key)[\w-]*\s*[:=]\s*[^\s,;]+/gi, "[credential]")
+      .replace(
+        /\b[\w-]*(?:token|password|secret|api[_-]?key)[\w-]*\s*[:=]\s*[^\s,;]+/gi,
+        "[credential]",
+      )
       .slice(0, 300) || "Unknown error"
   );
 }
@@ -184,10 +204,15 @@ export function parseGithubFeed(appUpdateYml: string): { owner: string; repo: st
   }
   if (entries.provider !== "github" || !entries.owner || !entries.repo) return null;
   const safe = /^[A-Za-z0-9_.-]+$/;
-  return safe.test(entries.owner) && safe.test(entries.repo) ? { owner: entries.owner, repo: entries.repo } : null;
+  return safe.test(entries.owner) && safe.test(entries.repo)
+    ? { owner: entries.owner, repo: entries.repo }
+    : null;
 }
 
-export function releaseUrlFor(feed: { owner: string; repo: string } | null, version: string): string | null {
+export function releaseUrlFor(
+  feed: { owner: string; repo: string } | null,
+  version: string,
+): string | null {
   if (!feed || !/^[0-9A-Za-z.+-]+$/.test(version)) return null;
   return `https://github.com/${feed.owner}/${feed.repo}/releases/tag/v${version}`;
 }

@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { HayzenRpcError } from "@hayzen/contracts";
+import { HayzenRpcError } from "@hayzen/contracts/protocol";
 import { SqliteEngine } from "./sqlite-engine.js";
 
 interface WorkerRequest {

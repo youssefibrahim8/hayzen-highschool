@@ -26,13 +26,17 @@ export function createUpdaterEngine(events: UpdaterEvents): UpdaterEngine {
   autoUpdater.logger = null;
 
   const versionOf = (info: unknown) =>
-    typeof info === "object" && info !== null && typeof (info as { version?: unknown }).version === "string"
+    typeof info === "object" &&
+    info !== null &&
+    typeof (info as { version?: unknown }).version === "string"
       ? (info as { version: string }).version
       : "";
 
   autoUpdater.on("update-available", (info) => events.onAvailable(versionOf(info)));
   autoUpdater.on("update-not-available", () => events.onNotAvailable());
-  autoUpdater.on("download-progress", (p) => events.onProgress(typeof p?.percent === "number" ? p.percent : 0));
+  autoUpdater.on("download-progress", (p) =>
+    events.onProgress(typeof p?.percent === "number" ? p.percent : 0),
+  );
   autoUpdater.on("update-downloaded", (info) => events.onDownloaded(versionOf(info)));
   autoUpdater.on("error", (err) => events.onError(err));
 

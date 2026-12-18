@@ -7,7 +7,12 @@ import type { ConnectionProvider, RpcServerFrame, SyncProgressEvent } from "@hay
 import { createBrightspaceService } from "./brightspace/sync.js";
 import { buildSemesterContext } from "./ai/local-cli.js";
 import { syncUniversityAll } from "./connectors/university-sync.js";
-import type { AiService, BrightspaceBridge, PortalFetchOptions, PortalFetchResult } from "./interfaces.js";
+import type {
+  AiService,
+  BrightspaceBridge,
+  PortalFetchOptions,
+  PortalFetchResult,
+} from "./interfaces.js";
 import { startRpcServer } from "./rpc/ws-server.js";
 import { createDevFileSecretStore } from "./secrets/file-secret-store.js";
 import { createSqliteSemesterStore } from "./store/sqlite-store.js";
@@ -463,9 +468,19 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
               `,
             };
           }
-          return { status: 200, finalUrl: `${opts.expectedOrigin}${opts.path}`, redirectedToSso: false, html: "<html><body></body></html>" };
+          return {
+            status: 200,
+            finalUrl: `${opts.expectedOrigin}${opts.path}`,
+            redirectedToSso: false,
+            html: "<html><body></body></html>",
+          };
         }
-        return { status: 200, finalUrl: `${opts.expectedOrigin}${opts.path}`, redirectedToSso: false, html: "<html><body></body></html>" };
+        return {
+          status: 200,
+          finalUrl: `${opts.expectedOrigin}${opts.path}`,
+          redirectedToSso: false,
+          html: "<html><body></body></html>",
+        };
       },
     };
 
@@ -519,7 +534,12 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
           return ok({
             Items: [
               {
-                OrgUnit: { Id: 500, Name: `SYNTH 1001 A Synthetic Course Fall ${nowYear}`, Code: `SYNTH1001A_${nowYear}`, Type: { Id: 3 } },
+                OrgUnit: {
+                  Id: 500,
+                  Name: `SYNTH 1001 A Synthetic Course Fall ${nowYear}`,
+                  Code: `SYNTH1001A_${nowYear}`,
+                  Type: { Id: 3 },
+                },
                 Access: { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso },
               },
             ],
@@ -530,8 +550,24 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
           expect(path).toContain("orgUnitIdsCSV=500");
           return ok({
             Objects: [
-              { OrgUnitId: "500", ItemId: 1, ActivityType: 3, ItemName: "Lab 1 Report", DueDate: pastDue, DateCompleted: labCompleted ? pastDue : null, IsExempt: false },
-              { OrgUnitId: "500", ItemId: 2, ActivityType: 4, ItemName: "Quiz 1", DueDate: futureDue, DateCompleted: null, IsExempt: false },
+              {
+                OrgUnitId: "500",
+                ItemId: 1,
+                ActivityType: 3,
+                ItemName: "Lab 1 Report",
+                DueDate: pastDue,
+                DateCompleted: labCompleted ? pastDue : null,
+                IsExempt: false,
+              },
+              {
+                OrgUnitId: "500",
+                ItemId: 2,
+                ActivityType: 4,
+                ItemName: "Quiz 1",
+                DueDate: futureDue,
+                DateCompleted: null,
+                IsExempt: false,
+              },
             ],
             Next: null,
           });
@@ -543,7 +579,9 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
           ]);
         }
         if (path.endsWith("/500/quizzes/")) {
-          return ok({ Objects: [{ QuizId: 31, Name: "Quiz 1", DueDate: futureDue, IsActive: true }] });
+          return ok({
+            Objects: [{ QuizId: 31, Name: "Quiz 1", DueDate: futureDue, IsActive: true }],
+          });
         }
         if (path.endsWith("/500/grades/values/myGradeValues/")) {
           return ok([
@@ -598,12 +636,20 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       });
       expect(sem.assessments.filter((a) => a.title.startsWith("Lab 1"))).toHaveLength(1);
       expect(byTitle("Quiz 1")).toMatchObject({ state: "upcoming", submissionTracked: true });
-      expect(byTitle("Quiz 1").url).toBe("https://brightspace.carleton.ca/d2l/lms/quizzing/user/quiz_summary.d2l?qi=31&ou=500");
+      expect(byTitle("Quiz 1").url).toBe(
+        "https://brightspace.carleton.ca/d2l/lms/quizzing/user/quiz_summary.d2l?qi=31&ou=500",
+      );
       expect(byTitle("Essay").submissionTracked).toBeUndefined();
-      expect(byTitle("Essay").url).toBe("https://brightspace.carleton.ca/d2l/lms/dropbox/user/folder_submit_files.d2l?db=12&ou=500");
+      expect(byTitle("Essay").url).toBe(
+        "https://brightspace.carleton.ca/d2l/lms/dropbox/user/folder_submit_files.d2l?db=12&ou=500",
+      );
 
       // The student marks the untracked essay handed in, renames the course and adds a note…
-      await store.updateAssessment({ id: byTitle("Essay").id, state: "submitted", notes: "Printed copy to TA" });
+      await store.updateAssessment({
+        id: byTitle("Essay").id,
+        state: "submitted",
+        notes: "Printed copy to TA",
+      });
       await store.updateAssessment({ id: byTitle("Quiz 1").id, state: "submitted" });
       await store.updateCourse({ id: sem.courses[0]!.id, name: "My synthetic course" });
 
@@ -685,6 +731,106 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     }
   });
 
+  it("keeps Banner data read before the session expired but reports needs_reauth, not connected", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const nowYear = new Date().getFullYear();
+    const nowMonth = new Date().getMonth() + 1;
+    const termSuffix = nowMonth <= 4 ? "10" : nowMonth <= 8 ? "20" : "30";
+    const termSeason = nowMonth <= 4 ? "Winter" : nowMonth <= 8 ? "Summer" : "Fall";
+    const activeTermCode = `${nowYear}${termSuffix}`;
+    const startIso = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    const endIso = new Date(Date.now() + 20 * 86_400_000).toISOString();
+    const ok = (data: unknown) => ({ status: 200, isJson: true, redirectedToSso: false, data });
+    const page = (
+      opts: PortalFetchOptions,
+      html: string,
+      redirectedToSso = false,
+    ): PortalFetchResult => ({
+      status: 200,
+      finalUrl: `${opts.expectedOrigin}${opts.path}`,
+      redirectedToSso,
+      html,
+    });
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => undefined,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => {
+        if (path === "/d2l/api/versions/") {
+          return ok([
+            { ProductCode: "lp", LatestVersion: "1.45" },
+            { ProductCode: "le", LatestVersion: "1.74" },
+          ]);
+        }
+        if (path.includes("/enrollments/myenrollments/")) {
+          return ok({
+            Items: [
+              {
+                OrgUnit: {
+                  Id: 77001,
+                  Name: `SYSC2310A Intro to Digital Systems (LEC) ${termSeason} ${nowYear}`,
+                  Code: `34476.${activeTermCode}`,
+                  Type: { Id: 3 },
+                },
+                Access: { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso },
+              },
+            ],
+            PagingInfo: { Bookmark: null, HasMoreItems: false },
+          });
+        }
+        return ok([]);
+      },
+      fetchPortalPage: async (_uni, opts) => {
+        if (opts.expectedOrigin !== "https://central.carleton.ca")
+          return page(opts, "<html><body></body></html>");
+        if (opts.path.includes("bwskfshd.P_CrseSchdDetl") && opts.method === "GET") {
+          return page(
+            opts,
+            `
+            <form action="/prod/bwcklibs.P_StoreTerm" method="post">
+              <input type="hidden" name="calling_proc_name" value="bwskfshd.P_CrseSchdDetl" />
+              <select name="term_in"><option value="${activeTermCode}">${termSeason} ${nowYear}</option></select>
+            </form>`,
+          );
+        }
+        if (opts.path.includes("bwcklibs.P_StoreTerm") && opts.method === "POST") {
+          return page(
+            opts,
+            `
+            <table class="datadisplaytable">
+              <caption class="captiontext">Intro to Digital Systems - SYSC 2310 - A</caption>
+              <tr><th class="ddlabel">CRN:</th><td class="dddefault">34476</td></tr>
+            </table>
+            <table class="datadisplaytable">
+              <caption class="captiontext">Scheduled Meeting Times</caption>
+              <tr><th>Type</th><th>Time</th><th>Days</th><th>Where</th><th>Date Range</th><th>Schedule Type</th><th>Instructors</th></tr>
+              <tr><td>Class</td><td>2:35 pm - 3:55 pm</td><td>TR</td><td>ME 3275</td><td>Sep 09, ${nowYear} - Dec 08, ${nowYear}</td><td>Lecture</td><td>TBA</td></tr>
+            </table>`,
+          );
+        }
+        if (opts.path.includes("bwskogrd."))
+          return page(opts, "<html><body>Sign in</body></html>", true);
+        return page(opts, "<html><body></body></html>");
+      },
+    };
+
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "carleton" });
+      const banner = res.connections.find((c) => c.provider === "banner_sis");
+      expect(banner?.state).toBe("needs_reauth");
+      expect(banner?.error).toMatch(/expired/);
+      const sem = await store.getSemester();
+      expect(sem.meetings.length).toBeGreaterThan(0);
+      expect(sem.connections.find((c) => c.provider === "banner_sis")?.state).toBe("needs_reauth");
+    } finally {
+      await store.close();
+    }
+  });
+
   it("proposes a moved Brightspace due date once, and never again after the student dismisses it", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
@@ -712,14 +858,20 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
           return ok({
             Items: [
               {
-                OrgUnit: { Id: 500, Name: `SYNTH 1001 A Synthetic Course Fall ${nowYear}`, Code: `SYNTH1001A_${nowYear}`, Type: { Id: 3 } },
+                OrgUnit: {
+                  Id: 500,
+                  Name: `SYNTH 1001 A Synthetic Course Fall ${nowYear}`,
+                  Code: `SYNTH1001A_${nowYear}`,
+                  Type: { Id: 3 },
+                },
                 Access: { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso },
               },
             ],
             PagingInfo: { Bookmark: null, HasMoreItems: false },
           });
         }
-        if (path.endsWith("/500/dropbox/folders/")) return ok([{ Id: 12, Name: "Essay", DueDate: due }]);
+        if (path.endsWith("/500/dropbox/folders/"))
+          return ok([{ Id: 12, Name: "Essay", DueDate: due }]);
         return ok([]);
       },
     };
@@ -743,6 +895,66 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
       await store.close();
     }
   }, 30_000);
+  it("proposes a Brightspace due time that moved within the same day instead of silently keeping the old time", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    const nowYear = new Date().getFullYear();
+    const startIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const endIso = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const day = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    let due = `${day}T20:00:00-05:00`;
+    const ok = (data: unknown) => ({ status: 200, isJson: true, redirectedToSso: false, data });
+    const bridge: BrightspaceBridge = {
+      openSignInWindow: async () => undefined,
+      checkSession: async () => true,
+      beginSync: async () => undefined,
+      endSync: async () => undefined,
+      clearSession: async () => undefined,
+      fetchJson: async (_uni, path) => {
+        if (path === "/d2l/api/versions/") {
+          return ok([
+            { ProductCode: "lp", LatestVersion: "1.64" },
+            { ProductCode: "le", LatestVersion: "1.100" },
+          ]);
+        }
+        if (path.includes("/enrollments/myenrollments/")) {
+          return ok({
+            Items: [
+              {
+                OrgUnit: {
+                  Id: 500,
+                  Name: `SYNTH 1001 A Synthetic Course Fall ${nowYear}`,
+                  Code: `SYNTH1001A_${nowYear}`,
+                  Type: { Id: 3 },
+                },
+                Access: { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso },
+              },
+            ],
+            PagingInfo: { Bookmark: null, HasMoreItems: false },
+          });
+        }
+        if (path.endsWith("/500/dropbox/folders/"))
+          return ok([{ Id: 12, Name: "Essay", DueDate: due }]);
+        return ok([]);
+      },
+    };
+
+    try {
+      const brightspace = createBrightspaceService({ store, bridge });
+      await brightspace.syncNow("carleton");
+      const before = (await store.getSemester()).assessments.find((a) => a.title === "Essay")!.due;
+      due = `${day}T12:00:00-05:00`;
+      await brightspace.syncNow("carleton");
+      const sem = await store.getSemester();
+      const pending = sem.changes.filter((c) => c.status === "pending" && c.field === "due");
+      expect(pending).toHaveLength(1);
+      expect(pending[0]!.oldDisplay).not.toBe(pending[0]!.newDisplay);
+      expect(sem.assessments.find((a) => a.title === "Essay")!.due).toEqual(before);
+    } finally {
+      await store.close();
+    }
+  }, 30_000);
+
   it("budgets Brightspace requests by shell count so a full timetable with labs still syncs", async () => {
     const dir = makeTempDir();
     const store = createSqliteSemesterStore({ dataDir: dir });
@@ -756,11 +968,21 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     // Ten lectures, each with its own lab shell: 20 shells at 8 reads each, plus instructors.
     const items = Array.from({ length: 10 }, (_, i) => [
       {
-        OrgUnit: { Id: 81000 + i, Name: `SYNT10${i}0A Synthetic Topic ${i} (LEC) ${termSeason} ${nowYear}`, Code: `5100${i}.${nowYear}${termSuffix}`, Type: { Id: 3 } },
+        OrgUnit: {
+          Id: 81000 + i,
+          Name: `SYNT10${i}0A Synthetic Topic ${i} (LEC) ${termSeason} ${nowYear}`,
+          Code: `5100${i}.${nowYear}${termSuffix}`,
+          Type: { Id: 3 },
+        },
         Access: access,
       },
       {
-        OrgUnit: { Id: 82000 + i, Name: `SYNT10${i}0L4E Synthetic Topic ${i}`, Code: `5200${i}.${nowYear}${termSuffix}`, Type: { Id: 3 } },
+        OrgUnit: {
+          Id: 82000 + i,
+          Name: `SYNT10${i}0L4E Synthetic Topic ${i}`,
+          Code: `5200${i}.${nowYear}${termSuffix}`,
+          Type: { Id: 3 },
+        },
         Access: access,
       },
     ]).flat();
@@ -788,7 +1010,8 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
     const realSetTimeout = globalThis.setTimeout;
     const pacing = vi
       .spyOn(globalThis, "setTimeout")
-      .mockImplementation(((fn: () => void, ms?: number) => realSetTimeout(fn, ms === 250 ? 0 : ms)) as never);
+      .mockImplementation(((fn: () => void, ms?: number) =>
+        realSetTimeout(fn, ms === 250 ? 0 : ms)) as never);
 
     try {
       const brightspace = createBrightspaceService({ store, bridge });
@@ -831,7 +1054,12 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
           return ok({
             Items: [
               {
-                OrgUnit: { Id: 610, Name: `SYNTH 2002 A Synthetic Lab Fall ${nowYear}`, Code: `SYNTH2002A_${nowYear}`, Type: { Id: 3 } },
+                OrgUnit: {
+                  Id: 610,
+                  Name: `SYNTH 2002 A Synthetic Lab Fall ${nowYear}`,
+                  Code: `SYNTH2002A_${nowYear}`,
+                  Type: { Id: 3 },
+                },
                 Access: { CanAccess: true, IsActive: true, StartDate: startIso, EndDate: endIso },
               },
             ],
@@ -843,7 +1071,9 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
             {
               Id: 9001,
               Title: "Quiz 3 opens tomorrow",
-              Body: { Html: "<p>Review <b>Lecture 4</b> before opening the quiz.</p><script>bad()</script>" },
+              Body: {
+                Html: "<p>Review <b>Lecture 4</b> before opening the quiz.</p><script>bad()</script>",
+              },
               StartDate: postedRecentIso,
               CreatedBy: "classmate@example.edu",
               IsHidden: false,
@@ -931,15 +1161,21 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
         urgentAssessments: Array<{ title: string; availability?: string }>;
       };
       expect(todayData.recentAnnouncements.map((a) => a.title)).toContain("Quiz 3 opens tomorrow");
-      expect(todayData.urgentAssessments.find((a) => a.title === "Quiz 3")?.availability).toMatch(/^Opens /);
+      expect(todayData.urgentAssessments.find((a) => a.title === "Quiz 3")?.availability).toMatch(
+        /^Opens /,
+      );
 
       const getCourseTool = HAYZEN_TOOLS.find((t) => t.name === "get_course")!;
       const courseRes = await getCourseTool.execute({ courseCode: "SYNTH 2002" }, store);
-      expect((courseRes.data as { announcements: Array<{ title: string }> }).announcements).toHaveLength(1);
+      expect(
+        (courseRes.data as { announcements: Array<{ title: string }> }).announcements,
+      ).toHaveLength(1);
 
       const searchTool = HAYZEN_TOOLS.find((t) => t.name === "search_semester")!;
       const searchRes = await searchTool.execute({ query: "Lecture 4" }, store);
-      expect((searchRes.data as { announcements: Array<{ title: string }> }).announcements).toHaveLength(1);
+      expect(
+        (searchRes.data as { announcements: Array<{ title: string }> }).announcements,
+      ).toHaveLength(1);
     } finally {
       await store.close();
     }
@@ -986,7 +1222,12 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
             redirectedToSso: false,
           };
         }
-        return { status: 200, html: "<html></html>", finalUrl: opts.entryUrl, redirectedToSso: false };
+        return {
+          status: 200,
+          html: "<html></html>",
+          finalUrl: opts.entryUrl,
+          redirectedToSso: false,
+        };
       },
     };
 
@@ -1007,7 +1248,8 @@ describe("truthful multi-platform sync & single-SSO connect", () => {
 
 const PS_ORIGIN = "https://www.uocampus.uottawa.ca";
 const PS_BASE = "/psc/csprpr9www/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.";
-const psSpan = (id: string, text: string) => `<DIV id='win0div${id}'><span class='PSEDITBOX_DISPONLY' id='${id}' >${text}</span></DIV>`;
+const psSpan = (id: string, text: string) =>
+  `<DIV id='win0div${id}'><span class='PSEDITBOX_DISPONLY' id='${id}' >${text}</span></DIV>`;
 const psForm = (component: string, inner: string) => `<html><body>
 <form id='${component}' name='win0' method='post' action="${PS_ORIGIN}${PS_BASE}${component}.GBL" class='PSForm'>
 <input type='hidden' name='ICStateNum' id='ICStateNum' value='2' />
@@ -1024,14 +1266,25 @@ function psTermGrid(component: string, labelField: string, labels: string[]): st
   return psForm(
     component,
     labels
-      .map((l, i) => `<input class='PSRADIOBUTTON' type='radio' name='SSR_DUMMY_RECV1$sels$0' id='SSR_DUMMY_RECV1$sels$${i}$$0' value='${i}' />${psSpan(`${labelField}$${i}`, l)}`)
+      .map(
+        (l, i) =>
+          `<input class='PSRADIOBUTTON' type='radio' name='SSR_DUMMY_RECV1$sels$0' id='SSR_DUMMY_RECV1$sels$${i}$$0' value='${i}' />${psSpan(`${labelField}$${i}`, l)}`,
+      )
       .join("\n") +
       `<input type='button' name='DERIVED_SSS_SCT_SSR_PB_GO' id='DERIVED_SSS_SCT_SSR_PB_GO' value='Continue' class='PSPUSHBUTTON' />`,
   );
 }
 
-function makeUoCampusPortal(opts: { readonly lose?: "schedule"; readonly fail?: "history" | "expand" }) {
-  const calls: Array<{ method: string; path: string; entryUrl: string; body?: string | undefined }> = [];
+function makeUoCampusPortal(opts: {
+  readonly lose?: "schedule";
+  readonly fail?: "history" | "expand";
+}) {
+  const calls: Array<{
+    method: string;
+    path: string;
+    entryUrl: string;
+    body?: string | undefined;
+  }> = [];
   const term = currentPsTermLabel();
   const pages = {
     scheduleGrid: psTermGrid("SSR_SSENRL_LIST", "TERM_CAR", ["2019 Fall Term", term]),
@@ -1072,25 +1325,54 @@ ${psSpan("DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$0", "9:00AM - 12:00PM")}${psSpan("D
 <span class=PSLONGEDITBOX><ul><LI>Units:  120.00 required, 3.00 taken, 117.00 needed</ul></span>`,
     ),
   };
-  const fetchPortalPage = async (_uni: string, o: PortalFetchOptions): Promise<PortalFetchResult> => {
+  const fetchPortalPage = async (
+    _uni: string,
+    o: PortalFetchOptions,
+  ): Promise<PortalFetchResult> => {
     calls.push({ method: o.method ?? "GET", path: o.path, entryUrl: o.entryUrl, body: o.body });
-    const ok = (html: string): PortalFetchResult => ({ status: 200, html, finalUrl: `${PS_ORIGIN}${o.path}`, redirectedToSso: false });
-    if (o.expectedOrigin !== PS_ORIGIN) return { status: 404, html: "", finalUrl: "", redirectedToSso: false };
-    const component = o.path.slice(o.path.lastIndexOf(".", o.path.length - 5) + 1).replace(/\.GBL.*$/, "");
+    const ok = (html: string): PortalFetchResult => ({
+      status: 200,
+      html,
+      finalUrl: `${PS_ORIGIN}${o.path}`,
+      redirectedToSso: false,
+    });
+    if (o.expectedOrigin !== PS_ORIGIN)
+      return { status: 404, html: "", finalUrl: "", redirectedToSso: false };
+    const component = o.path
+      .slice(o.path.lastIndexOf(".", o.path.length - 5) + 1)
+      .replace(/\.GBL.*$/, "");
     const post = o.method === "POST";
     switch (component) {
       case "SSR_SSENRL_LIST":
-        if (opts.lose === "schedule") return { status: 401, html: "", finalUrl: "https://login.microsoftonline.com/x/saml2", redirectedToSso: true };
+        if (opts.lose === "schedule")
+          return {
+            status: 401,
+            html: "",
+            finalUrl: "https://login.microsoftonline.com/x/saml2",
+            redirectedToSso: true,
+          };
         return ok(post ? pages.schedule : pages.scheduleGrid);
       case "SSR_SSENRL_EXAM_L":
         return ok(post ? pages.exams : pages.examGrid);
       case "SSS_MY_CRSEHIST":
-        if (opts.fail === "history") return { status: 500, html: "", finalUrl: `${PS_ORIGIN}${o.path}`, redirectedToSso: false };
+        if (opts.fail === "history")
+          return {
+            status: 500,
+            html: "",
+            finalUrl: `${PS_ORIGIN}${o.path}`,
+            redirectedToSso: false,
+          };
         return ok(pages.history);
       case "SSS_STUDENT_CENTER":
         return ok(pages.center);
       case "SAA_SS_DPR_ADB":
-        if (post && opts.fail === "expand") return { status: 500, html: "", finalUrl: `${PS_ORIGIN}${o.path}`, redirectedToSso: false };
+        if (post && opts.fail === "expand")
+          return {
+            status: 500,
+            html: "",
+            finalUrl: `${PS_ORIGIN}${o.path}`,
+            redirectedToSso: false,
+          };
         return ok(post ? pages.requirementsExpanded : pages.requirements);
       default:
         return { status: 404, html: "", finalUrl: "", redirectedToSso: false };
@@ -1125,16 +1407,23 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
       ]);
       // The schedule course is the Brightspace course, linked by code.
       expect(sem.meetings[0]!.courseId).toBe(sem.courses.find((c) => c.code === "SYNTH 1001")?.id);
-      expect(sem.exams.map((e) => `${e.courseCode} ${e.examType} ${e.date} ${e.location}`)).toEqual([
-        "SYNTH 1001 Final 2026-12-14 1 Example St (GYM) A",
+      expect(sem.exams.map((e) => `${e.courseCode} ${e.examType} ${e.date} ${e.location}`)).toEqual(
+        ["SYNTH 1001 Final 2026-12-14 1 Example St (GYM) A"],
+      );
+      expect(sem.transcript.map((t) => `${t.courseCode} ${t.finalGrade} ${t.gpaHours}`)).toEqual([
+        "SYNTH 1000 A 3",
       ]);
-      expect(sem.transcript.map((t) => `${t.courseCode} ${t.finalGrade} ${t.gpaHours}`)).toEqual(["SYNTH 1000 A 3"]);
       expect(sem.profile).toMatchObject({ cumulativeGpa: 9, gpaScale: 10, totalEarnedCredits: 3 });
       expect(sem.holds).toEqual([]);
       expect(sem.degreeAudit?.requirements.map((r) => `${r.title} ${r.status}`)).toEqual([
         "Total Units Summary - 120 units incomplete",
       ]);
-      expect(sem.sources.some((s) => s.kind === "banner_schedule" && s.url?.startsWith(PS_ORIGIN))).toBe(true);
+      expect(
+        sem.sources.some(
+          (s) =>
+            s.kind === "banner_schedule" && s.url != null && new URL(s.url).origin === PS_ORIGIN,
+        ),
+      ).toBe(true);
 
       // Every request stays on uoCampus, enters through the Student Center or the audit page, and the
       // term postback carries the page's own state plus the chosen (current) term row.
@@ -1153,7 +1442,9 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
       expect(schedulePost.get("ICAction")).toBe("DERIVED_SSS_SCT_SSR_PB_GO");
       expect(schedulePost.get("ICSID")).toBe("sid");
       expect(schedulePost.get("SSR_DUMMY_RECV1$sels$0")).toBe("1");
-      expect(new URLSearchParams(portal.calls[7]!.body).get("ICAction")).toBe("DERIVED_SAA_DPR_SSS_EXPAND_ALL");
+      expect(new URLSearchParams(portal.calls[7]!.body).get("ICAction")).toBe(
+        "DERIVED_SAA_DPR_SSS_EXPAND_ALL",
+      );
     } finally {
       await store.close();
     }
@@ -1173,7 +1464,12 @@ describe("uOttawa uoCampus (PeopleSoft) sync", () => {
       };
       try {
         const brightspace = createBrightspaceService({ store, bridge });
-        const res = await syncUniversityAll({ store, bridge, brightspace, universityId: "uottawa" });
+        const res = await syncUniversityAll({
+          store,
+          bridge,
+          brightspace,
+          universityId: "uottawa",
+        });
         const byProvider = new Map(res.connections.map((c) => [c.provider, c]));
         const sem = await store.getSemester();
         if (fail === "history") {

@@ -31,10 +31,12 @@ function tagOrContext(first: Template | { readonly context?: string }, ...rest: 
 }
 
 export function useGT() {
-  return tagOrContext as unknown as Translate & ((options: { readonly context?: string }) => Translate);
+  return tagOrContext as unknown as Translate &
+    ((options: { readonly context?: string }) => Translate);
 }
 
-export const msg = tagOrContext as unknown as Translate & ((options: { readonly context?: string }) => Translate);
+export const msg = tagOrContext as unknown as Translate &
+  ((options: { readonly context?: string }) => Translate);
 
 export function m(message: string): string {
   return message;

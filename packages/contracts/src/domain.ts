@@ -13,14 +13,21 @@ export function isValidIsoDate(value: string): boolean {
   return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
 }
 
+const ianaTzCache = new Map<string, boolean>();
+
 export function isValidIanaTimezone(tz: string): boolean {
   if (!tz || tz.length > 100) return false;
+  const cached = ianaTzCache.get(tz);
+  if (cached !== undefined) return cached;
+  let ok = false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
+    ok = true;
   } catch {
-    return false;
+    ok = false;
   }
+  if (ianaTzCache.size < 128) ianaTzCache.set(tz, ok);
+  return ok;
 }
 
 export function isValidHttpUrl(value: string): boolean {
@@ -198,39 +205,87 @@ export type CourseGradingRules = z.infer<typeof CourseGradingRulesSchema>;
 
 // ── Core Academic Entities ───────────────────────────────────────────────────
 
-export const GradePlanSchema = z.object({
-  components: z.array(z.object({
-    name: z.string().trim().min(1).max(100),
-    weight: z.number().positive().max(100).describe("Course percentage points before bonuses"),
-    keepBest: z.number().int().positive().optional(),
-    items: z.array(z.object({
-      title: z.string().trim().min(1).max(240).describe("Unique assessment name, even for work missing from the LMS"),
-      assessmentId: AssessmentIdSchema.optional(),
-      points: z.number().positive().max(100).optional().describe("Absolute course points for unequal items including bonuses"),
-    })).min(1).max(200),
-  })).min(1).max(50),
-  minimums: z.array(z.object({
-    components: z.array(z.string().min(1)).min(1).max(50),
-    points: z.number().min(0).max(100).describe("Minimum sum of weighted course points, e.g. 40 for exams worth 80"),
-  })).max(50).default([]),
-}).superRefine(({ components, minimums }, ctx) => {
-  const names = new Set(components.map(c => c.name));
-  const titles = components.flatMap(c => c.items.map(i => i.title.toLowerCase()));
-  const ids = components.flatMap(c => c.items.flatMap(i => i.assessmentId ? [i.assessmentId] : []));
-  const issue = (message: string) => ctx.addIssue({ code: "custom", message });
-  if (names.size !== components.length || new Set(titles).size !== titles.length || new Set(ids).size !== ids.length)
-    issue("Use distinct components, item titles and assessment IDs.");
-  if (Math.abs(components.reduce((s, c) => s + c.weight, 0) - 100) > 0.001) issue("Component weights must total 100.");
-  for (const c of components) {
-    if ((c.keepBest ?? 0) > c.items.length) issue("Cannot keep more items than listed.");
-    if (c.items.some(i => i.points !== undefined) && !c.items.every(i => i.points !== undefined))
-      issue("Specify points for every item in an unequal category.");
-  }
-  for (const rule of minimums) {
-    if (rule.components.some(n => !names.has(n)) || new Set(rule.components).size !== rule.components.length)
-      issue("Every minimum must reference distinct existing component names.");
-  }
-});
+export const GradePlanSchema = z
+  .object({
+    components: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(100),
+          weight: z
+            .number()
+            .positive()
+            .max(100)
+            .describe("Course percentage points before bonuses"),
+          keepBest: z.number().int().positive().optional(),
+          items: z
+            .array(
+              z.object({
+                title: z
+                  .string()
+                  .trim()
+                  .min(1)
+                  .max(240)
+                  .describe("Unique assessment name, even for work missing from the LMS"),
+                assessmentId: AssessmentIdSchema.optional(),
+                points: z
+                  .number()
+                  .positive()
+                  .max(100)
+                  .optional()
+                  .describe("Absolute course points for unequal items including bonuses"),
+              }),
+            )
+            .min(1)
+            .max(200),
+        }),
+      )
+      .min(1)
+      .max(50),
+    minimums: z
+      .array(
+        z.object({
+          components: z.array(z.string().min(1)).min(1).max(50),
+          points: z
+            .number()
+            .min(0)
+            .max(100)
+            .describe("Minimum sum of weighted course points, e.g. 40 for exams worth 80"),
+        }),
+      )
+      .max(50)
+      .default([]),
+  })
+  .superRefine(({ components, minimums }, ctx) => {
+    const names = new Set(components.map((c) => c.name));
+    const titles = components.flatMap((c) => c.items.map((i) => i.title.toLowerCase()));
+    const ids = components.flatMap((c) =>
+      c.items.flatMap((i) => (i.assessmentId ? [i.assessmentId] : [])),
+    );
+    const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+    if (
+      names.size !== components.length ||
+      new Set(titles).size !== titles.length ||
+      new Set(ids).size !== ids.length
+    )
+      issue("Use distinct components, item titles and assessment IDs.");
+    if (Math.abs(components.reduce((s, c) => s + c.weight, 0) - 100) > 0.001)
+      issue("Component weights must total 100.");
+    for (const c of components) {
+      if ((c.keepBest ?? 0) > c.items.length) issue("Cannot keep more items than listed.");
+      if (
+        c.items.some((i) => i.points !== undefined) &&
+        !c.items.every((i) => i.points !== undefined)
+      )
+        issue("Specify points for every item in an unequal category.");
+    }
+    for (const rule of minimums) {
+      if (
+        rule.components.some((n) => !names.has(n)) ||
+        new Set(rule.components).size !== rule.components.length
+      )
+        issue("Every minimum must reference distinct existing component names.");
+    }
+  });
 export type GradePlan = z.infer<typeof GradePlanSchema>;
 
 export const CourseSyllabusSchema = z.object({
@@ -239,11 +294,15 @@ export const CourseSyllabusSchema = z.object({
   consolidatedAt: z.string().datetime(),
   schemaVersion: z.literal(1),
   plan: GradePlanSchema.optional(),
-  facts: z.array(z.object({
-    topic: z.string().min(1).max(100),
-    detail: z.string().min(1).max(1200),
-    page: z.number().int().positive(),
-  })).max(60),
+  facts: z
+    .array(
+      z.object({
+        topic: z.string().min(1).max(100),
+        detail: z.string().min(1).max(1200),
+        page: z.number().int().positive(),
+      }),
+    )
+    .max(60),
 });
 export type CourseSyllabus = z.infer<typeof CourseSyllabusSchema>;
 
@@ -348,7 +407,13 @@ export const ExamEventSchema = z.object({
   title: z.string().min(1).max(240),
   crn: z.string().max(24).optional(),
   termCode: z.string().max(24).optional(),
-  deferral: z.object({ originalDate: IsoDateSchema, status: z.enum(["submitted", "confirmed"]), timeTba: z.boolean() }).optional(),
+  deferral: z
+    .object({
+      originalDate: IsoDateSchema,
+      status: z.enum(["submitted", "confirmed"]),
+      timeTba: z.boolean(),
+    })
+    .optional(),
   examType: z.enum(["Final", "Midterm", "Deferred", "Other"]).default("Final"),
   date: IsoDateSchema,
   startTime: ClockTimeSchema,
@@ -402,9 +467,7 @@ export const StudentProfileSchema = z.object({
   cumulativeGpa: z.number().min(0).max(12).optional(),
   gpaScale: z.number().positive().optional(),
   totalEarnedCredits: z.number().min(0).optional(),
-  registrationWindows: z
-    .array(z.object({ from: z.string(), beginTime: z.string() }))
-    .default([]),
+  registrationWindows: z.array(z.object({ from: z.string(), beginTime: z.string() })).default([]),
 });
 export type StudentProfile = z.infer<typeof StudentProfileSchema>;
 
@@ -582,7 +645,12 @@ export const ConnectionStateSchema = z.enum([
 ]);
 export type ConnectionState = z.infer<typeof ConnectionStateSchema>;
 
-export const ConnectionProviderSchema = z.enum(["brightspace", "banner_sis", "uachieve_audit", "google_classroom"]);
+export const ConnectionProviderSchema = z.enum([
+  "brightspace",
+  "banner_sis",
+  "uachieve_audit",
+  "google_classroom",
+]);
 export type ConnectionProvider = z.infer<typeof ConnectionProviderSchema>;
 
 export const ConnectionSchema = z.object({
@@ -609,7 +677,15 @@ export type ClassroomStatus = z.infer<typeof ClassroomStatusSchema>;
 
 export const SyncProgressEventSchema = z.object({
   platform: ConnectionProviderSchema.optional(),
-  phase: z.enum(["connecting", "discovering", "fetching", "reconciling", "done", "error", "needs_reauth"]),
+  phase: z.enum([
+    "connecting",
+    "discovering",
+    "fetching",
+    "reconciling",
+    "done",
+    "error",
+    "needs_reauth",
+  ]),
   message: z.string(),
   done: z.number().int().min(0),
   total: z.number().int().min(0),

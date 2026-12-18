@@ -10,6 +10,8 @@ export function DemoBanner() {
   const { setConnectOpen } = useUi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One click arms it, a second clears: the sample is gone from Today the moment it runs.
+  const [armed, setArmed] = useState(false);
   if (semester?.origin !== "demo") return null;
 
   return (
@@ -27,7 +29,12 @@ export function DemoBanner() {
           size="xs"
           variant="ghost"
           disabled={busy}
+          onBlur={() => setArmed(false)}
           onClick={async () => {
+            if (!armed) {
+              setArmed(true);
+              return;
+            }
             setBusy(true);
             setError(null);
             try {
@@ -36,10 +43,11 @@ export function DemoBanner() {
               setError(errorMessage(e));
             } finally {
               setBusy(false);
+              setArmed(false);
             }
           }}
         >
-          Clear demo
+          {armed ? "Clear sample data? You can load it again in Settings" : "Clear demo"}
         </Button>
       </span>
     </div>

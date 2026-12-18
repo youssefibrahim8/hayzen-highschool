@@ -50,8 +50,8 @@ export const NotebookSchema = z.object({
 });
 export type Notebook = z.infer<typeof NotebookSchema>;
 
-/** Mime type of a notebook "material": it has no file, only pages and ink. */
-export const NOTEBOOK_MIME_TYPE = "application/vnd.hayzen.notebook";
+import { NOTEBOOK_MIME_TYPE } from "./protocol.js";
+export { NOTEBOOK_MIME_TYPE };
 
 export const CourseMaterialSchema = z.object({
   id: MaterialIdSchema,
@@ -62,7 +62,10 @@ export const CourseMaterialSchema = z.object({
   title: z.string().min(1).max(300),
   fileName: z.string().min(1).max(300),
   mimeType: z.string().min(1).max(160),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   byteSize: z.number().int().min(0).default(0),
   pageCount: z.number().int().min(0).default(0),
   downloadState: MaterialDownloadStateSchema,
@@ -161,7 +164,10 @@ export const InkStrokeSchema = z.object({
   color: z.string().min(1).max(32).regex(SAFE_INK_COLOR_RE, "Expected safe CSS color"),
   width: z.number().positive().max(0.05),
   /** Flattened or paired [x, y, pressure?] points in [0..1] page coordinates. */
-  points: z.array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)])).min(1).max(5000),
+  points: z
+    .array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]))
+    .min(1)
+    .max(5000),
 });
 export type InkStroke = z.infer<typeof InkStrokeSchema>;
 
@@ -233,11 +239,22 @@ export const SELECTION_IMAGE_MAX_CHARS = 1_600_000;
 export const SelectionImageSchema = z
   .string()
   .max(SELECTION_IMAGE_MAX_CHARS)
-  .regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, "Expected a base64 image data URL");
+  .regex(
+    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/,
+    "Expected a base64 image data URL",
+  );
 
 export const ChatContextItemSchema = z.object({
   /** "selection": an area the student circled on a page (slide text, their own ink, or both). */
-  kind: z.enum(["material", "material_page", "annotation", "assessment", "course", "exam", "selection"]),
+  kind: z.enum([
+    "material",
+    "material_page",
+    "annotation",
+    "assessment",
+    "course",
+    "exam",
+    "selection",
+  ]),
   id: z.string().min(1),
   label: z.string().min(1).max(200),
   courseId: CourseIdSchema.optional(),

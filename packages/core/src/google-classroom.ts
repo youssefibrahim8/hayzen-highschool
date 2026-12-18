@@ -79,7 +79,13 @@ export interface ClassroomCourseWork {
   readonly gradeCategoryId?: string;
 }
 
-export type ClassroomSubmissionState = "NEW" | "CREATED" | "TURNED_IN" | "RETURNED" | "RECLAIMED_BY_STUDENT" | "UNKNOWN";
+export type ClassroomSubmissionState =
+  | "NEW"
+  | "CREATED"
+  | "TURNED_IN"
+  | "RETURNED"
+  | "RECLAIMED_BY_STUDENT"
+  | "UNKNOWN";
 
 export interface ClassroomSubmission {
   readonly courseWorkId: string;
@@ -204,7 +210,11 @@ export function parseClassroomCourses(raw: unknown): ClassroomPage<ClassroomCour
       ...(creationTime ? { creationTime } : {}),
       ...(updateTime ? { updateTime } : {}),
       calculationType:
-        calc === "TOTAL_POINTS" ? "TOTAL_POINTS" : calc === "WEIGHTED_CATEGORIES" ? "WEIGHTED_CATEGORIES" : "NONE",
+        calc === "TOTAL_POINTS"
+          ? "TOTAL_POINTS"
+          : calc === "WEIGHTED_CATEGORIES"
+            ? "WEIGHTED_CATEGORIES"
+            : "NONE",
       gradeCategories,
     };
   });
@@ -245,14 +255,22 @@ export function parseClassroomCourseWork(raw: unknown): ClassroomPage<ClassroomC
   });
 }
 
-const SUBMISSION_STATES = new Set(["NEW", "CREATED", "TURNED_IN", "RETURNED", "RECLAIMED_BY_STUDENT"]);
+const SUBMISSION_STATES = new Set([
+  "NEW",
+  "CREATED",
+  "TURNED_IN",
+  "RETURNED",
+  "RECLAIMED_BY_STUDENT",
+]);
 
 export function parseClassroomSubmissions(raw: unknown): ClassroomPage<ClassroomSubmission> {
   return page(raw, "studentSubmissions", (r) => {
     const courseWorkId = safeId(r.courseWorkId);
     if (!courseWorkId) return null;
     const rawState = str(r.state) ?? "UNKNOWN";
-    const state = (SUBMISSION_STATES.has(rawState) ? rawState : "UNKNOWN") as ClassroomSubmissionState;
+    const state = (
+      SUBMISSION_STATES.has(rawState) ? rawState : "UNKNOWN"
+    ) as ClassroomSubmissionState;
     // Latest TURNED_IN transition in the history is when the student handed it in.
     let turnedInAt: string | undefined;
     if (Array.isArray(r.submissionHistory)) {
@@ -311,7 +329,12 @@ export function classroomDueAt(
   const ms = Date.UTC(dueDate.year, dueDate.month - 1, dueDate.day, dueTime.hours, dueTime.minutes);
   if (!Number.isFinite(ms)) return { date, tz, dateOnly: true };
   const instant = new Date(ms);
-  return { instant: instant.toISOString(), date: getLocalParts(instant, tz).date, tz, dateOnly: false };
+  return {
+    instant: instant.toISOString(),
+    date: getLocalParts(instant, tz).date,
+    tz,
+    dateOnly: false,
+  };
 }
 
 /**
@@ -320,7 +343,9 @@ export function classroomDueAt(
  */
 const ONTARIO_CODE = /(?<![A-Za-z0-9])([A-Z]{3}[1-4][A-Z])([0-9A-Z])?(?![a-z])/;
 
-export function extractSecondaryCourseCode(...texts: ReadonlyArray<string | undefined>): string | null {
+export function extractSecondaryCourseCode(
+  ...texts: ReadonlyArray<string | undefined>
+): string | null {
   for (const t of texts) {
     if (!t) continue;
     const m = ONTARIO_CODE.exec(t);
@@ -339,7 +364,10 @@ export function schoolYearLabel(now: Date, tz = DEFAULT_TIMEZONE): string {
 function shortCode(course: ClassroomCourse): string {
   const code = extractSecondaryCourseCode(course.name, course.section);
   if (code) return code;
-  const words = course.name.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  const words = course.name
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
   let out = "";
   for (const w of words) {
     const next = out ? `${out} ${w}` : w;
@@ -352,7 +380,10 @@ function shortCode(course: ClassroomCourse): string {
 function displayName(course: ClassroomCourse, code: string): string {
   // "MCR3U1-01 Functions" → "Functions"; keep the full name when the code was the whole title.
   const stripped = course.name
-    .replace(new RegExp(`(?<![A-Za-z0-9])${code}[0-9A-Z]?(?:[-–\\s]*\\d{1,3}[A-Z]?)?(?![A-Za-z0-9])`), "")
+    .replace(
+      new RegExp(`(?<![A-Za-z0-9])${code}[0-9A-Z]?(?:[-–\\s]*\\d{1,3}[A-Z]?)?(?![A-Za-z0-9])`),
+      "",
+    )
     .replace(/^[\s\-–:|·]+|[\s\-–:|·]+$/g, "")
     .trim();
   return (stripped.length >= 2 ? stripped : course.name).slice(0, 180);
@@ -383,7 +414,10 @@ export function selectActiveClassroomCourses(
   for (const c of courses) {
     const stamps = [c.creationTime, c.updateTime].map((t) => (t ? Date.parse(t) : NaN));
     for (const w of workByCourse.get(c.id) ?? []) {
-      stamps.push(w.creationTime ? Date.parse(w.creationTime) : NaN, w.updateTime ? Date.parse(w.updateTime) : NaN);
+      stamps.push(
+        w.creationTime ? Date.parse(w.creationTime) : NaN,
+        w.updateTime ? Date.parse(w.updateTime) : NaN,
+      );
       if (w.dueDate) stamps.push(Date.UTC(w.dueDate.year, w.dueDate.month - 1, w.dueDate.day));
     }
     const latest = Math.max(...stamps.filter(Number.isFinite), Number.NEGATIVE_INFINITY);
@@ -424,14 +458,21 @@ export interface ClassroomSyncOutput {
 function gradingFor(
   course: ClassroomCourse,
   work: ReadonlyArray<ClassroomCourseWork>,
-): { grading?: CourseGradingRules; weightOf: (w: ClassroomCourseWork) => Pick<Assessment, "weight" | "categoryId" | "categoryWeight"> } {
+): {
+  grading?: CourseGradingRules;
+  weightOf: (
+    w: ClassroomCourseWork,
+  ) => Pick<Assessment, "weight" | "categoryId" | "categoryWeight">;
+} {
   const none = () => ({ weight: null });
   if (course.calculationType === "TOTAL_POINTS") {
     // Classroom's total-points grade is Σ earned / Σ possible over returned work. Weighting each
     // item by its share of all points gives the same number from Hayzen's weighted average.
     const total = work.reduce((sum, w) => sum + (w.maxPoints ?? 0), 0);
     if (total <= 0) return { weightOf: none };
-    return { weightOf: (w) => ({ weight: w.maxPoints ? round4((w.maxPoints / total) * 100) : null }) };
+    return {
+      weightOf: (w) => ({ weight: w.maxPoints ? round4((w.maxPoints / total) * 100) : null }),
+    };
   }
   if (course.calculationType === "WEIGHTED_CATEGORIES" && course.gradeCategories.length > 0) {
     const catId = (id: string) => `cat_gc_${course.id}_${id}` as CategoryId;
@@ -449,12 +490,15 @@ function gradingFor(
         dropLowest: 0,
         itemWeighting: "weighted" as const,
       }));
-    const known = new Set(course.gradeCategories.filter((c) => c.weightPercent !== null).map((c) => c.id));
+    const known = new Set(
+      course.gradeCategories.filter((c) => c.weightPercent !== null).map((c) => c.id),
+    );
     return {
       ...(categories.length > 0 ? { grading: { categories } } : {}),
       weightOf: (w) => {
         const pts = w.gradeCategoryId ? pointsByCat.get(w.gradeCategoryId) : undefined;
-        if (!w.gradeCategoryId || !known.has(w.gradeCategoryId) || !w.maxPoints || !pts) return { weight: null };
+        if (!w.gradeCategoryId || !known.has(w.gradeCategoryId) || !w.maxPoints || !pts)
+          return { weight: null };
         return {
           weight: null,
           categoryId: catId(w.gradeCategoryId),
@@ -502,7 +546,9 @@ export function buildClassroomSync(input: ClassroomSyncInput): ClassroomSyncOutp
       ...(grading ? { grading } : {}),
     });
 
-    const subs = new Map((input.submissionsByCourse.get(gc.id) ?? []).map((s) => [s.courseWorkId, s]));
+    const subs = new Map(
+      (input.submissionsByCourse.get(gc.id) ?? []).map((s) => [s.courseWorkId, s]),
+    );
     for (const w of work) {
       const sub = subs.get(w.id);
       const srcId = `src_gc_${gc.id}_work_${w.id}` as SourceId;
@@ -525,7 +571,8 @@ export function buildClassroomSync(input: ClassroomSyncInput): ClassroomSyncOutp
         authority: "official",
         ...withHash(fullText),
       });
-      const isQuestion = w.workType === "SHORT_ANSWER_QUESTION" || w.workType === "MULTIPLE_CHOICE_QUESTION";
+      const isQuestion =
+        w.workType === "SHORT_ANSWER_QUESTION" || w.workType === "MULTIPLE_CHOICE_QUESTION";
       const inferred = inferAssessmentKind(title);
       const score =
         sub?.assignedGrade !== null && sub?.assignedGrade !== undefined && w.maxPoints
@@ -557,7 +604,11 @@ export function buildClassroomSync(input: ClassroomSyncInput): ClassroomSyncOutp
       .sort((a, b) => Date.parse(b.creationTime) - Date.parse(a.creationTime))
       .slice(0, MAX_ANNOUNCEMENTS);
     for (const a of anns) {
-      const firstLine = a.text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? "Announcement";
+      const firstLine =
+        a.text
+          .split(/\r?\n/)
+          .find((l) => l.trim())
+          ?.trim() ?? "Announcement";
       const title = firstLine.length > 120 ? `${firstLine.slice(0, 117).trimEnd()}…` : firstLine;
       const srcId = `src_gc_${gc.id}_ann_${a.id}` as SourceId;
       const body = a.text.slice(0, MAX_ANNOUNCEMENT_BODY);

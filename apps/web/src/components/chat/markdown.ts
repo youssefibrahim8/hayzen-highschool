@@ -20,9 +20,24 @@ export type TableAlign = "left" | "center" | "right" | null;
 export type Block =
   | { readonly type: "paragraph"; readonly text: string }
   | { readonly type: "heading"; readonly level: number; readonly text: string }
-  | { readonly type: "code"; readonly lang: string; readonly code: string; readonly closed: boolean }
-  | { readonly type: "list"; readonly ordered: boolean; readonly start: number; readonly items: ReadonlyArray<ListItem> }
-  | { readonly type: "table"; readonly header: ReadonlyArray<string>; readonly align: ReadonlyArray<TableAlign>; readonly rows: ReadonlyArray<ReadonlyArray<string>> }
+  | {
+      readonly type: "code";
+      readonly lang: string;
+      readonly code: string;
+      readonly closed: boolean;
+    }
+  | {
+      readonly type: "list";
+      readonly ordered: boolean;
+      readonly start: number;
+      readonly items: ReadonlyArray<ListItem>;
+    }
+  | {
+      readonly type: "table";
+      readonly header: ReadonlyArray<string>;
+      readonly align: ReadonlyArray<TableAlign>;
+      readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+    }
   | { readonly type: "quote"; readonly blocks: ReadonlyArray<Block> }
   | { readonly type: "hr" };
 
@@ -67,13 +82,21 @@ function splitRow(line: string): string[] {
 function isTableStart(lines: ReadonlyArray<string>, i: number): boolean {
   const head = lines[i];
   const sep = lines[i + 1];
-  if (head === undefined || sep === undefined || !head.includes("|") || !TABLE_SEPARATOR.test(sep)) return false;
+  if (head === undefined || sep === undefined || !head.includes("|") || !TABLE_SEPARATOR.test(sep))
+    return false;
   return splitRow(sep).length === splitRow(head).length;
 }
 
 function startsBlock(lines: ReadonlyArray<string>, i: number): boolean {
   const line = lines[i] ?? "";
-  return FENCE.test(line) || HEADING.test(line) || HR.test(line) || LIST_ITEM.test(line) || QUOTE.test(line) || isTableStart(lines, i);
+  return (
+    FENCE.test(line) ||
+    HEADING.test(line) ||
+    HR.test(line) ||
+    LIST_ITEM.test(line) ||
+    QUOTE.test(line) ||
+    isTableStart(lines, i)
+  );
 }
 
 interface FlatItem {
@@ -96,7 +119,10 @@ function buildList(items: ReadonlyArray<FlatItem>): Block {
     type: "list",
     ordered: base.ordered,
     start: base.num,
-    items: out.map((o) => ({ text: o.text, children: o.nested.length > 0 ? [buildList(o.nested)] : [] })),
+    items: out.map((o) => ({
+      text: o.text,
+      children: o.nested.length > 0 ? [buildList(o.nested)] : [],
+    })),
   };
 }
 
@@ -119,7 +145,10 @@ export function parseBlocks(source: string): Block[] {
       let closed = false;
       while (i < lines.length) {
         const l = lines[i]!;
-        if (l.trim().startsWith(marker[0]!.repeat(marker.length)) && l.trim().replace(/[`~]/g, "") === "") {
+        if (
+          l.trim().startsWith(marker[0]!.repeat(marker.length)) &&
+          l.trim().replace(/[`~]/g, "") === ""
+        ) {
           closed = true;
           i++;
           break;
@@ -127,7 +156,12 @@ export function parseBlocks(source: string): Block[] {
         body.push(l);
         i++;
       }
-      blocks.push({ type: "code", lang: (fence[2] ?? "").toLowerCase(), code: body.join("\n"), closed });
+      blocks.push({
+        type: "code",
+        lang: (fence[2] ?? "").toLowerCase(),
+        code: body.join("\n"),
+        closed,
+      });
       continue;
     }
 
@@ -185,7 +219,12 @@ export function parseBlocks(source: string): Block[] {
           const indent = indentWidth(m[1]!);
           // A different marker type at the list's own level starts a new list.
           if (indent <= indentWidth(first[1]!) && isOrdered !== ordered) break;
-          items.push({ indent, ordered: isOrdered, num: isOrdered ? Number.parseInt(m[2]!, 10) : 1, lines: [m[3] ?? ""] });
+          items.push({
+            indent,
+            ordered: isOrdered,
+            num: isOrdered ? Number.parseInt(m[2]!, 10) : 1,
+            lines: [m[3] ?? ""],
+          });
           i++;
           continue;
         }
@@ -251,16 +290,20 @@ export function parseInline(text: string): Inline[] {
     else if (g.math) {
       const display = tok.startsWith("$$") || tok.startsWith("\\[");
       const width = !display && tok.startsWith("$") ? 1 : 2;
-      out.push({ type:"math", text:tok.slice(width,-width).trim(), display });
-    }
-    else if (g.cite) out.push({ type: "cite", id: tok.slice(3, -1) });
+      out.push({ type: "math", text: tok.slice(width, -width).trim(), display });
+    } else if (g.cite) out.push({ type: "cite", id: tok.slice(3, -1) });
     else if (g.material) {
       const mm = /^\[M:([A-Za-z0-9_.-]+):p(\d+)\]$/.exec(tok);
-      out.push({ type: "material", materialId: mm?.[1] ?? "", page: Math.max(1, Number(mm?.[2] ?? 1)) });
+      out.push({
+        type: "material",
+        materialId: mm?.[1] ?? "",
+        page: Math.max(1, Number(mm?.[2] ?? 1)),
+      });
     } else if (g.link) {
       const lm = /^\[([^\]]+)\]\(\s*(\S+?)\s*\)$/.exec(tok);
       out.push({ type: "link", href: lm?.[2] ?? "", children: parseInline(lm?.[1] ?? "") });
-    } else if (g.url) out.push({ type: "link", href: tok, children: [{ type: "text", text: tok }] });
+    } else if (g.url)
+      out.push({ type: "link", href: tok, children: [{ type: "text", text: tok }] });
     else if (g.strong) out.push({ type: "strong", children: parseInline(tok.slice(2, -2)) });
     else if (g.del) out.push({ type: "del", children: parseInline(tok.slice(2, -2)) });
     else if (g.em) out.push({ type: "em", children: parseInline(tok.slice(1, -1)) });
@@ -272,6 +315,7 @@ export function parseInline(text: string): Inline[] {
 /** `[S:id]` citations in reading order, deduplicated: badge numbers follow this order. */
 export function citationOrder(content: string): string[] {
   const ids: string[] = [];
-  for (const m of content.matchAll(/\[S:([A-Za-z0-9_.:-]+)\]/g)) if (m[1] && !ids.includes(m[1])) ids.push(m[1]);
+  for (const m of content.matchAll(/\[S:([A-Za-z0-9_.:-]+)\]/g))
+    if (m[1] && !ids.includes(m[1])) ids.push(m[1]);
   return ids;
 }

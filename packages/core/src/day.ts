@@ -1,4 +1,11 @@
-import type { Assessment, ClassMeeting, Course, IsoDate, SemesterView, Weekday } from "@hayzen/contracts";
+import type {
+  Assessment,
+  ClassMeeting,
+  Course,
+  IsoDate,
+  SemesterView,
+  Weekday,
+} from "@hayzen/contracts";
 import { clockToMinutes, dueCalendarDate, getLocalParts } from "./time.js";
 
 const WEEKDAYS: readonly Weekday[] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -52,20 +59,41 @@ export function buildDayTimeline(
   const weekday = weekdayOfDate(date);
 
   const classes = semester.meetings
-    .filter((m) => m.day === weekday && (!m.startDate || date >= m.startDate) && (!m.endDate || date <= m.endDate))
+    .filter(
+      (m) =>
+        m.day === weekday &&
+        (!m.startDate || date >= m.startDate) &&
+        (!m.endDate || date <= m.endDate),
+    )
     .map((meeting): DayEntry & { kind: "class" } => {
       const startMin = clockToMinutes(meeting.startTime);
       const endMin = clockToMinutes(meeting.endTime);
       const status = nowMin >= endMin ? "done" : nowMin >= startMin ? "in_progress" : "upcoming";
-      return { kind: "class", startMin, endMin, meeting, course: courses.get(meeting.courseId), status };
+      return {
+        kind: "class",
+        startMin,
+        endMin,
+        meeting,
+        course: courses.get(meeting.courseId),
+        status,
+      };
     })
     .sort((a, b) => a.startMin - b.startMin);
 
   const due = semester.assessments
-    .filter((a) => a.due && a.score === null && (a.state === "upcoming" || a.state === "missing") && dueCalendarDate(a.due) === date)
+    .filter(
+      (a) =>
+        a.due &&
+        a.score === null &&
+        (a.state === "upcoming" || a.state === "missing") &&
+        dueCalendarDate(a.due) === date,
+    )
     .map((assessment): DayEntry & { kind: "due" } => {
       const instant = assessment.due?.instant;
-      const atMin = !assessment.due?.dateOnly && instant ? getLocalParts(new Date(instant), tz).minutesOfDay : null;
+      const atMin =
+        !assessment.due?.dateOnly && instant
+          ? getLocalParts(new Date(instant), tz).minutesOfDay
+          : null;
       return { kind: "due", atMin, assessment, course: courses.get(assessment.courseId) };
     });
 

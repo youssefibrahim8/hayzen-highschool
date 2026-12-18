@@ -17,7 +17,9 @@ import {
 
 const DEC_5_2026 = new Date("2026-12-05T14:00:00-05:00");
 
-function makeEnrollment(overrides: Partial<EnrollmentCandidate> & { orgId: string }): EnrollmentCandidate {
+function makeEnrollment(
+  overrides: Partial<EnrollmentCandidate> & { orgId: string },
+): EnrollmentCandidate {
   return {
     code: "CS 101",
     name: "Intro to Computer Science",
@@ -31,7 +33,9 @@ function makeEnrollment(overrides: Partial<EnrollmentCandidate> & { orgId: strin
 
 describe("course code & academic term extraction", () => {
   it("extracts course codes across university formats while rejecting term/club false positives", () => {
-    expect(extractCourseCode("Merged COMP 3005 A:B Database Systems (LEC) Fall 2026 [34469]")).toBe("COMP 3005");
+    expect(extractCourseCode("Merged COMP 3005 A:B Database Systems (LEC) Fall 2026 [34469]")).toBe(
+      "COMP 3005",
+    );
     expect(extractCourseCode("CS 101 - Introduction to Computing (Fall 2026)")).toBe("CS 101");
     expect(extractCourseCode("PHYS 201A Classical Mechanics")).toBe("PHYS 201A");
     expect(extractCourseCode("202630-MATH-1004-B")).toBe("MATH 1004");
@@ -47,18 +51,56 @@ describe("course code & academic term extraction", () => {
   });
 
   it("parses English, French, shorthand, Banner, and full-year term labels", () => {
-    expect(parseAcademicTerm("COMP 2401 Fall 2026")).toMatchObject({ season: "fall", year: 2026, label: "Fall 2026" });
-    expect(parseAcademicTerm("MAT 1320 Automne 2026")).toMatchObject({ season: "fall", year: 2026, label: "Fall 2026" });
-    expect(parseAcademicTerm("MATH 1004_W26")).toMatchObject({ season: "winter", year: 2026, label: "Winter 2026" });
-    expect(parseAcademicTerm("202630-ECOR-1041")).toMatchObject({ season: "fall", year: 2026, termCode: "202630" });
+    expect(parseAcademicTerm("COMP 2401 Fall 2026")).toMatchObject({
+      season: "fall",
+      year: 2026,
+      label: "Fall 2026",
+    });
+    expect(parseAcademicTerm("MAT 1320 Automne 2026")).toMatchObject({
+      season: "fall",
+      year: 2026,
+      label: "Fall 2026",
+    });
+    expect(parseAcademicTerm("MATH 1004_W26")).toMatchObject({
+      season: "winter",
+      year: 2026,
+      label: "Winter 2026",
+    });
+    expect(parseAcademicTerm("202630-ECOR-1041")).toMatchObject({
+      season: "fall",
+      year: 2026,
+      termCode: "202630",
+    });
     // uOttawa: PeopleSoft term code ending the name, or season letter + full year.
-    expect(parseAcademicTerm("BIO1130  A00  Biology II  [ LEC ]  20269")).toMatchObject({ season: "fall", year: 2026, label: "Fall 2026" });
-    expect(parseAcademicTerm("BIO1130 A00 Biology II [ LEC ] 20271")).toMatchObject({ season: "winter", year: 2027 });
-    expect(parseAcademicTerm("BIO1130 A00 Biology II 20265")).toMatchObject({ season: "summer", year: 2026 });
-    expect(parseAcademicTerm("MAT1341 - Linear Algebra - W2027")).toMatchObject({ season: "winter", year: 2027, label: "Winter 2027" });
+    expect(parseAcademicTerm("BIO1130  A00  Biology II  [ LEC ]  20269")).toMatchObject({
+      season: "fall",
+      year: 2026,
+      label: "Fall 2026",
+    });
+    expect(parseAcademicTerm("BIO1130 A00 Biology II [ LEC ] 20271")).toMatchObject({
+      season: "winter",
+      year: 2027,
+    });
+    expect(parseAcademicTerm("BIO1130 A00 Biology II 20265")).toMatchObject({
+      season: "summer",
+      year: 2026,
+    });
+    expect(parseAcademicTerm("MAT1341 - Linear Algebra - W2027")).toMatchObject({
+      season: "winter",
+      year: 2027,
+      label: "Winter 2027",
+    });
     // Full-year courses written with season letters stay full-year.
-    for (const name of ["CSI4900 - Honours Project - F2026/W2027", "CSI4900 - Honours Project - F2026-W2027", "CSI4900 F2026-27"]) {
-      expect(parseAcademicTerm(name)).toMatchObject({ season: "full_year", year: 2026, endYear: 2027 });
+    for (const name of [
+      "CSI4900 - Honours Project - F2026/W2027",
+      "CSI4900 - Honours Project - F2026-W2027",
+      "CSI4900 F2026-27",
+    ]) {
+      expect(parseAcademicTerm(name)).toMatchObject({
+        season: "full_year",
+        year: 2026,
+        endYear: 2027,
+      });
     }
     // A season-letter code in the middle of a name is not a term.
     expect(parseAcademicTerm("FA2020 Drawing Studio")).toBeNull();
@@ -76,19 +118,29 @@ describe("course code & academic term extraction", () => {
     expect(classifyTermRelativeToDate(parseAcademicTerm("Winter 2026")!, DEC_5_2026)).toBe("past");
     expect(classifyTermRelativeToDate(parseAcademicTerm("Summer 2026")!, DEC_5_2026)).toBe("past");
     expect(classifyTermRelativeToDate(parseAcademicTerm("Fall 2025")!, DEC_5_2026)).toBe("past");
-    expect(classifyTermRelativeToDate(parseAcademicTerm("Winter 2027")!, DEC_5_2026)).toBe("future");
+    expect(classifyTermRelativeToDate(parseAcademicTerm("Winter 2027")!, DEC_5_2026)).toBe(
+      "future",
+    );
     expect(classifyTermRelativeToDate(parseAcademicTerm("2026-2027")!, DEC_5_2026)).toBe("current");
 
     // Current Fall window
-    expect(classifyDateWindow("2026-09-01T04:00:00Z", "2026-12-22T04:59:00Z", DEC_5_2026)).toBe("current");
+    expect(classifyDateWindow("2026-09-01T04:00:00Z", "2026-12-22T04:59:00Z", DEC_5_2026)).toBe(
+      "current",
+    );
     // Recently ended classes still inside final-exam grace window
-    expect(classifyDateWindow("2026-09-01T04:00:00Z", "2026-12-02T04:59:00Z", DEC_5_2026)).toBe("current");
+    expect(classifyDateWindow("2026-09-01T04:00:00Z", "2026-12-02T04:59:00Z", DEC_5_2026)).toBe(
+      "current",
+    );
     // Old Fall 2025 course left with EndDate = null
     expect(classifyDateWindow("2025-09-01T04:00:00Z", undefined, DEC_5_2026)).toBe("past");
     // Evergreen multi-year orientation shell
-    expect(classifyDateWindow("2024-09-01T00:00:00Z", "2030-12-31T00:00:00Z", DEC_5_2026)).toBe("evergreen");
+    expect(classifyDateWindow("2024-09-01T00:00:00Z", "2030-12-31T00:00:00Z", DEC_5_2026)).toBe(
+      "evergreen",
+    );
     // Pre-enrolled Winter 2027 course (>14 days ahead)
-    expect(classifyDateWindow("2027-01-06T05:00:00Z", "2027-04-30T04:00:00Z", DEC_5_2026)).toBe("future");
+    expect(classifyDateWindow("2027-01-06T05:00:00Z", "2027-04-30T04:00:00Z", DEC_5_2026)).toBe(
+      "future",
+    );
   });
 });
 
@@ -317,17 +369,53 @@ describe("current-term course selection", () => {
 
   it("picks the current parent Semester org unit (orgUnitTypeId=5) and filters by semesterId", () => {
     const semesters = [
-      { orgId: "501", name: "Fall 2025", startDate: "2025-09-01T00:00:00Z", endDate: "2025-12-23T00:00:00Z", isActive: true },
-      { orgId: "502", name: "Fall 2026", startDate: "2026-09-01T00:00:00Z", endDate: "2026-12-23T00:00:00Z", isActive: true },
-      { orgId: "503", name: "Winter 2027", startDate: "2027-01-06T00:00:00Z", endDate: "2027-04-30T00:00:00Z", isActive: true },
+      {
+        orgId: "501",
+        name: "Fall 2025",
+        startDate: "2025-09-01T00:00:00Z",
+        endDate: "2025-12-23T00:00:00Z",
+        isActive: true,
+      },
+      {
+        orgId: "502",
+        name: "Fall 2026",
+        startDate: "2026-09-01T00:00:00Z",
+        endDate: "2026-12-23T00:00:00Z",
+        isActive: true,
+      },
+      {
+        orgId: "503",
+        name: "Winter 2027",
+        startDate: "2027-01-06T00:00:00Z",
+        endDate: "2027-04-30T00:00:00Z",
+        isActive: true,
+      },
     ];
     const active = pickCurrentSemesterOrgUnit(semesters, DEC_5_2026);
     expect(active?.orgId).toBe("502");
 
     const enrollments = [
-      makeEnrollment({ orgId: "10", code: "CHEM 101", name: "Chemistry", term: "Current Semester", semesterId: "502" }),
-      makeEnrollment({ orgId: "11", code: "CHEM 101", name: "Chemistry", term: "Current Semester", semesterId: "501" }),
-      makeEnrollment({ orgId: "12", code: "CHEM 201", name: "Organic Chem", term: "Current Semester", semesterId: "503" }),
+      makeEnrollment({
+        orgId: "10",
+        code: "CHEM 101",
+        name: "Chemistry",
+        term: "Current Semester",
+        semesterId: "502",
+      }),
+      makeEnrollment({
+        orgId: "11",
+        code: "CHEM 101",
+        name: "Chemistry",
+        term: "Current Semester",
+        semesterId: "501",
+      }),
+      makeEnrollment({
+        orgId: "12",
+        code: "CHEM 201",
+        name: "Organic Chem",
+        term: "Current Semester",
+        semesterId: "503",
+      }),
     ];
 
     const selected = selectCurrentTermCourses(enrollments, { now: DEC_5_2026, semesters });

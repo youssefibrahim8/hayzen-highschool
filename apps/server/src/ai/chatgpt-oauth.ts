@@ -117,7 +117,9 @@ function parseCredentials(raw: string | null): ChatGptCredentials | null {
       expiresAt: v.expiresAt,
       earliestRefreshAt: typeof v.earliestRefreshAt === "number" ? v.earliestRefreshAt : null,
       email: typeof v.email === "string" ? v.email : null,
-      scopes: Array.isArray(v.scopes) ? v.scopes.filter((s): s is string => typeof s === "string") : [],
+      scopes: Array.isArray(v.scopes)
+        ? v.scopes.filter((s): s is string => typeof s === "string")
+        : [],
     };
   } catch {
     return null;
@@ -139,7 +141,11 @@ function isValidOAuthEndpoint(raw: string, allowLoopbackHttp: boolean): boolean 
   try {
     const u = new URL(raw);
     if (u.protocol === "https:") return true;
-    if (allowLoopbackHttp && u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost")) {
+    if (
+      allowLoopbackHttp &&
+      u.protocol === "http:" &&
+      (u.hostname === "127.0.0.1" || u.hostname === "localhost")
+    ) {
       return true;
     }
     return false;
@@ -179,7 +185,8 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) throw new HayzenRpcError("Unavailable", "ChatGPT sign-in is temporarily unavailable.");
+    if (!res.ok)
+      throw new HayzenRpcError("Unavailable", "ChatGPT sign-in is temporarily unavailable.");
     const raw = (await res.json()) as Partial<Discovery>;
     if (
       typeof raw.authorization_endpoint !== "string" ||
@@ -189,7 +196,10 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
     ) {
       throw new HayzenRpcError("Unavailable", "ChatGPT sign-in returned an invalid configuration.");
     }
-    discovery = { authorization_endpoint: raw.authorization_endpoint, token_endpoint: raw.token_endpoint };
+    discovery = {
+      authorization_endpoint: raw.authorization_endpoint,
+      token_endpoint: raw.token_endpoint,
+    };
     return discovery;
   }
 
@@ -214,7 +224,10 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
       const reqSignal = abortSignal ? AbortSignal.any([abortSignal, timeoutSig]) : timeoutSig;
       res = await fetchImpl(endpoints.token_endpoint, {
         method: "POST",
-        headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+        headers: {
+          accept: "application/json",
+          "content-type": "application/x-www-form-urlencoded",
+        },
         body: body.toString(),
         signal: reqSignal,
       });
@@ -222,14 +235,20 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
       if (abortSignal?.aborted) {
         throw new HayzenRpcError("Conflict", "ChatGPT sign-in was cancelled.");
       }
-      throw new HayzenRpcError("Unavailable", "ChatGPT sign-in is temporarily unavailable. Try again.");
+      throw new HayzenRpcError(
+        "Unavailable",
+        "ChatGPT sign-in is temporarily unavailable. Try again.",
+      );
     }
     const raw: unknown = await res.json().catch(() => null);
     if (!res.ok) {
       const errObj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
       const error = typeof errObj?.error === "string" ? errObj.error : `http_${res.status}`;
       const rawDesc = errObj?.error_description ?? errObj?.message ?? errObj?.detail;
-      const desc = typeof rawDesc === "string" && rawDesc.trim() ? redactOAuthDetail(rawDesc.trim()) : undefined;
+      const desc =
+        typeof rawDesc === "string" && rawDesc.trim()
+          ? redactOAuthDetail(rawDesc.trim())
+          : undefined;
       const reqId = res.headers.get("x-request-id") ?? res.headers.get("cf-ray") ?? undefined;
       const bodyKeys = errObj ? Object.keys(errObj).join(",") : "none";
       const diagParts = [
@@ -361,9 +380,11 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
       settle.resolve({ url, res });
     });
 
-    const onAbort = () => settle.reject(new HayzenRpcError("Conflict", "ChatGPT sign-in was cancelled."));
+    const onAbort = () =>
+      settle.reject(new HayzenRpcError("Conflict", "ChatGPT sign-in was cancelled."));
     const timer = setTimeout(
-      () => settle.reject(new HayzenRpcError("Unavailable", "ChatGPT sign-in timed out. Try again.")),
+      () =>
+        settle.reject(new HayzenRpcError("Unavailable", "ChatGPT sign-in timed out. Try again.")),
       timeoutMs,
     );
     signal.addEventListener("abort", onAbort, { once: true });
@@ -564,7 +585,10 @@ export function createChatGptOAuth(deps: ChatGptOAuthDeps): ChatGptOAuth {
     if (creds.expiresAt - t > REFRESH_SKEW_MS) return creds.accessToken;
     if (creds.earliestRefreshAt !== null && creds.earliestRefreshAt > t) {
       if (creds.expiresAt > t) return creds.accessToken;
-      throw new HayzenRpcError("Unavailable", "ChatGPT cannot renew this connection yet. Try again shortly.");
+      throw new HayzenRpcError(
+        "Unavailable",
+        "ChatGPT cannot renew this connection yet. Try again shortly.",
+      );
     }
     refreshing ??= refresh(creds).finally(() => {
       refreshing = undefined;

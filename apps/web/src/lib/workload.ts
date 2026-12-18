@@ -23,16 +23,23 @@ function load(w: WorkloadWeekBucket): string {
  * One sentence about the coming weeks from `computeWorkloadHeatmap`: the next seven days, plus the
  * heaviest later week if it's heavy or a crunch. Null when every week is light or moderate.
  */
-export function workloadNote(weeks: ReadonlyArray<WorkloadWeekBucket>, range: (from: string, to: string) => string): WorkloadNote | null {
+export function workloadNote(
+  weeks: ReadonlyArray<WorkloadWeekBucket>,
+  range: (from: string, to: string) => string,
+): WorkloadNote | null {
   const [first, ...rest] = weeks;
   if (!first) return null;
   const heavy = (w: WorkloadWeekBucket) => w.level === "heavy" || w.level === "crunch";
   const rank = { light: 0, moderate: 1, heavy: 2, crunch: 3 } as const;
-  const peak = rest.filter(heavy).sort((a, b) => rank[b.level] - rank[a.level] || b.totalWeight - a.totalWeight)[0];
+  const peak = rest
+    .filter(heavy)
+    .sort((a, b) => rank[b.level] - rank[a.level] || b.totalWeight - a.totalWeight)[0];
   if (!heavy(first) && !peak) return null;
   return {
     level: first.level,
     now: `Next 7 days: ${load(first)}.`,
-    later: peak ? `${peak.level === "crunch" ? "Crunch" : "Heavy"} ${range(peak.weekStart, peak.weekEnd)}: ${load(peak)}.` : null,
+    later: peak
+      ? `${peak.level === "crunch" ? "Crunch" : "Heavy"} ${range(peak.weekStart, peak.weekEnd)}: ${load(peak)}.`
+      : null,
   };
 }

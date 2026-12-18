@@ -9,7 +9,10 @@ import { useHayzen } from "~/state/store";
  * desktop app and the offline preview): weekly classes, upcoming exams and open deadlines.
  * Re-importing updates the same events (stable UIDs + SEQUENCE) instead of duplicating them.
  */
-export function useCalendarExport(): { readonly exportCalendar: (() => void) | null; readonly exporting: boolean } {
+export function useCalendarExport(): {
+  readonly exportCalendar: (() => void) | null;
+  readonly exporting: boolean;
+} {
   const { semester, transport } = useHayzen();
   const [exporting, setExporting] = useState(false);
   const inFlight = useRef(false);
@@ -42,11 +45,15 @@ export function useCalendarExport(): { readonly exportCalendar: (() => void) | n
 
   const hasAnything = Boolean(
     semester &&
-      (semester.meetings.length > 0 ||
-        (semester.exams ?? []).length > 0 ||
-        semester.assessments.some(
-          (a) => a.due && a.score === null && !a.submittedAt && (a.state === "upcoming" || a.state === "missing"),
-        )),
+    (semester.meetings.length > 0 ||
+      (semester.exams ?? []).length > 0 ||
+      semester.assessments.some(
+        (a) =>
+          a.due &&
+          a.score === null &&
+          !a.submittedAt &&
+          (a.state === "upcoming" || a.state === "missing"),
+      )),
   );
   return { exportCalendar: hasAnything ? run : null, exporting };
 }

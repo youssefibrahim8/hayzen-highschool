@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { expandSlashCommand, filterSlashCommands, parseSlashQuery, SLASH_COMMANDS } from "./slashCommands";
+import {
+  expandSlashCommand,
+  filterSlashCommands,
+  parseSlashQuery,
+  SLASH_COMMANDS,
+} from "./slashCommands";
 
 describe("composer slash commands", () => {
   it("opens only on a single leading /token without whitespace", () => {
@@ -22,7 +27,10 @@ describe("composer slash commands", () => {
   });
 
   it("expands direct commands and arguments into prompts or actions", () => {
-    expect(expandSlashCommand("/new")).toMatchObject({ kind: "action", command: { command: "new" } });
+    expect(expandSlashCommand("/new")).toMatchObject({
+      kind: "action",
+      command: { command: "new" },
+    });
     expect(expandSlashCommand("/new something")).toBeNull();
 
     const today = expandSlashCommand("/today");

@@ -205,7 +205,10 @@ html[data-palette]:not([data-palette="hayzen"]) {
   --surface-raised: color-mix(in oklab, var(--t-card) 20%, transparent);
   --sidebar: color-mix(in oklab, var(--t-ink) 3%, var(--t-canvas));
   --sidebar-foreground: var(--t-ink);
-  --sidebar-muted-foreground: var(--t-muted, color-mix(in oklab, var(--t-ink) 62%, var(--t-canvas)));
+  --sidebar-muted-foreground: var(
+    --t-muted,
+    color-mix(in oklab, var(--t-ink) 62%, var(--t-canvas))
+  );
   --sidebar-control-surface: color-mix(in oklab, var(--t-ink) 6%, var(--t-canvas));
   --sidebar-row-hover: color-mix(in oklab, var(--t-ink) 5%, var(--t-canvas));
   --sidebar-row-active: var(--t-card);
@@ -223,7 +226,10 @@ html.dark[data-palette]:not([data-palette="hayzen"]) {
   --muted: color-mix(in oklab, var(--t-ink) 4%, transparent);
   --accent: color-mix(in oklab, var(--t-ink) 6%, transparent);
   --muted-foreground: var(--t-muted, color-mix(in oklab, var(--t-ink) 64%, var(--t-canvas)));
-  --sidebar-muted-foreground: var(--t-muted, color-mix(in oklab, var(--t-ink) 64%, var(--t-canvas)));
+  --sidebar-muted-foreground: var(
+    --t-muted,
+    color-mix(in oklab, var(--t-ink) 64%, var(--t-canvas))
+  );
   --border: var(--t-line, color-mix(in oklab, var(--t-ink) 10%, transparent));
   --input: color-mix(in oklab, var(--t-ink) 14%, transparent);
   --message-surface: color-mix(in oklab, var(--t-ink) 7%, var(--t-canvas));

@@ -1,0 +1,71 @@
+name: hayzen-insights
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    network_mode: none
+    command:
+      [
+        "postgres",
+        "-c",
+        "listen_addresses=",
+        "-c",
+        "shared_buffers=32MB",
+        "-c",
+        "max_connections=15",
+        "-c",
+        "log_min_error_statement=panic",
+      ]
+    environment:
+      POSTGRES_DB: insights
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - database:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h /var/run/postgresql -U collector -d insights"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 240m
+    logging: &logs
+      driver: json-file
+      options: { max-size: 2m, max-file: "2" }
+  collector:
+    build: .
+    container_name: hayzen-insights
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - socket:/var/run/postgresql:ro
+    networks: [webnet]
+    expose: ["8080"]
+    environment:
+      VIRTUAL_HOST: analytics.hayzen.ca
+      VIRTUAL_PORT: "8080"
+      LETSENCRYPT_HOST: analytics.hayzen.ca
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1))",
+        ]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+    mem_limit: 112m
+    logging: *logs
+networks:
+  webnet:
+    external: true
+volumes:
+  database:
+  socket:

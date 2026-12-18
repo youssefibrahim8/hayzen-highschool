@@ -1,0 +1,50 @@
+name: PR Windows
+
+# The conflict window and the 72-hour closing notice from CONTRIBUTING.md. Policy and tests live in
+# .github/scripts/pr-windows.cjs.
+#
+# Nothing is labeled, commented on, or closed until the repository variable PR_WINDOWS_ENFORCE is
+# "true". Until then every run logs what it would do.
+
+on:
+  schedule:
+    # 05:23 UTC daily. Avoids minute zero, when GitHub is busiest.
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Log what the sweep would do without labeling, commenting, or closing.
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: pr-windows
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Conflict and closing windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout trusted script from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Request rebases and close what went unanswered
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          DRY_RUN: ${{ vars.PR_WINDOWS_ENFORCE != 'true' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        with:
+          script: |
+            const { sweep } = require("./.github/scripts/pr-windows.cjs");
+            await sweep({ github, context, core, dryRun: process.env.DRY_RUN === "true" });

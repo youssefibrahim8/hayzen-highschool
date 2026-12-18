@@ -1,0 +1,83 @@
+name: Triage report
+description: Filed by a coding agent that followed the Hayzen triage playbook. For hand-written reports, use the bug report form instead.
+title: "[Bug]: "
+labels:
+  - bug
+  - via-triage
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the structure agents follow in [.github/triage/PLAYBOOK.md](https://github.com/omaribrahim6/hayzen/blob/main/.github/triage/PLAYBOOK.md).
+        One problem per issue. **Never paste student IDs, names, grades, cookies, API keys, OAuth tokens, or home-directory usernames.**
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The problem in the student's own words.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnosis
+    attributes:
+      label: Diagnosis
+      description: What the investigation found, grounded in logs and source at the student's version.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest reliable repro found. Say whether it reproduces on a throwaway profile with sample data.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Hayzen version
+      description: From Settings → Updates, with the channel.
+      placeholder: 2.0.1-nightly.20261216.23 (Nightly)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, university, and AI provider if relevant.
+      placeholder: Windows 11 24H2, Carleton University, Claude Code
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: The most relevant log lines or stack traces only. Redacted.
+      render: shell
+
+  - type: input
+    id: related
+    attributes:
+      label: Related issues
+      description: Issues that look similar, and why this is not a duplicate.
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Fix applied or workaround
+      description: Anything done on the machine to unblock the student.
+
+  - type: input
+    id: agent
+    attributes:
+      label: Filed by
+      description: Which agent and model produced this report.
+      placeholder: Claude Code (Opus 5.5)
+    validations:
+      required: true

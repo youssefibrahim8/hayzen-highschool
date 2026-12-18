@@ -32,7 +32,8 @@ interface GithubAsset {
 export function classifyAsset(name: string): { platform: Platform; label: string } | null {
   const n = name.toLowerCase();
   if (n.endsWith(".blockmap") || n.endsWith(".yml") || n.endsWith(".sig")) return null;
-  if (n.endsWith(".exe") || n.endsWith(".msi")) return { platform: "windows", label: "Windows installer" };
+  if (n.endsWith(".exe") || n.endsWith(".msi"))
+    return { platform: "windows", label: "Windows installer" };
   // The macOS .zip files are electron-updater payloads; people install from the .dmg.
   if (n.endsWith(".dmg")) {
     const arch = n.includes("arm64") ? "Apple silicon" : n.includes("x64") ? "Intel" : "Universal";
@@ -43,7 +44,11 @@ export function classifyAsset(name: string): { platform: Platform; label: string
   return null;
 }
 
-const ALLOWED_RELEASE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
+const ALLOWED_RELEASE_HOSTS = new Set([
+  "github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+]);
 
 function isSafeReleaseUrl(raw: unknown): raw is string {
   if (typeof raw !== "string") return false;
@@ -74,7 +79,11 @@ function fetchLatest(): Promise<ReleaseState> {
       for (const a of json.assets ?? []) {
         const kind = classifyAsset(a.name);
         if (kind && isSafeReleaseUrl(a.browser_download_url)) {
-          assets.push({ ...kind, url: a.browser_download_url, sizeMb: Math.round(a.size / 1e5) / 10 });
+          assets.push({
+            ...kind,
+            url: a.browser_download_url,
+            sizeMb: Math.round(a.size / 1e5) / 10,
+          });
         }
       }
       if (assets.length === 0) return { status: "none" };

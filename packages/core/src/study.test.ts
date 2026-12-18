@@ -165,12 +165,48 @@ describe("Material segmentation & PDF text extraction", () => {
     ]);
 
     const files = [
-      { id: "m1", title: "Lab 10 Synthesis", fileName: "lab10.pdf", modulePath: "Labs", mimeType: "application/pdf" },
-      { id: "m2", title: "Lab 2 Multiplexers", fileName: "lab2.pdf", modulePath: "Labs", mimeType: "application/pdf" },
-      { id: "m3", title: "Course Outline Fall 2026", fileName: "outline.pdf", modulePath: "Course Info", mimeType: "application/pdf" },
-      { id: "m4", title: "Midterm Review Sheet", fileName: "midterm_review.pdf", modulePath: "Exams", mimeType: "application/pdf" },
-      { id: "m5", title: "Lecture 12 FSM", fileName: "lec12.pptx", modulePath: "Lectures", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
-      { id: "m6", title: "Lecture 3 Karnaugh Maps", fileName: "lec3.pptx", modulePath: "Lectures", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
+      {
+        id: "m1",
+        title: "Lab 10 Synthesis",
+        fileName: "lab10.pdf",
+        modulePath: "Labs",
+        mimeType: "application/pdf",
+      },
+      {
+        id: "m2",
+        title: "Lab 2 Multiplexers",
+        fileName: "lab2.pdf",
+        modulePath: "Labs",
+        mimeType: "application/pdf",
+      },
+      {
+        id: "m3",
+        title: "Course Outline Fall 2026",
+        fileName: "outline.pdf",
+        modulePath: "Course Info",
+        mimeType: "application/pdf",
+      },
+      {
+        id: "m4",
+        title: "Midterm Review Sheet",
+        fileName: "midterm_review.pdf",
+        modulePath: "Exams",
+        mimeType: "application/pdf",
+      },
+      {
+        id: "m5",
+        title: "Lecture 12 FSM",
+        fileName: "lec12.pptx",
+        modulePath: "Lectures",
+        mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      },
+      {
+        id: "m6",
+        title: "Lecture 3 Karnaugh Maps",
+        fileName: "lec3.pptx",
+        modulePath: "Lectures",
+        mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      },
     ];
 
     expect(classifyMaterialCategory(files[2]!)).toBe("syllabus");

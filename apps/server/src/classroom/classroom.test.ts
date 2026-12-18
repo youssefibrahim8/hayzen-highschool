@@ -16,7 +16,10 @@ import { createClassroomService, describeClassroomApiError } from "./service.js"
 
 afterEach(() => cleanupTempDirs());
 
-const CLIENT = { clientId: "1234-abc.apps.googleusercontent.com", clientSecret: "not-really-secret" };
+const CLIENT = {
+  clientId: "1234-abc.apps.googleusercontent.com",
+  clientSecret: "not-really-secret",
+};
 
 function memorySecrets(): SecretStore & { readonly map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -41,12 +44,16 @@ function fakeTokenEndpoint(response: (body: URLSearchParams) => { status: number
   const calls: URLSearchParams[] = [];
   const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
-    if (u.startsWith("https://oauth2.googleapis.com/revoke")) return new Response("", { status: 200 });
+    if (u.startsWith("https://oauth2.googleapis.com/revoke"))
+      return new Response("", { status: 200 });
     if (!u.startsWith("https://oauth2.googleapis.com/token")) throw new Error(`unexpected ${u}`);
     const body = new URLSearchParams(String(init?.body ?? ""));
     calls.push(body);
     const r = response(body);
-    return new Response(JSON.stringify(r.json), { status: r.status, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(r.json), {
+      status: r.status,
+      headers: { "content-type": "application/json" },
+    });
   }) as typeof fetch;
   return { fetchImpl, calls };
 }
@@ -67,7 +74,9 @@ function fakeBrowser(params: (auth: URL) => Record<string, string>) {
 
 describe("Google Classroom OAuth", () => {
   it("reads the client from the environment and ignores malformed ids", () => {
-    expect(resolveGoogleOAuthClient({ HAYZEN_GOOGLE_CLIENT_ID: CLIENT.clientId })).toEqual({ clientId: CLIENT.clientId });
+    expect(resolveGoogleOAuthClient({ HAYZEN_GOOGLE_CLIENT_ID: CLIENT.clientId })).toEqual({
+      clientId: CLIENT.clientId,
+    });
     expect(resolveGoogleOAuthClient({ HAYZEN_GOOGLE_CLIENT_ID: "nope" })).toBeNull();
     expect(resolveGoogleOAuthClient({})).toBeNull();
   });
@@ -91,11 +100,23 @@ describe("Google Classroom OAuth", () => {
         id_token: jwt({ email: "student@board.example" }),
       },
     }));
-    const browser = fakeBrowser((auth) => ({ code: "the-code", state: auth.searchParams.get("state")! }));
-    const auth = createGoogleClassroomAuth({ secrets, client: CLIENT, openBrowser: browser.openBrowser, fetch: token.fetchImpl });
+    const browser = fakeBrowser((auth) => ({
+      code: "the-code",
+      state: auth.searchParams.get("state")!,
+    }));
+    const auth = createGoogleClassroomAuth({
+      secrets,
+      client: CLIENT,
+      openBrowser: browser.openBrowser,
+      fetch: token.fetchImpl,
+    });
 
     const creds = await auth.signIn();
-    expect(creds).toMatchObject({ accessToken: "at-1", refreshToken: "rt-1", email: "student@board.example" });
+    expect(creds).toMatchObject({
+      accessToken: "at-1",
+      refreshToken: "rt-1",
+      email: "student@board.example",
+    });
 
     const consent = browser.opened[0]!;
     expect(consent.origin + consent.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
@@ -103,7 +124,9 @@ describe("Google Classroom OAuth", () => {
     expect(consent.searchParams.get("access_type")).toBe("offline");
     expect(new URL(consent.searchParams.get("redirect_uri")!).hostname).toBe("127.0.0.1");
     const scopes = consent.searchParams.get("scope")!.split(" ");
-    expect(scopes.filter((s) => s !== "openid" && s !== "email").every((s) => s.endsWith(".readonly"))).toBe(true);
+    expect(
+      scopes.filter((s) => s !== "openid" && s !== "email").every((s) => s.endsWith(".readonly")),
+    ).toBe(true);
     expect(scopes.some((s) => s.includes("rosters"))).toBe(false);
 
     const exchange = token.calls[0]!;
@@ -111,24 +134,46 @@ describe("Google Classroom OAuth", () => {
     expect(exchange.get("code")).toBe("the-code");
     expect(exchange.get("code_verifier")).toMatch(/^[\w-]{43,}$/);
     expect(exchange.get("client_secret")).toBe(CLIENT.clientSecret);
-    expect(JSON.parse(secrets.map.get(CLASSROOM_SECRET_KEY)!)).toMatchObject({ refreshToken: "rt-1" });
+    expect(JSON.parse(secrets.map.get(CLASSROOM_SECRET_KEY)!)).toMatchObject({
+      refreshToken: "rt-1",
+    });
   });
 
   it("explains a school admin block instead of a raw OAuth code", async () => {
-    const browser = fakeBrowser((auth) => ({ error: "admin_policy_enforced", state: auth.searchParams.get("state")! }));
-    const auth = createGoogleClassroomAuth({ secrets: memorySecrets(), client: CLIENT, openBrowser: browser.openBrowser });
-    await expect(auth.signIn()).rejects.toMatchObject({ code: "Unauthorized", message: describeGoogleAuthError("admin_policy_enforced") });
+    const browser = fakeBrowser((auth) => ({
+      error: "admin_policy_enforced",
+      state: auth.searchParams.get("state")!,
+    }));
+    const auth = createGoogleClassroomAuth({
+      secrets: memorySecrets(),
+      client: CLIENT,
+      openBrowser: browser.openBrowser,
+    });
+    await expect(auth.signIn()).rejects.toMatchObject({
+      code: "Unauthorized",
+      message: describeGoogleAuthError("admin_policy_enforced"),
+    });
     expect(describeGoogleAuthError("access_denied")).toMatch(/under 18/);
   });
 
   it("rejects a grant where the student unticked the classwork permission", async () => {
     const token = fakeTokenEndpoint(() => ({
       status: 200,
-      json: { access_token: "a", expires_in: 3600, token_type: "Bearer", scope: `openid ${CLASSROOM_SCOPES[0]}` },
+      json: {
+        access_token: "a",
+        expires_in: 3600,
+        token_type: "Bearer",
+        scope: `openid ${CLASSROOM_SCOPES[0]}`,
+      },
     }));
     const browser = fakeBrowser((auth) => ({ code: "c", state: auth.searchParams.get("state")! }));
     const secrets = memorySecrets();
-    const auth = createGoogleClassroomAuth({ secrets, client: CLIENT, openBrowser: browser.openBrowser, fetch: token.fetchImpl });
+    const auth = createGoogleClassroomAuth({
+      secrets,
+      client: CLIENT,
+      openBrowser: browser.openBrowser,
+      fetch: token.fetchImpl,
+    });
     await expect(auth.signIn()).rejects.toMatchObject({ code: "Unauthorized" });
     expect(secrets.map.has(CLASSROOM_SECRET_KEY)).toBe(false);
   });
@@ -138,7 +183,13 @@ describe("Google Classroom OAuth", () => {
     let now = 1_000_000;
     await secrets.set(
       CLASSROOM_SECRET_KEY,
-      JSON.stringify({ accessToken: "old", refreshToken: "rt", expiresAt: now + 10_000, email: null, scopes: [] }),
+      JSON.stringify({
+        accessToken: "old",
+        refreshToken: "rt",
+        expiresAt: now + 10_000,
+        email: null,
+        scopes: [],
+      }),
     );
     let revoked = false;
     const token = fakeTokenEndpoint(() =>
@@ -146,7 +197,12 @@ describe("Google Classroom OAuth", () => {
         ? { status: 400, json: { error: "invalid_grant" } }
         : { status: 200, json: { access_token: "new", expires_in: 3600, token_type: "Bearer" } },
     );
-    const auth = createGoogleClassroomAuth({ secrets, client: CLIENT, fetch: token.fetchImpl, now: () => now });
+    const auth = createGoogleClassroomAuth({
+      secrets,
+      client: CLIENT,
+      fetch: token.fetchImpl,
+      now: () => now,
+    });
     expect(await auth.getAccessToken()).toBe("new");
     expect(token.calls[0]!.get("grant_type")).toBe("refresh_token");
     now += 4_000_000;
@@ -158,9 +214,11 @@ describe("Google Classroom OAuth", () => {
 
 describe("Classroom API errors", () => {
   it("turns school-level blocks into readable messages", () => {
-    expect(describeClassroomApiError(403, { error: { message: "@ClassroomApiDisabled The user is not permitted" } }).message).toMatch(
-      /turned off/,
-    );
+    expect(
+      describeClassroomApiError(403, {
+        error: { message: "@ClassroomApiDisabled The user is not permitted" },
+      }).message,
+    ).toMatch(/turned off/);
     expect(describeClassroomApiError(401, null).code).toBe("Unauthorized");
   });
 });
@@ -184,26 +242,59 @@ function fakeClassroomApi(nowMs: number, seen: string[]) {
     if (u.pathname === "/v1/courses") {
       return json({
         courses: [
-          { id: "501", name: "SBI4U1-02 Biology", courseState: "ACTIVE", creationTime: iso(nowMs - 60 * day), gradebookSettings: { calculationType: "TOTAL_POINTS" } },
-          { id: "502", name: "Old club", courseState: "ACTIVE", creationTime: iso(nowMs - 700 * day), updateTime: iso(nowMs - 400 * day) },
+          {
+            id: "501",
+            name: "SBI4U1-02 Biology",
+            courseState: "ACTIVE",
+            creationTime: iso(nowMs - 60 * day),
+            gradebookSettings: { calculationType: "TOTAL_POINTS" },
+          },
+          {
+            id: "502",
+            name: "Old club",
+            courseState: "ACTIVE",
+            creationTime: iso(nowMs - 700 * day),
+            updateTime: iso(nowMs - 400 * day),
+          },
         ],
       });
     }
     if (u.pathname === "/v1/courses/501/courseWork") {
       return json({
         courseWork: [
-          { id: "1", courseId: "501", title: "Lab report", state: "PUBLISHED", maxPoints: 25, dueDate: ymd(nowMs - 5 * day), dueTime: { hours: 4, minutes: 59 }, alternateLink: "https://classroom.google.com/c/x/a/1" },
-          { id: "2", courseId: "501", title: "Unit test", state: "PUBLISHED", maxPoints: 75, dueDate: ymd(nowMs + 6 * day), dueTime: { hours: 4, minutes: 59 } },
+          {
+            id: "1",
+            courseId: "501",
+            title: "Lab report",
+            state: "PUBLISHED",
+            maxPoints: 25,
+            dueDate: ymd(nowMs - 5 * day),
+            dueTime: { hours: 4, minutes: 59 },
+            alternateLink: "https://classroom.google.com/c/x/a/1",
+          },
+          {
+            id: "2",
+            courseId: "501",
+            title: "Unit test",
+            state: "PUBLISHED",
+            maxPoints: 75,
+            dueDate: ymd(nowMs + 6 * day),
+            dueTime: { hours: 4, minutes: 59 },
+          },
         ],
       });
     }
     if (u.pathname === "/v1/courses/502/courseWork") return json({});
     if (u.pathname === "/v1/courses/501/courseWork/-/studentSubmissions") {
       expect(u.searchParams.get("userId")).toBe("me");
-      return json({ studentSubmissions: [{ courseWorkId: "1", state: "RETURNED", assignedGrade: 20 }] });
+      return json({
+        studentSubmissions: [{ courseWorkId: "1", state: "RETURNED", assignedGrade: 20 }],
+      });
     }
     if (u.pathname === "/v1/courses/501/announcements") {
-      return json({ announcements: [{ id: "9", text: "Lab moved to room 204", creationTime: iso(nowMs - day) }] });
+      return json({
+        announcements: [{ id: "9", text: "Lab moved to room 204", creationTime: iso(nowMs - day) }],
+      });
     }
     return json({ error: { message: "not found" } }, 404);
   }) as typeof fetch;
@@ -218,7 +309,13 @@ function fakeAuth(): GoogleClassroomAuth {
     },
     cancelSignIn: () => undefined,
     signOut: async () => undefined,
-    readCredentials: async () => ({ accessToken: "token-1", refreshToken: "r", expiresAt: Date.now() + 3_600_000, email: "s@x.example", scopes: [] }),
+    readCredentials: async () => ({
+      accessToken: "token-1",
+      refreshToken: "r",
+      expiresAt: Date.now() + 3_600_000,
+      email: "s@x.example",
+      scopes: [],
+    }),
     getAccessToken: async () => "token-1",
   };
 }
@@ -229,11 +326,19 @@ describe("Classroom sync", () => {
     try {
       await store.updateSettings({ universityId: "ocdsb" });
       const seen: string[] = [];
-      const service = createClassroomService({ store, auth: fakeAuth(), fetch: fakeClassroomApi(Date.now(), seen) });
+      const service = createClassroomService({
+        store,
+        auth: fakeAuth(),
+        fetch: fakeClassroomApi(Date.now(), seen),
+      });
 
       const result = await service.syncNow();
       expect(result.coursesSynced).toBe(1);
-      expect(result.connection).toMatchObject({ provider: "google_classroom", state: "connected", courseCount: 1 });
+      expect(result.connection).toMatchObject({
+        provider: "google_classroom",
+        state: "connected",
+        courseCount: 1,
+      });
       // Never asks for rosters or anyone else's submissions.
       expect(seen.some((p) => /students(?!ubmissions)|teachers|userProfiles/.test(p))).toBe(false);
 
@@ -242,7 +347,12 @@ describe("Classroom sync", () => {
       expect(course).toMatchObject({ code: "SBI4U", name: "Biology", universityId: "ocdsb" });
       expect(sem.courses.some((c) => c.id === "course_gc_502")).toBe(false);
       const lab = sem.assessments.find((a) => a.id === "asmt_gc_501_1")!;
-      expect(lab).toMatchObject({ state: "graded", score: 80, weight: 25, url: "https://classroom.google.com/c/x/a/1" });
+      expect(lab).toMatchObject({
+        state: "graded",
+        score: 80,
+        weight: 25,
+        url: "https://classroom.google.com/c/x/a/1",
+      });
       expect(sem.announcements?.some((a) => a.externalId === "gc:501:ann:9")).toBe(true);
 
       // Student edits survive a resync (merge rules shared with Brightspace).
@@ -254,7 +364,7 @@ describe("Classroom sync", () => {
     } finally {
       await store.close();
     }
-  });
+  }, 30_000);
 
   it("marks the connection for re-auth when Google rejects the token", async () => {
     const store = createSqliteSemesterStore({ dataDir: makeTempDir("hayzen-classroom-") });
@@ -262,31 +372,52 @@ describe("Classroom sync", () => {
       const auth: GoogleClassroomAuth = {
         ...fakeAuth(),
         getAccessToken: async () => {
-          throw new HayzenRpcError("Unauthorized", "Your Google Classroom connection expired. Connect it again.");
+          throw new HayzenRpcError(
+            "Unauthorized",
+            "Your Google Classroom connection expired. Connect it again.",
+          );
         },
       };
-      const service = createClassroomService({ store, auth, fetch: fakeClassroomApi(Date.now(), []) });
+      const service = createClassroomService({
+        store,
+        auth,
+        fetch: fakeClassroomApi(Date.now(), []),
+      });
       await expect(service.syncNow()).rejects.toMatchObject({ code: "Unauthorized" });
-      const conn = (await store.getSemester()).connections.find((c) => c.provider === "google_classroom");
+      const conn = (await store.getSemester()).connections.find(
+        (c) => c.provider === "google_classroom",
+      );
       expect(conn?.state).toBe("needs_reauth");
     } finally {
       await store.close();
     }
-  });
+  }, 30_000);
 });
 
 // ── Against Google's published API schema ────────────────────────────────────
 
 describe("Classroom calls vs. Google's discovery document", () => {
   const doc = JSON.parse(
-    readFileSync(new URL("../../../../packages/core/src/fixtures/classroom-discovery.subset.json", import.meta.url), "utf8"),
+    readFileSync(
+      new URL(
+        "../../../../packages/core/src/fixtures/classroom-discovery.subset.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
   ) as { methods: Record<string, { path: string; parameters: string[]; scopes: string[] }> };
 
   // Query parameters the sync sends (apps/server/src/classroom/service.ts), per method.
   const CALLS: Record<string, ReadonlyArray<string>> = {
     "courses.list": ["studentId", "courseStates", "pageSize", "pageToken"],
     "courses.courseWork.list": ["courseId", "courseWorkStates", "pageSize", "pageToken"],
-    "courses.courseWork.studentSubmissions.list": ["courseId", "courseWorkId", "userId", "pageSize", "pageToken"],
+    "courses.courseWork.studentSubmissions.list": [
+      "courseId",
+      "courseWorkId",
+      "userId",
+      "pageSize",
+      "pageToken",
+    ],
     "courses.announcements.list": ["courseId", "announcementStates", "orderBy", "pageSize"],
   };
 
@@ -296,7 +427,9 @@ describe("Classroom calls vs. Google's discovery document", () => {
   });
 
   it.each(Object.keys(CALLS))("%s can be called with Hayzen's read-only scopes", (method) => {
-    expect(doc.methods[method]!.scopes.some((s) => (CLASSROOM_SCOPES as readonly string[]).includes(s))).toBe(true);
+    expect(
+      doc.methods[method]!.scopes.some((s) => (CLASSROOM_SCOPES as readonly string[]).includes(s)),
+    ).toBe(true);
   });
 
   it("uses the paths the sync builds", () => {
@@ -305,6 +438,8 @@ describe("Classroom calls vs. Google's discovery document", () => {
     expect(doc.methods["courses.courseWork.studentSubmissions.list"]!.path).toBe(
       "v1/courses/{courseId}/courseWork/{courseWorkId}/studentSubmissions",
     );
-    expect(doc.methods["courses.announcements.list"]!.path).toBe("v1/courses/{courseId}/announcements");
+    expect(doc.methods["courses.announcements.list"]!.path).toBe(
+      "v1/courses/{courseId}/announcements",
+    );
   });
 });

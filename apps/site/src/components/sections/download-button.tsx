@@ -33,7 +33,8 @@ export function DownloadButton({ className = "" }: { className?: string }) {
   useEffect(() => setPlatform(detectPlatform()), []);
 
   if (release.status === "ready") {
-    const asset = release.release.assets.find((a) => a.platform === platform) ?? release.release.assets[0]!;
+    const asset =
+      release.release.assets.find((a) => a.platform === platform) ?? release.release.assets[0]!;
     return (
       <a href={asset.url} className={`btn-primary ${className}`}>
         <OsIcon platform={asset.platform} />
@@ -45,7 +46,11 @@ export function DownloadButton({ className = "" }: { className?: string }) {
 
   return (
     <a href="#download" className={`btn-primary ${className}`}>
-      {release.status === "loading" ? <Download className="size-4" aria-hidden /> : <OsIcon platform={platform} />}
+      {release.status === "loading" ? (
+        <Download className="size-4" aria-hidden />
+      ) : (
+        <OsIcon platform={platform} />
+      )}
       Get Hayzen for {PLATFORM_NAME[platform]}
       <ArrowDown className="size-4 opacity-60" aria-hidden />
     </a>

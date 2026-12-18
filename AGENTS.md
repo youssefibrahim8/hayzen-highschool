@@ -19,6 +19,7 @@ Hayzen is an open-source, 100% free, local-first AI desktop workspace for univer
 ## Hit every surface
 
 Before calling a cross-cutting change done, walk this list:
+
 - **Contracts:** Wire/schema changes live in `packages/contracts` so server, desktop, and web follow.
 - **Core math & parsers:** Pure deterministic logic lives in `packages/core` with unit tests.
 - **Server & SQLite:** Worker-safe persistence in `apps/server/src/db/` + service/RPC wiring in `apps/server/src/rpc/ws-server.ts`.
@@ -33,7 +34,8 @@ Before calling a cross-cutting change done, walk this list:
 
 ## Verifying changes
 
-- Run `pnpm typecheck` and `pnpm test` across affected packages (or the full workspace before pushing).
+- Run `pnpm check` (format check, oxlint with warnings as errors, typecheck, tests) before pushing. `pnpm fmt` fixes formatting.
+- To see a change work in the running app on throwaway data, follow [test-hayzen-app](.agents/skills/test-hayzen-app/SKILL.md).
 - When editing `apps/server`, `apps/desktop`, or `packages/*`, run `pnpm --filter @hayzen/desktop build` so `apps/desktop/dist-electron/{main,preload,sqlite-worker,ai-service,updater}.cjs` stays in sync.
 - When touching packaging or startup, `pnpm dist` builds an installer for your OS into `apps/desktop/release/`; smoke-test it with `HAYZEN_USER_DATA_DIR=<temp dir> HAYZEN_BENCHMARK_EXIT=1` so it never opens real student data.
 - Check startup/memory budgets with `node scripts/profile-memory.mjs` when touching startup paths or SQLite pragmas.

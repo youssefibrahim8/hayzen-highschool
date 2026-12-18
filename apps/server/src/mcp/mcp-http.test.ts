@@ -46,7 +46,12 @@ describe("MCP HTTP protocol compliance & read-only enforcement", () => {
       expect(pingBody.result).toEqual({});
 
       // Write tools (including tool_call and propose_change) must remain blocked on MCP
-      for (const forbidden of ["propose_change", "tool_call", "annotation_add_ai_note", "flashcard_create_batch"]) {
+      for (const forbidden of [
+        "propose_change",
+        "tool_call",
+        "annotation_add_ai_note",
+        "flashcard_create_batch",
+      ]) {
         const callRes = await fetch(`${server.rpc.httpUrl}/mcp`, {
           method: "POST",
           headers,

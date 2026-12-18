@@ -4,13 +4,37 @@ import {
   AnnotationIdSchema,
   AnnotationLayerSchema,
   AnnotationTagSchema,
-  CourseIdSchema, ExamIdSchema, ExamEventSchema, ClockTimeSchema, IsoDateSchema,
+  CourseIdSchema,
+  ExamIdSchema,
+  ExamEventSchema,
+  ClockTimeSchema,
+  IsoDateSchema,
   FlashcardIdSchema,
   FsrsRatingSchema,
   MaterialIdSchema,
 } from "@hayzen/contracts";
-import { deferralGuides, checkExamConflicts, computeWorkloadHeatmap, rankStudyRoi } from "@hayzen/core";
+import {
+  deferralGuides,
+  checkExamConflicts,
+  computeWorkloadHeatmap,
+  rankStudyRoi,
+} from "@hayzen/core";
 import type { HayzenToolDef } from "./registry.js";
+
+const MAX_TOOL_ANNOTATIONS = 60;
+
+/** Annotation text as tools return it: comments may hold 8000 chars and quotes 4000, so cap each like compile_study_sheet does. */
+function clippedAnnotationText(a: {
+  readonly quote?: string | undefined;
+  readonly comment?: string | undefined;
+  readonly ocrText?: string | undefined;
+}) {
+  return {
+    ...(a.quote ? { quote: a.quote.slice(0, 500) } : {}),
+    ...(a.comment ? { comment: a.comment.slice(0, 1000) } : {}),
+    ...(a.ocrText ? { ocrText: a.ocrText.slice(0, 1000) } : {}),
+  };
+}
 
 function defineStudyTool<Schema extends z.ZodObject<z.ZodRawShape>>(
   def: HayzenToolDef<Schema>,
@@ -29,68 +53,143 @@ const MAX_MATERIAL_READ_TOTAL_CHARS = 24_000;
 export const STUDY_TOOLS = [
   defineStudyTool({
     name: "university_guide",
-    description: "Official university guide for exam deferral, absence and deadlines. Verify the live policy.",
+    description:
+      "Official university guide for exam deferral, absence and deadlines. Verify the live policy.",
     readOnly: true,
     inputSchema: z.object({}),
     async execute(_, store) {
       const { universityId } = await store.getSettings();
-      const url = Object.hasOwn(deferralGuides,universityId) ? deferralGuides[universityId] : null;
-      const guide = universityId === "carleton"
-        ? "For finals and take-home exams use the Registrar's Online Deferral Application. Check the deadline of three business days after the original exam or take-home deadline. Do not email documents."
-        : universityId === "uottawa" ? "See A-8.6 and the Declaration of Absence from an Examination. Check faculty-specific procedures and whether the situation is a scheduling conflict." : null;
-      return { data: { universityId, url, guide, checked: "2026-12-12", instructions: "Check eligibility, evidence, fees, deadlines and faculty exceptions at the official source. Submission is not approval. Never submit on behalf of students." },
-        sourceIds: [], summary: "University deferral guidance" };
+      const url = Object.hasOwn(deferralGuides, universityId) ? deferralGuides[universityId] : null;
+      const guide =
+        universityId === "carleton"
+          ? "For finals and take-home exams use the Registrar's Online Deferral Application. Check the deadline of three business days after the original exam or take-home deadline. Do not email documents."
+          : universityId === "uottawa"
+            ? "See A-8.6 and the Declaration of Absence from an Examination. Check faculty-specific procedures and whether the situation is a scheduling conflict."
+            : null;
+      return {
+        data: {
+          universityId,
+          url,
+          guide,
+          checked: "2026-12-12",
+          instructions:
+            "Check eligibility, evidence, fees, deadlines and faculty exceptions at the official source. Submission is not approval. Never submit on behalf of students.",
+        },
+        sourceIds: [],
+        summary: "University deferral guidance",
+      };
     },
   }) as unknown as HayzenToolDef,
   defineStudyTool({
     name: "propose_exam_deferral",
-    description: "After reported submission or approval, propose a local move to an exact new date. Omit unknown times. Never guess from a date range.",
+    description:
+      "After reported submission or approval, propose a local move to an exact new date. Omit unknown times. Never guess from a date range.",
     readOnly: false,
     inputSchema: z.object({
-      examId: ExamIdSchema, date: IsoDateSchema, status: z.enum(["submitted", "confirmed"]),
-      startTime: ClockTimeSchema.optional(), endTime: ClockTimeSchema.optional(),
+      examId: ExamIdSchema,
+      date: IsoDateSchema,
+      status: z.enum(["submitted", "confirmed"]),
+      startTime: ClockTimeSchema.optional(),
+      endTime: ClockTimeSchema.optional(),
     }),
-    async execute({examId, date, status, startTime, endTime}, store) {
+    async execute({ examId, date, status, startTime, endTime }, store) {
       const semester = await store.getSemester();
-      const exam = semester.exams.find(e => e.id === examId);
-      const error = (message: string) => ({data: {error: message}, summary: message, sourceIds: []});
+      const exam = semester.exams.find((e) => e.id === examId);
+      const error = (message: string) => ({
+        data: { error: message },
+        summary: message,
+        sourceIds: [],
+      });
       if (!exam) return error("Exam not found.");
       const originalDate = exam.deferral?.originalDate ?? exam.date;
-      if (date <= originalDate || !!startTime !== !!endTime || (startTime && endTime && startTime >= endTime))
+      if (
+        date <= originalDate ||
+        !!startTime !== !!endTime ||
+        (startTime && endTime && startTime >= endTime)
+      )
         return error("Provide a later date and either both valid times or neither.");
-      if (semester.changes.some(c => c.entityType === "exam" && c.entityId === examId && c.status === "pending"))
+      if (
+        semester.changes.some(
+          (c) => c.entityType === "exam" && c.entityId === examId && c.status === "pending",
+        )
+      )
         return error("Review the existing proposal first.");
-      const next = ExamEventSchema.parse({...exam, date, examType: "Deferred", delivery: "tba",
-        location: undefined, rows: undefined, durationMinutes: undefined, availability: undefined, sourceIds: [],
-        startTime: startTime ?? "00:00", endTime: endTime ?? "00:00",
-        deferral: { originalDate, status, timeTba: !startTime }});
-      const display = (e: typeof next) => [e.date, e.deferral?.timeTba ? "time TBA" : e.startTime + "–" + e.endTime,
-        e.deferral?.status === "submitted" ? "tentative" : e.examType].join(" · ");
-      const change = await store.proposeChange({
-        courseId: exam.courseId, entityType: "exam", entityId: exam.id, entityTitle: exam.courseCode + " exam",
-        field: "deferral", oldValue: exam, newValue: next, oldDisplay: display(exam), newDisplay: display(next),
-        proposedBy: "ai_assistant", sourceIds: [],
-        reason: status === "submitted" ? "Tentative local move only. University approval is pending. Check the original exam obligations."
-          : "Local move based on reported university confirmation. Verify time and room separately.",
+      const next = ExamEventSchema.parse({
+        ...exam,
+        date,
+        examType: "Deferred",
+        delivery: "tba",
+        location: undefined,
+        rows: undefined,
+        durationMinutes: undefined,
+        availability: undefined,
+        sourceIds: [],
+        startTime: startTime ?? "00:00",
+        endTime: endTime ?? "00:00",
+        deferral: { originalDate, status, timeTba: !startTime },
       });
-      return {data: {changeId: change.id}, sourceIds: [], proposedChangeId: change.id, summary: "Review the deferred exam in Inbox"};
+      const display = (e: typeof next) =>
+        [
+          e.date,
+          e.deferral?.timeTba ? "time TBA" : e.startTime + "–" + e.endTime,
+          e.deferral?.status === "submitted" ? "tentative" : e.examType,
+        ].join(" · ");
+      const change = await store.proposeChange({
+        courseId: exam.courseId,
+        entityType: "exam",
+        entityId: exam.id,
+        entityTitle: exam.courseCode + " exam",
+        field: "deferral",
+        oldValue: exam,
+        newValue: next,
+        oldDisplay: display(exam),
+        newDisplay: display(next),
+        proposedBy: "ai_assistant",
+        sourceIds: [],
+        reason:
+          status === "submitted"
+            ? "Tentative local move only. University approval is pending. Check the original exam obligations."
+            : "Local move based on reported university confirmation. Verify time and room separately.",
+      });
+      return {
+        data: { changeId: change.id },
+        sourceIds: [],
+        proposedChangeId: change.id,
+        summary: "Review the deferred exam in Inbox",
+      };
     },
   }) as unknown as HayzenToolDef,
   defineStudyTool({
     name: "material_list",
     description:
-      "List synced Brightspace course files and imported PDFs/notes with page counts and download status.",
+      "Find files by course code, title, filename or module keywords. Prefer a short query. Use nextOffset as offset for more matches.",
     readOnly: true,
     inputSchema: z.object({
       courseId: CourseIdSchema.optional(),
+      query: z.string().trim().min(1).max(160).optional(),
+      offset: z.number().int().min(0).optional(),
     }),
-    async execute({ courseId }, store) {
-      const materials = await store.listMaterials(courseId);
+    async execute({ courseId, query, offset = 0 }, store) {
       const semester = await store.getSemester();
       const courseMap = new Map(semester.courses.map((c) => [c.id, c.code]));
+      const terms = query?.toLowerCase().split(/\s+/);
+      const materials = (await store.listMaterials(courseId)).filter((m) => {
+        if (!terms) return true;
+        const code = m.courseId && courseMap.get(m.courseId);
+        const name = [code, code?.replace(/\s/g, ""), m.title, m.fileName, m.modulePath]
+          .join(" ")
+          .toLowerCase();
+        return terms.every((term) => name.includes(term));
+      });
+      const page = materials.slice(offset, offset + 20);
+      const nextOffset = offset + page.length;
+      const codes = new Set(page.map((m) => m.courseId && courseMap.get(m.courseId)));
+      const code = codes.size === 1 ? codes.values().next().value : undefined;
       return {
         data: {
-          materials: materials.map((m) => ({
+          total: materials.length,
+          ...(nextOffset < materials.length ? { nextOffset } : {}),
+          materials: page.map((m) => ({
             id: m.id,
             courseId: m.courseId,
             courseCode: m.courseId ? courseMap.get(m.courseId) : undefined,
@@ -103,7 +202,7 @@ export const STUDY_TOOLS = [
           })),
         },
         sourceIds: [],
-        summary: `${materials.length} course material${materials.length === 1 ? "" : "s"}`,
+        summary: `${code ? code + ": " : ""}${page.length} of ${materials.length} matching files`,
       };
     },
   }),
@@ -117,10 +216,21 @@ export const STUDY_TOOLS = [
       materialId: MaterialIdSchema,
     }),
     async execute({ materialId }, store) {
-      const mat = await store.getMaterial(materialId);
-      if (!mat) return { data: { error: "Material not found." }, sourceIds: [], summary: "Material not found" };
-      const pages = await store.readMaterialPages(materialId, 1, Math.max(1, Math.min(200, mat.pageCount || 60)));
-      const anns = await store.listAnnotations({ materialId });
+      const [mat, anns] = await Promise.all([
+        store.getMaterial(materialId),
+        store.listAnnotations({ materialId }),
+      ]);
+      if (!mat)
+        return {
+          data: { error: "Material not found." },
+          sourceIds: [],
+          summary: "Material not found",
+        };
+      const pages = await store.readMaterialPages(
+        materialId,
+        1,
+        Math.max(1, Math.min(200, mat.pageCount || 60)),
+      );
       const annByPage = new Map<number, { count: number; tags: Set<string> }>();
       for (const a of anns) {
         const entry = annByPage.get(a.pageNumber) ?? { count: 0, tags: new Set<string>() };
@@ -130,7 +240,13 @@ export const STUDY_TOOLS = [
       }
       return {
         data: {
-          material: { id: mat.id, title: mat.title, fileName: mat.fileName, pageCount: mat.pageCount, downloadState: mat.downloadState },
+          material: {
+            id: mat.id,
+            title: mat.title,
+            fileName: mat.fileName,
+            pageCount: mat.pageCount,
+            downloadState: mat.downloadState,
+          },
           outline: pages.map((p) => {
             const info = annByPage.get(p.pageNumber);
             return {
@@ -181,7 +297,12 @@ export const STUDY_TOOLS = [
     }),
     async execute({ materialId, startPage, endPage }, store) {
       const mat = await store.getMaterial(materialId);
-      if (!mat) return { data: { error: "Material not found." }, sourceIds: [], summary: "Material not found" };
+      if (!mat)
+        return {
+          data: { error: "Material not found." },
+          sourceIds: [],
+          summary: "Material not found",
+        };
       const cappedEnd = Math.max(startPage, Math.min(startPage + 4, endPage ?? startPage + 2));
       const rawPages = await store.readMaterialPages(materialId, startPage, cappedEnd);
       let remainingChars = MAX_MATERIAL_READ_TOTAL_CHARS;
@@ -202,18 +323,21 @@ export const STUDY_TOOLS = [
       );
       return {
         data: {
-          material: { id: mat.id, title: mat.title, fileName: mat.fileName, pageCount: mat.pageCount },
+          material: {
+            id: mat.id,
+            title: mat.title,
+            fileName: mat.fileName,
+            pageCount: mat.pageCount,
+          },
           pages,
-          annotations: anns.map((a) => ({
+          annotations: anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
             id: a.id,
             pageNumber: a.pageNumber,
             kind: a.kind,
             layer: a.layer,
             color: a.color,
             tag: a.tag,
-            quote: a.quote,
-            comment: a.comment,
-            ocrText: a.ocrText,
+            ...clippedAnnotationText(a),
           })),
         },
         sourceIds: [],
@@ -238,7 +362,7 @@ export const STUDY_TOOLS = [
       const mats = new Map((await store.listMaterials()).map((m) => [m.id, m.title]));
       return {
         data: {
-          annotations: anns.slice(0, 60).map((a) => ({
+          annotations: anns.slice(0, MAX_TOOL_ANNOTATIONS).map((a) => ({
             id: a.id,
             materialId: a.materialId,
             materialTitle: mats.get(a.materialId),
@@ -247,9 +371,7 @@ export const STUDY_TOOLS = [
             layer: a.layer,
             color: a.color,
             tag: a.tag,
-            quote: a.quote,
-            comment: a.comment,
-            ocrText: a.ocrText,
+            ...clippedAnnotationText(a),
           })),
         },
         sourceIds: [],
@@ -315,7 +437,10 @@ export const STUDY_TOOLS = [
     async execute({ cards }, store) {
       const created = await store.createFlashcards(cards);
       return {
-        data: { createdCount: created.length, cards: created.map((c) => ({ id: c.id, front: c.front, dueAt: c.dueAt })) },
+        data: {
+          createdCount: created.length,
+          cards: created.map((c) => ({ id: c.id, front: c.front, dueAt: c.dueAt })),
+        },
         sourceIds: [],
         summary: `Created ${created.length} flashcard${created.length === 1 ? "" : "s"}`,
       };
@@ -324,7 +449,8 @@ export const STUDY_TOOLS = [
 
   defineStudyTool({
     name: "flashcard_due_list",
-    description: "List due (or all) FSRS flashcards across courses with memory stability and due dates.",
+    description:
+      "List due (or all) FSRS flashcards across courses with memory stability and due dates.",
     readOnly: true,
     inputSchema: z.object({
       courseId: CourseIdSchema.optional(),
@@ -334,7 +460,12 @@ export const STUDY_TOOLS = [
     async execute(filter, store) {
       const cards = await store.listFlashcards(filter);
       return {
-        data: { count: cards.length, cards: cards.slice(0, 40) },
+        data: {
+          count: cards.length,
+          cards: cards
+            .slice(0, 40)
+            .map((c) => ({ ...c, front: c.front.slice(0, 600), back: c.back.slice(0, 1200) })),
+        },
         sourceIds: [],
         summary: `${cards.length} ${filter.dueOnly ? "due " : ""}flashcard${cards.length === 1 ? "" : "s"}`,
       };
@@ -343,7 +474,8 @@ export const STUDY_TOOLS = [
 
   defineStudyTool({
     name: "flashcard_review_record",
-    description: "Record an FSRS flashcard review rating (1=Again, 2=Hard, 3=Good, 4=Easy) and return the next due date.",
+    description:
+      "Record an FSRS flashcard review rating (1=Again, 2=Hard, 3=Good, 4=Easy) and return the next due date.",
     readOnly: false,
     inputSchema: z.object({
       id: FlashcardIdSchema,
@@ -412,9 +544,16 @@ export const STUDY_TOOLS = [
       const findings = checkExamConflicts(semester.exams ?? []);
       const sourceIds = (semester.exams ?? []).flatMap((e) => e.sourceIds);
       return {
-        data: { examCount: (semester.exams ?? []).length, conflictCount: findings.length, findings },
+        data: {
+          examCount: (semester.exams ?? []).length,
+          conflictCount: findings.length,
+          findings,
+        },
         sourceIds,
-        summary: findings.length === 0 ? "No exam conflicts detected" : `${findings.length} exam conflict(s) found`,
+        summary:
+          findings.length === 0
+            ? "No exam conflicts detected"
+            : `${findings.length} exam conflict(s) found`,
       };
     },
   }),
@@ -428,15 +567,27 @@ export const STUDY_TOOLS = [
       courseId: CourseIdSchema,
     }),
     async execute({ courseId }, store) {
-      const semester = await store.getSemester();
+      const [semester, materials, annotations, cards] = await Promise.all([
+        store.getSemester(),
+        store.listMaterials(courseId),
+        store.listAnnotations({ courseId }),
+        store.listFlashcards({ courseId }),
+      ]);
       const course = semester.courses.find((c) => c.id === courseId);
-      const materials = await store.listMaterials(courseId);
-      const annotations = await store.listAnnotations({ courseId });
-      const cards = await store.listFlashcards({ courseId });
-      const excerpts: Array<{ materialId: string; title: string; pageNumber: number; heading?: string; preview: string }> = [];
-      for (const m of materials.slice(0, 6)) {
-        const pages = await store.readMaterialPages(m.id, 1, 3);
-        for (const p of pages) {
+      const topMaterials = materials.slice(0, 6);
+      const allPages = await Promise.all(
+        topMaterials.map((m) => store.readMaterialPages(m.id, 1, 3)),
+      );
+      const excerpts: Array<{
+        materialId: string;
+        title: string;
+        pageNumber: number;
+        heading?: string;
+        preview: string;
+      }> = [];
+      for (let i = 0; i < topMaterials.length; i++) {
+        const m = topMaterials[i]!;
+        for (const p of allPages[i] ?? []) {
           excerpts.push({
             materialId: m.id,
             title: m.title,
@@ -458,9 +609,7 @@ export const STUDY_TOOLS = [
             layer: a.layer,
             color: a.color,
             tag: a.tag,
-            ...(a.quote ? { quote: a.quote.slice(0, 500) } : {}),
-            ...(a.comment ? { comment: a.comment.slice(0, 1000) } : {}),
-            ...(a.ocrText ? { ocrText: a.ocrText.slice(0, 1000) } : {}),
+            ...clippedAnnotationText(a),
           })),
           existingFlashcardCount: cards.length,
           excerpts,
@@ -483,20 +632,41 @@ export const STUDY_TOOLS = [
     async execute({ courseId, topic }, store) {
       const semester = await store.getSemester();
       const course = semester.courses.find((c) => c.id === courseId);
-      if (!course) return { data: { error: "Course not found." }, sourceIds: [], summary: "Course not found" };
+      if (!course)
+        return { data: { error: "Course not found." }, sourceIds: [], summary: "Course not found" };
       const meetings = semester.meetings.filter((m) => m.courseId === courseId);
-      const exams = (semester.exams ?? []).filter((e) => e.courseCode.replace(/\s+/g, "").toUpperCase() === course.code.replace(/\s+/g, "").toUpperCase());
+      const exams = (semester.exams ?? []).filter(
+        (e) =>
+          e.courseCode.replace(/\s+/g, "").toUpperCase() ===
+          course.code.replace(/\s+/g, "").toUpperCase(),
+      );
       const upcoming = semester.assessments
-        .filter((a) => a.courseId === courseId && a.score === null && a.state !== "missed" && a.state !== "excused")
+        .filter(
+          (a) =>
+            a.courseId === courseId &&
+            a.score === null &&
+            a.state !== "missed" &&
+            a.state !== "excused",
+        )
         .slice(0, 6)
         .map((a) => ({ id: a.id, title: a.title, due: a.due?.date }));
       return {
         data: {
           topic,
-          course: { code: course.code, name: course.name, instructor: course.instructor ?? null, email: course.email ?? null },
+          course: {
+            code: course.code,
+            name: course.name,
+            instructor: course.instructor ?? null,
+            email: course.email ?? null,
+          },
           sections: [...new Set(meetings.map((m) => m.section).filter(Boolean))],
           upcomingAssessments: upcoming,
-          exams: exams.map((e) => ({ examType: e.examType, date: e.date, startTime: e.startTime, location: e.location })),
+          exams: exams.map((e) => ({
+            examType: e.examType,
+            date: e.date,
+            startTime: e.startTime,
+            location: e.location,
+          })),
         },
         sourceIds: [],
         summary: `Verified details for ${course.code} (${course.instructor ?? "instructor unknown"})`,

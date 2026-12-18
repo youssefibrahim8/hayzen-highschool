@@ -79,18 +79,12 @@ describe("deterministic grade engine drop-lowest with missed & unattempted work"
       term: "Fall 2026",
       universityId: "carleton",
       grading: {
-        categories: [
-          { id: catLabs, name: "Labs", weight: 20, dropLowest, itemWeighting: "equal" },
-        ],
+        categories: [{ id: catLabs, name: "Labs", weight: 20, dropLowest, itemWeighting: "equal" }],
       },
     };
   }
 
-  function makeLab(
-    num: number,
-    score: number | null,
-    state: Assessment["state"],
-  ): Assessment {
+  function makeLab(num: number, score: number | null, state: Assessment["state"]): Assessment {
     return {
       id: `asmt_lab_${num}` as AssessmentId,
       courseId,
@@ -238,12 +232,66 @@ describe("deterministic grade engine drop-lowest with missed & unattempted work"
       universityId: "carleton",
     };
     const flatAssessments: Assessment[] = [
-      { id: "l1" as AssessmentId, courseId, title: "Lab 1", kind: "Lab", weight: 5, score: null, state: "missed", sourceIds: [] },
-      { id: "l2" as AssessmentId, courseId, title: "Lab 2", kind: "Lab", weight: 5, score: 80, state: "graded", sourceIds: [] },
-      { id: "l3" as AssessmentId, courseId, title: "Lab 3", kind: "Lab", weight: 5, score: 90, state: "graded", sourceIds: [] },
-      { id: "l4" as AssessmentId, courseId, title: "Lab 4", kind: "Lab", weight: 5, score: 100, state: "graded", sourceIds: [] },
-      { id: "l5" as AssessmentId, courseId, title: "Lab 5", kind: "Lab", weight: 5, score: 90, state: "graded", sourceIds: [] },
-      { id: "ex" as AssessmentId, courseId, title: "Final Exam", kind: "Exam", weight: 80, score: 85, state: "graded", sourceIds: [] },
+      {
+        id: "l1" as AssessmentId,
+        courseId,
+        title: "Lab 1",
+        kind: "Lab",
+        weight: 5,
+        score: null,
+        state: "missed",
+        sourceIds: [],
+      },
+      {
+        id: "l2" as AssessmentId,
+        courseId,
+        title: "Lab 2",
+        kind: "Lab",
+        weight: 5,
+        score: 80,
+        state: "graded",
+        sourceIds: [],
+      },
+      {
+        id: "l3" as AssessmentId,
+        courseId,
+        title: "Lab 3",
+        kind: "Lab",
+        weight: 5,
+        score: 90,
+        state: "graded",
+        sourceIds: [],
+      },
+      {
+        id: "l4" as AssessmentId,
+        courseId,
+        title: "Lab 4",
+        kind: "Lab",
+        weight: 5,
+        score: 100,
+        state: "graded",
+        sourceIds: [],
+      },
+      {
+        id: "l5" as AssessmentId,
+        courseId,
+        title: "Lab 5",
+        kind: "Lab",
+        weight: 5,
+        score: 90,
+        state: "graded",
+        sourceIds: [],
+      },
+      {
+        id: "ex" as AssessmentId,
+        courseId,
+        title: "Final Exam",
+        kind: "Exam",
+        weight: 80,
+        score: 85,
+        state: "graded",
+        sourceIds: [],
+      },
     ];
 
     const rules = parseSyllabusDropRules("Labs: 20% (best 4 of 5 labs count). Final Exam: 80%.");

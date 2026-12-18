@@ -41,7 +41,7 @@ export async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   if (items.length === 0) return [];
   const cap = Math.max(1, Math.min(Math.floor(limit) || 1, items.length));
-  const results = new Array<R>(items.length);
+  const results = Array.from<R>({ length: items.length });
   let nextIndex = 0;
   let failed = false;
 

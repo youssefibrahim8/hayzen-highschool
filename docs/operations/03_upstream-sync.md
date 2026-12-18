@@ -12,7 +12,7 @@ Hayzen Highschool is a downstream of [Hayzen](https://github.com/omaribrahim6/ha
 
 Merge that PR with **Create a merge commit**. Squash or rebase drops upstream's history, and every later sync would then conflict.
 
-The repo setting *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests* must stay on, or the workflow can't open the PR.
+The repo setting _Settings → Actions → General → Allow GitHub Actions to create and approve pull requests_ must stay on, or the workflow can't open the PR.
 
 ### Optional `UPSTREAM_SYNC_TOKEN`
 

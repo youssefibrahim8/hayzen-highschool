@@ -28,7 +28,10 @@ export interface CgpaSummary {
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-function lookupGradePoints(gradePoints: Readonly<Record<string, number>>, rawGrade: string): number | undefined {
+function lookupGradePoints(
+  gradePoints: Readonly<Record<string, number>>,
+  rawGrade: string,
+): number | undefined {
   const grade = rawGrade.trim().toUpperCase();
   if (!grade || !Object.hasOwn(gradePoints, grade)) return undefined;
   const pts = gradePoints[grade];
@@ -54,7 +57,9 @@ export function computeCgpaSummary(
   let totalQp = 0;
   const terms: TermGpaSummary[] = [];
 
-  for (const [termCode, { label, courses }] of [...byTerm.entries()].sort((a, b) => b[0].localeCompare(a[0]))) {
+  for (const [termCode, { label, courses }] of [...byTerm.entries()].sort((a, b) =>
+    b[0].localeCompare(a[0]),
+  )) {
     let earned = 0;
     let gpaHours = 0;
     let qp = 0;
@@ -148,7 +153,9 @@ export function simulateCgpa(
   const totalQp = base.totalQualityPoints + extraQp;
   const projectedGpa = totalHours > 0 ? round2(totalQp / totalHours) : null;
   const delta =
-    base.cumulativeGpa !== null && projectedGpa !== null ? round2(projectedGpa - base.cumulativeGpa) : null;
+    base.cumulativeGpa !== null && projectedGpa !== null
+      ? round2(projectedGpa - base.cumulativeGpa)
+      : null;
 
   return {
     gpaScale: uni.gpaMaximum,
@@ -214,7 +221,8 @@ export function findFreeStudySlots(
       .flatMap((m): Array<readonly [number, number]> => {
         const rawStart = toMinutes(m.startTime);
         const rawEnd = toMinutes(m.endTime);
-        if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart === rawEnd) return [];
+        if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart === rawEnd)
+          return [];
         // Midnight-crossing meeting (e.g. 19:30–00:30) blocks until end-of-day on its start day.
         const effectiveEnd = rawEnd < rawStart ? rawEnd + 1440 : rawEnd;
         const clampedStart = Math.max(startMin, rawStart - buffer);

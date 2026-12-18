@@ -1,5 +1,10 @@
 import type { Connection, ConnectionProvider, UniversityId } from "@hayzen/contracts";
-import { getUniversity, isBrightspaceHomeUrl, isPeopleSoftHomeUrl, isSisHomeUrl } from "./universities.js";
+import {
+  getUniversity,
+  isBrightspaceHomeUrl,
+  isPeopleSoftHomeUrl,
+  isSisHomeUrl,
+} from "./universities.js";
 
 /**
  * Pure, zero-DOM URL predicates, SSO page classifiers, and connection state transition helpers.
@@ -26,6 +31,22 @@ const LOGOUT_QUERY_PATTERN = /wsignout1\.0|(?:^|[?&])wa=wsignout|(?:^|[?&])cmd=l
 
 /** PeopleSoft's own sign-in form (`?cmd=login`) is a bounce, never an authenticated landing. */
 const LOGIN_QUERY_PATTERN = /(?:^|[?&])cmd=login\b/i;
+
+/** Percent-decodes until stable so `%49dm_Logout` or `cmd=%6Cogout` cannot hide a logout target; null when undecodable. */
+function decodeRepeatedly(value: string): string | null {
+  let current = value;
+  for (let i = 0; i < 4; i += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (next === current) return current;
+    current = next;
+  }
+  return null;
+}
 
 /** True when a URL belongs to an Identity Provider, MFA prompt, or login bounce endpoint. */
 export function isSsoIdpUrl(url: string, universityId?: UniversityId): boolean {
@@ -60,7 +81,11 @@ export function isSsoBouncePath(url: string): boolean {
       LOGIN_QUERY_PATTERN.test(parsed.search)
     );
   } catch {
-    return SSO_BOUNCE_PATH_PATTERN.test(url) || LOGOUT_QUERY_PATTERN.test(url) || LOGIN_QUERY_PATTERN.test(url);
+    return (
+      SSO_BOUNCE_PATH_PATTERN.test(url) ||
+      LOGOUT_QUERY_PATTERN.test(url) ||
+      LOGIN_QUERY_PATTERN.test(url)
+    );
   }
 }
 
@@ -69,7 +94,14 @@ export function isSsoLogoutUrl(url: string): boolean {
   if (!url) return false;
   try {
     const parsed = new URL(url);
-    return LOGOUT_PATH_PATTERN.test(parsed.pathname) || LOGOUT_QUERY_PATTERN.test(parsed.search);
+    const path = decodeRepeatedly(parsed.pathname);
+    const search = decodeRepeatedly(parsed.search.replace(/\+/g, " "));
+    return (
+      path === null ||
+      search === null ||
+      LOGOUT_PATH_PATTERN.test(path) ||
+      LOGOUT_QUERY_PATTERN.test(search)
+    );
   } catch {
     return LOGOUT_PATH_PATTERN.test(url) || LOGOUT_QUERY_PATTERN.test(url);
   }
@@ -94,7 +126,9 @@ export function isBrightspaceLoginUrl(url: string, universityId: UniversityId): 
   try {
     const uni = getUniversity(universityId);
     const parsed = new URL(url);
-    return parsed.origin === uni.brightspaceOrigin && /^\/d2l\/login(?:\/|$)/i.test(parsed.pathname);
+    return (
+      parsed.origin === uni.brightspaceOrigin && /^\/d2l\/login(?:\/|$)/i.test(parsed.pathname)
+    );
   } catch {
     return false;
   }

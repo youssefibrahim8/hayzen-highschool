@@ -5,7 +5,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
-import type { DesktopUpdateActionResult, DesktopUpdateChannel, DesktopUpdateState } from "@hayzen/contracts";
+import type {
+  DesktopUpdateActionResult,
+  DesktopUpdateChannel,
+  DesktopUpdateState,
+} from "@hayzen/contracts";
 import {
   buildChannelOf,
   createInitialState,
@@ -44,7 +48,9 @@ interface HayzenBuildInfo {
 
 function readBuildInfo(): HayzenBuildInfo {
   try {
-    const pkg = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as { hayzenBuild?: HayzenBuildInfo };
+    const pkg = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as {
+      hayzenBuild?: HayzenBuildInfo;
+    };
     return pkg.hayzenBuild ?? {};
   } catch {
     return {};
@@ -76,7 +82,9 @@ export function startUpdateController(options: UpdateControllerOptions): void {
 
   const savedChannel = (() => {
     try {
-      return parseChannel((JSON.parse(readFileSync(settingsPath, "utf8")) as { channel?: unknown }).channel);
+      return parseChannel(
+        (JSON.parse(readFileSync(settingsPath, "utf8")) as { channel?: unknown }).channel,
+      );
     } catch {
       return null;
     }
@@ -166,7 +174,8 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   }
 
   async function download(): Promise<DesktopUpdateActionResult> {
-    if (!state.enabled || quitting || busy !== null || state.status !== "available") return result(false);
+    if (!state.enabled || quitting || busy !== null || state.status !== "available")
+      return result(false);
     if (state.manualInstall) {
       if (state.releaseUrl) await options.openExternal(state.releaseUrl);
       return result(true);
@@ -186,7 +195,8 @@ export function startUpdateController(options: UpdateControllerOptions): void {
   }
 
   async function install(): Promise<DesktopUpdateActionResult> {
-    if (!state.enabled || quitting || busy !== null || state.status !== "downloaded" || !engine) return result(false);
+    if (!state.enabled || quitting || busy !== null || state.status !== "downloaded" || !engine)
+      return result(false);
     busy = "install";
     quitting = true;
     try {
@@ -205,7 +215,8 @@ export function startUpdateController(options: UpdateControllerOptions): void {
 
   async function setChannel(channel: DesktopUpdateChannel): Promise<DesktopUpdateState> {
     if (channel === state.channel) return state;
-    if (busy !== null) throw new Error("Wait for the current update step to finish before switching tracks.");
+    if (busy !== null)
+      throw new Error("Wait for the current update step to finish before switching tracks.");
     try {
       writeFileSync(settingsPath, JSON.stringify({ channel }));
     } catch {

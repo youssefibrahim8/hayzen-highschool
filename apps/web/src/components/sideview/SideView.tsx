@@ -1,15 +1,43 @@
 import type { CourseMaterial, DeskPane, DeskView, MaterialId, SourceId } from "@hayzen/contracts";
 import { isFlashcardDue, naturalCompare, organizeCourseMaterials } from "@hayzen/core";
 import { BrowserTab } from "./BrowserTab";
-import { AppWindow, ChevronRight, FileSearch, Globe, Layers, Maximize2, Minimize2, PanelRightClose, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import {
+  AppWindow,
+  ChevronRight,
+  FileSearch,
+  Globe,
+  Layers,
+  Maximize2,
+  Minimize2,
+  PanelRightClose,
+  Plus,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import { onFlashcardsChanged } from "~/lib/flashcardEvents";
 import { EvidencePanel } from "~/components/EvidenceMargin";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { COURSE_COLOR, cx } from "~/lib/format";
-import { clampSideViewWidth, SIDE_VIEW_DEFAULT_WIDTH, useHayzen, useStudy, type SideTab, type WindowRect } from "~/state/store";
+import {
+  clampSideViewWidth,
+  SIDE_VIEW_DEFAULT_WIDTH,
+  useHayzen,
+  useStudy,
+  type SideTab,
+  type WindowRect,
+} from "~/state/store";
 import { beginWindowDrag, deskRects } from "./windowDrag";
 import { FlashcardsTab } from "./FlashcardsTab";
 import { MaterialViewer } from "./MaterialViewer";
@@ -32,7 +60,8 @@ interface CourseGroup {
   readonly items: ReadonlyArray<CourseMaterial>;
 }
 
-const byTitle = (a: CourseMaterial, b: CourseMaterial) => naturalCompare(a.title || a.fileName, b.title || b.fileName);
+const byTitle = (a: CourseMaterial, b: CourseMaterial) =>
+  naturalCompare(a.title || a.fileName, b.title || b.fileName);
 
 /** The library per course (plus loose imports), each naturally sorted so "Lecture 2" sits before "Lecture 10". */
 function useMaterialGroups(): ReadonlyArray<CourseGroup> {
@@ -41,10 +70,18 @@ function useMaterialGroups(): ReadonlyArray<CourseGroup> {
   return useMemo(() => {
     const courses = semester?.courses ?? [];
     const groups: CourseGroup[] = courses
-      .map((c) => ({ key: c.id, label: c.code, color: COURSE_COLOR[c.color].bar, items: materials.filter((m) => m.courseId === c.id).sort(byTitle) }))
+      .map((c) => ({
+        key: c.id,
+        label: c.code,
+        color: COURSE_COLOR[c.color].bar,
+        items: materials.filter((m) => m.courseId === c.id).sort(byTitle),
+      }))
       .filter((g) => g.items.length > 0);
-    const unfiled = materials.filter((m) => !m.courseId || !courses.some((c) => c.id === m.courseId)).sort(byTitle);
-    if (unfiled.length > 0) groups.push({ key: "unfiled", label: "Imported", color: null, items: unfiled });
+    const unfiled = materials
+      .filter((m) => !m.courseId || !courses.some((c) => c.id === m.courseId))
+      .sort(byTitle);
+    if (unfiled.length > 0)
+      groups.push({ key: "unfiled", label: "Imported", color: null, items: unfiled });
     return groups;
   }, [materials, semester?.courses]);
 }
@@ -62,12 +99,21 @@ export function TabGlyph({ tab }: { readonly tab: SideTab }) {
 const canFloat = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** A new window's size and spot: about the Side View's width, most of the app's height. */
-export function newWindowRect(sideWidth: number, at?: { readonly x: number; readonly y: number }, cascade = 0): WindowRect {
+export function newWindowRect(
+  sideWidth: number,
+  at?: { readonly x: number; readonly y: number },
+  cascade = 0,
+): WindowRect {
   const { desk } = deskRects();
   const w = Math.round(Math.min(Math.max(sideWidth, 420), 760, desk.w - 32));
   const h = Math.round(Math.min(desk.h - 48, 820));
   if (at) return { w, h, x: at.x - Math.min(w / 2, 140), y: at.y - 14 };
-  return { w, h, x: Math.round(desk.x + (desk.w - w) / 2 + cascade * 28), y: Math.round(desk.y + 24 + cascade * 28) };
+  return {
+    w,
+    h,
+    x: Math.round(desk.x + (desk.w - w) / 2 + cascade * 28),
+    y: Math.round(desk.y + 24 + cascade * 28),
+  };
 }
 
 /**
@@ -76,22 +122,45 @@ export function newWindowRect(sideWidth: number, at?: { readonly x: number; read
  * bring forward, or minimize when it's already in front).
  */
 function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: boolean }) {
-  const { sideView, activateTab, closeTab, floatTab, dockTab, setWindowRect, setWindowMinimized, raiseWindow } = useStudy();
+  const {
+    sideView,
+    activateTab,
+    closeTab,
+    floatTab,
+    dockTab,
+    setWindowRect,
+    setWindowMinimized,
+    raiseWindow,
+  } = useStudy();
   const win = sideView.windows[tab.id];
-  const front = win && !win.minimized && Object.values(sideView.windows).every((w) => w === win || w.minimized || w.z < win.z);
+  const front =
+    win &&
+    !win.minimized &&
+    Object.values(sideView.windows).every((w) => w === win || w.minimized || w.z < win.z);
   const tearOff = (e: PointerEvent<HTMLDivElement>) => {
-    if (win || e.button !== 0 || !canFloat() || (e.target as Element).closest("[data-tab-close]")) return;
+    if (win || e.button !== 0 || !canFloat() || (e.target as Element).closest("[data-tab-close]"))
+      return;
     const strip = e.currentTarget.closest('[role="tablist"]')?.getBoundingClientRect();
     const side = document.querySelector("[data-side-view]")?.getBoundingClientRect();
     if (!strip || !side) return;
     const onMove = (ev: globalThis.PointerEvent) => {
-      const far = ev.clientY > strip.bottom + 40 || ev.clientY < strip.top - 24 || ev.clientX < side.left - 24;
+      const far =
+        ev.clientY > strip.bottom + 40 ||
+        ev.clientY < strip.top - 24 ||
+        ev.clientX < side.left - 24;
       if (!far) return;
       stop();
       const at = { x: ev.clientX, y: ev.clientY };
       const rect = newWindowRect(sideView.width, at);
       floatTab(tab.id, rect);
-      beginWindowDrag({ id: tab.id, mode: "move", from: at, start: rect, sideWidth: sideView.width, actions: { dockTab, setWindowRect } });
+      beginWindowDrag({
+        id: tab.id,
+        mode: "move",
+        from: at,
+        start: rect,
+        sideWidth: sideView.width,
+        actions: { dockTab, setWindowRect },
+      });
     };
     const stop = () => {
       window.removeEventListener("pointermove", onMove);
@@ -104,6 +173,8 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
   };
   const onClick = () => {
     if (!win) activateTab(tab.id);
+    // Floating windows are hidden in a narrow window: bring the document back into the Side View.
+    else if (!canFloat()) dockTab(tab.id);
     else if (front) setWindowMinimized(tab.id, true);
     else raiseWindow(tab.id);
   };
@@ -124,7 +195,9 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
       }}
       className={cx(
         "group/tab relative isolate flex h-6 max-w-40 shrink-0 cursor-pointer select-none items-center gap-1 rounded-md pl-1 pr-2 text-xs",
-        active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        active
+          ? "bg-accent text-foreground"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
         win && "ring-1 ring-inset ring-border",
         front && "text-foreground",
       )}
@@ -137,7 +210,15 @@ function SideViewTab({ tab, active }: { readonly tab: SideTab; readonly active: 
       <button
         type="button"
         onClick={onClick}
-        title={win ? (win.minimized ? `${tab.title}: minimized, click to show` : front ? `${tab.title}: click to minimize` : `${tab.title}: click to bring forward`) : `${tab.title}: drag out to open in its own window`}
+        title={
+          win
+            ? win.minimized
+              ? `${tab.title}: minimized, click to show`
+              : front
+                ? `${tab.title}: click to minimize`
+                : `${tab.title}: click to bring forward`
+            : `${tab.title}: drag out to open in its own window`
+        }
         className="flex min-w-0 cursor-pointer items-center gap-1 before:absolute before:inset-0 before:-z-10 before:rounded-md"
       >
         <span className={cx("truncate", win?.minimized && "italic")}>{tab.title}</span>
@@ -160,12 +241,18 @@ export function StudyLibrary() {
   useEffect(() => {
     if (!connected) return;
     let alive = true;
-    transport.call("flashcards.list", {}).then(
-      (list) => alive && setCards({ total: list.length, due: list.filter((c) => isFlashcardDue(c)).length }),
-      () => alive && setCards(null),
-    );
+    const load = () =>
+      transport.call("flashcards.list", {}).then(
+        (list) =>
+          alive &&
+          setCards({ total: list.length, due: list.filter((c) => isFlashcardDue(c)).length }),
+        () => alive && setCards(null),
+      );
+    void load();
+    const off = onFlashcardsChanged(() => void load());
     return () => {
       alive = false;
+      off();
     };
   }, [transport, connected]);
 
@@ -177,7 +264,13 @@ export function StudyLibrary() {
       groups
         .map((g) => {
           const items = filtering ? g.items.filter((m) => materialMatches(m, query)) : g.items;
-          const folders = items.length >= 4 ? organizeCourseMaterials(items, { mode: groupMode, courseCode: g.key === "unfiled" ? undefined : g.label }) : [];
+          const folders =
+            items.length >= 4
+              ? organizeCourseMaterials(items, {
+                  mode: groupMode,
+                  courseCode: g.key === "unfiled" ? undefined : g.label,
+                })
+              : [];
           return { ...g, items, folders };
         })
         .filter((g) => g.items.length > 0),
@@ -185,9 +278,17 @@ export function StudyLibrary() {
   );
   const folderCounts = new Map(courses.map((c) => [c.key, c.folders.length]));
   const courseOpen = useGroupOpenState((_id, index) => groups.length <= 2 || index < 2, filtering);
-  const folderOpen = useGroupOpenState((id, index) => defaultGroupOpen(folderCounts.get(id.slice(0, id.indexOf("::"))) ?? 0)(id, index), filtering);
+  const folderOpen = useGroupOpenState(
+    (id, index) =>
+      defaultGroupOpen(folderCounts.get(id.slice(0, id.indexOf("::"))) ?? 0)(id, index),
+    filtering,
+  );
   const folderId = (courseKey: string, groupId: string) => `${courseKey}::${groupId}`;
-  const allOpen = courses.every((c, ci) => courseOpen.isOpen(c.key, ci) && c.folders.every((f, fi) => folderOpen.isOpen(folderId(c.key, f.id), fi)));
+  const allOpen = courses.every(
+    (c, ci) =>
+      courseOpen.isOpen(c.key, ci) &&
+      c.folders.every((f, fi) => folderOpen.isOpen(folderId(c.key, f.id), fi)),
+  );
   const toggleAll = () => {
     courseOpen.setAll(
       courses.map((c) => c.key),
@@ -201,7 +302,7 @@ export function StudyLibrary() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-3">
-      <div className="mb-2.5 flex items-center gap-1.5">
+      <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
         <ImportButton label="Import files" size="xs" variant="outline" onError={setError} />
         {cards !== null && cards.total > 0 && (
           <button
@@ -211,14 +312,24 @@ export function StudyLibrary() {
           >
             <Layers className="size-3.5 shrink-0" />
             <span>Flashcards</span>
-            {cards.due > 0 && <span className="whitespace-nowrap rounded bg-accent px-1.5 py-0.5 text-[0.68rem] tabular-nums text-foreground">{cards.due} due</span>}
+            {cards.due > 0 && (
+              <span className="whitespace-nowrap rounded bg-accent px-1.5 py-0.5 text-[0.68rem] tabular-nums text-foreground">
+                {cards.due} due
+              </span>
+            )}
           </button>
         )}
       </div>
-      {error && <p className="mb-3 rounded-md bg-error-surface px-2.5 py-1.5 text-xs text-destructive-foreground">{error}</p>}
+      {error && (
+        <p className="mb-3 rounded-md bg-error-surface px-2.5 py-1.5 text-xs text-destructive-foreground">
+          {error}
+        </p>
+      )}
       {groups.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
-          {materialsLoaded ? "Course files appear here after a Brightspace sync, or import your own notes and slides." : "Loading your materials…"}
+          {materialsLoaded
+            ? "Course files appear here after a Brightspace sync, or import your own notes and slides."
+            : "Loading your materials…"}
         </p>
       ) : (
         <>
@@ -237,7 +348,11 @@ export function StudyLibrary() {
           {courses.length === 0 ? (
             <p className="px-2 py-1 text-xs text-muted-foreground">
               No files match “{query.trim()}”.{" "}
-              <button type="button" className="cursor-pointer font-medium text-foreground underline-offset-2 hover:underline" onClick={() => setQuery("")}>
+              <button
+                type="button"
+                className="cursor-pointer font-medium text-foreground underline-offset-2 hover:underline"
+                onClick={() => setQuery("")}
+              >
                 Clear
               </button>
             </p>
@@ -253,10 +368,23 @@ export function StudyLibrary() {
                       onClick={() => courseOpen.toggle(c.key, ci)}
                       className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left font-mono text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
-                      <ChevronRight aria-hidden className={cx("size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
-                      {c.color && <span aria-hidden className={cx("size-1.5 shrink-0 rounded-full", c.color)} />}
+                      <ChevronRight
+                        aria-hidden
+                        className={cx(
+                          "size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                          open && "rotate-90",
+                        )}
+                      />
+                      {c.color && (
+                        <span
+                          aria-hidden
+                          className={cx("size-1.5 shrink-0 rounded-full", c.color)}
+                        />
+                      )}
                       <span className="min-w-0 truncate">{c.label}</span>
-                      <span className="ml-auto font-sans tabular-nums text-muted-foreground/70">{c.items.length}</span>
+                      <span className="ml-auto font-sans tabular-nums text-muted-foreground/70">
+                        {c.items.length}
+                      </span>
                     </button>
                     <CollapsiblePanel>
                       <div className="space-y-px pb-1 pl-2.5 pt-0.5">
@@ -264,7 +392,16 @@ export function StudyLibrary() {
                           ? c.items.map((m) => <MaterialRow key={m.id} material={m} />)
                           : c.folders.map((f, fi) => {
                               const id = folderId(c.key, f.id);
-                              return <MaterialFolder key={f.id} group={f} mode={groupMode} dense open={folderOpen.isOpen(id, fi)} onToggle={() => folderOpen.toggle(id, fi)} />;
+                              return (
+                                <MaterialFolder
+                                  key={f.id}
+                                  group={f}
+                                  mode={groupMode}
+                                  dense
+                                  open={folderOpen.isOpen(id, fi)}
+                                  onToggle={() => folderOpen.toggle(id, fi)}
+                                />
+                              );
                             })}
                       </div>
                     </CollapsiblePanel>
@@ -273,7 +410,9 @@ export function StudyLibrary() {
               })}
             </div>
           )}
-          <p className="mt-4 px-2 text-[0.68rem] text-muted-foreground/70">Drag any file onto the composer to ask Hayzen about it.</p>
+          <p className="mt-4 px-2 text-[0.68rem] text-muted-foreground/70">
+            Drag a file into an Ask chat to ask Hayzen about it.
+          </p>
         </>
       )}
     </div>
@@ -326,9 +465,17 @@ function useIpadFollow(active: boolean) {
     }
     const off = transport.subscribe("desk.subscribe", {}, (next) => {
       if (next.deviceId === "desktop") return;
-      setView((prev) => (prev && prev.deviceId !== next.deviceId && prev.updatedAt > next.updatedAt ? prev : next));
+      setView((prev) =>
+        prev && prev.deviceId !== next.deviceId && prev.updatedAt > next.updatedAt ? prev : next,
+      );
     });
-    const stale = setInterval(() => setView((prev) => (prev && Date.now() - Date.parse(prev.updatedAt) > VIEW_STALE_MS ? null : prev)), 30_000);
+    const stale = setInterval(
+      () =>
+        setView((prev) =>
+          prev && Date.now() - Date.parse(prev.updatedAt) > VIEW_STALE_MS ? null : prev,
+        ),
+      30_000,
+    );
     return () => {
       off();
       clearInterval(stale);
@@ -336,13 +483,18 @@ function useIpadFollow(active: boolean) {
   }, [active, transport]);
 
   const panes = view?.panes ?? [];
-  const shown: ReadonlyArray<DeskPane> = !follow ? [] : panes.length < 2 || pane === "both" ? panes : [panes[pane === "left" ? 0 : 1]!];
+  const shown: ReadonlyArray<DeskPane> = !follow
+    ? []
+    : panes.length < 2 || pane === "both"
+      ? panes
+      : [panes[pane === "left" ? 0 : 1]!];
   const shownKey = shown.map((p) => `${p.materialId}#${p.pageNumber}`).join("|");
   const shownRef = useRef(shown);
   shownRef.current = shown;
   useEffect(() => {
     // Open the right-hand pane first so the left one ends up the active tab.
-    for (const p of [...shownRef.current].reverse()) openMaterialTab(p.materialId, p.pageNumber, { reveal: false });
+    for (const p of [...shownRef.current].reverse())
+      openMaterialTab(p.materialId, p.pageNumber, { reveal: false });
   }, [shownKey, openMaterialTab]);
 
   const setFollow = useCallback((next: boolean) => {
@@ -364,7 +516,10 @@ function useAnnounceDesktopView(active: boolean, tab: SideTab | undefined) {
   const pageNumber = Math.max(1, tab?.pageNumber ?? 1);
   useEffect(() => {
     if (!materialId) return;
-    const send = () => void transport.call("desk.update", { panes: [{ materialId: materialId as MaterialId, pageNumber }] }).catch(() => undefined);
+    const send = () =>
+      void transport
+        .call("desk.update", { panes: [{ materialId: materialId as MaterialId, pageNumber }] })
+        .catch(() => undefined);
     const first = setTimeout(send, 300);
     const beat = setInterval(send, HEARTBEAT_MS);
     return () => {
@@ -388,14 +543,21 @@ function LiveDeviceControl({
   readonly onPane: (next: FollowPane) => void;
 }) {
   const { materials } = useStudy();
-  const titleOf = (p: DeskPane | undefined) => (p ? `${materials.find((m) => m.id === p.materialId)?.title ?? "a material"} · p.${p.pageNumber}` : "");
+  const titleOf = (p: DeskPane | undefined) =>
+    p
+      ? `${materials.find((m) => m.id === p.materialId)?.title ?? "a material"} · p.${p.pageNumber}`
+      : "";
   const where = view.panes.map(titleOf).join(" and ");
   const split = view.panes.length === 2;
   const name = view.deviceName || "iPad";
   return (
     <div className="flex shrink-0 items-center gap-1 pr-1">
       {follow && split && (
-        <div role="radiogroup" aria-label={`Which side of ${name} to show`} className="flex items-center rounded-md bg-muted/70 p-0.5 text-[0.68rem]">
+        <div
+          role="radiogroup"
+          aria-label={`Which side of ${name} to show`}
+          className="flex items-center rounded-md bg-muted/70 p-0.5 text-[0.68rem]"
+        >
           {(["left", "right", "both"] as const).map((p) => (
             <button
               key={p}
@@ -404,7 +566,12 @@ function LiveDeviceControl({
               aria-checked={pane === p}
               title={p === "both" ? where : titleOf(view.panes[p === "left" ? 0 : 1])}
               onClick={() => onPane(p)}
-              className={cx("h-5 cursor-pointer rounded px-1.5 capitalize", pane === p ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}
+              className={cx(
+                "h-5 cursor-pointer rounded px-1.5 capitalize",
+                pane === p
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
             >
               {p}
             </button>
@@ -415,14 +582,22 @@ function LiveDeviceControl({
         type="button"
         aria-pressed={follow}
         onClick={() => onFollow(!follow)}
-        title={follow ? `Showing the page ${name} is on (${where}). Click to stop.` : `${name} is on ${where}. Click to show the same page here.`}
+        title={
+          follow
+            ? `Showing the page ${name} is on (${where}). Click to stop.`
+            : `${name} is on ${where}. Click to show the same page here.`
+        }
         className={cx(
           "flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[0.68rem] font-medium transition-colors",
-          follow ? "bg-success/10 text-success" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          follow
+            ? "bg-success/10 text-success"
+            : "text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
         <span aria-hidden className="relative flex size-1.5">
-          {follow && <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" />}
+          {follow && (
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" />
+          )}
           <span className="relative inline-flex size-1.5 rounded-full bg-success" />
         </span>
         <span className="max-w-28 truncate">{follow ? `Following ${name}` : `Follow ${name}`}</span>
@@ -432,7 +607,15 @@ function LiveDeviceControl({
 }
 
 /** Pointer + keyboard resize on the panel's left edge (RightPanelResizeHandle, t3code MIT). */
-function ResizeHandle({ width, onLive, onCommit }: { readonly width: number; readonly onLive: (w: number | null) => void; readonly onCommit: (w: number) => void }) {
+function ResizeHandle({
+  width,
+  onLive,
+  onCommit,
+}: {
+  readonly width: number;
+  readonly onLive: (w: number | null) => void;
+  readonly onCommit: (w: number) => void;
+}) {
   const drag = useRef<{ readonly x: number; readonly w: number; last: number } | null>(null);
   const onLiveRef = useRef(onLive);
   onLiveRef.current = onLive;
@@ -464,7 +647,8 @@ function ResizeHandle({ width, onLive, onCommit }: { readonly width: number; rea
     if (!d) return;
     drag.current = null;
     document.documentElement.style.cursor = "";
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId);
     onCommit(d.last);
     onLive(null);
   };
@@ -492,14 +676,24 @@ function ResizeHandle({ width, onLive, onCommit }: { readonly width: number; rea
       title="Drag to resize · double-click to reset"
       className="group absolute inset-y-0 left-0 z-40 w-1 -translate-x-1/2 cursor-col-resize touch-none select-none outline-none max-lg:hidden any-pointer-coarse:w-2"
     >
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-transparent transition-colors duration-150 group-hover:bg-border group-focus-visible:bg-primary/60 group-active:bg-primary/60" />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-transparent transition-colors duration-150 group-hover:bg-border group-focus-visible:bg-primary/60 group-active:bg-primary/60"
+      />
     </div>
   );
 }
 
-export function TabContent({ tab, active }: { readonly tab: SideTab; readonly active: boolean }): ReactNode {
+export function TabContent({
+  tab,
+  active,
+}: {
+  readonly tab: SideTab;
+  readonly active: boolean;
+}): ReactNode {
   switch (tab.kind) {
-    case "browser": return <BrowserTab tab={tab} active={active} />;
+    case "browser":
+      return <BrowserTab tab={tab} active={active} />;
     case "material":
       return <MaterialViewer tab={tab} />;
     case "flashcards":
@@ -515,7 +709,14 @@ export function TabContent({ tab, active }: { readonly tab: SideTab; readonly ac
  * Layout & ergonomics adapted from t3code PreviewPanelShell + RightPanelTabs (MIT).
  */
 export function SideView({ desk = false }: { readonly desk?: boolean }) {
-  const { sideView, setSideViewOpen, setSideViewMaximized, setSideViewWidth, floatTab, activateTab } = useStudy();
+  const {
+    sideView,
+    setSideViewOpen,
+    setSideViewMaximized,
+    setSideViewWidth,
+    floatTab,
+    activateTab,
+  } = useStudy();
   const { mode } = useHayzen();
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
   const open = desk || sideView.open;
@@ -537,7 +738,9 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
 
   // Bring the active tab into view in an overflowing strip.
   useEffect(() => {
-    stripRef.current?.querySelector('[data-active-tab="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    stripRef.current
+      ?.querySelector('[data-active-tab="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [sideView.activeTabId]);
 
   // Clear any active resize drag overlay if Side View closes or maximizes mid-drag.
@@ -557,28 +760,35 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
   const showSurfaces = () => {
     if (!showLauncher) previousTab.current = sideView.activeTabId;
     activateTab(null);
-    setLauncherKey(key => key + 1);
+    setLauncherKey((key) => key + 1);
   };
   const dismissSurfaces = () => {
-    const tab = docked.find(t => t.id === previousTab.current) ?? docked.at(-1);
+    const tab = docked.find((t) => t.id === previousTab.current) ?? docked.at(-1);
     if (tab) activateTab(tab.id);
     else if (!desk) setSideViewOpen(false);
   };
   const popOut = () => {
     if (!sideView.activeTabId || showLauncher) return;
-    floatTab(sideView.activeTabId, newWindowRect(sideView.width, undefined, Object.keys(sideView.windows).length % 6));
+    floatTab(
+      sideView.activeTabId,
+      newWindowRect(sideView.width, undefined, Object.keys(sideView.windows).length % 6),
+    );
   };
   // Following an iPad with lecture and notes side by side: show both, the way the iPad does.
   // The same document on both sides is one tab, so it shows once.
   const splitTabs =
-    ipad.shown.length === 2 && !showLauncher && ipad.shown[0]!.materialId !== ipad.shown[1]!.materialId
+    ipad.shown.length === 2 &&
+    !showLauncher &&
+    ipad.shown[0]!.materialId !== ipad.shown[1]!.materialId
       ? ipad.shown.flatMap((p) => {
           const tab = docked.find((t) => t.kind === "material" && t.materialId === p.materialId);
           return tab ? [tab] : [];
         })
       : [];
 
-  const windowFilled = Object.values(sideView.windows).some((w) => !w.minimized && w.snapped === "fill");
+  const windowFilled = Object.values(sideView.windows).some(
+    (w) => !w.minimized && w.snapped === "fill",
+  );
 
   return (
     <aside
@@ -589,10 +799,13 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
       className={cx(
         "enter relative flex h-full min-h-0 min-w-0 flex-col bg-background",
         maximized ? "flex-1" : "shrink-0 border-l border-border",
-        !desk && "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-full! max-lg:border-l-0 max-lg:shadow-lg/20",
+        !desk &&
+          "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-full! max-lg:border-l-0 max-lg:shadow-lg/20",
       )}
     >
-      {!maximized && !windowFilled && <ResizeHandle width={width} onLive={setLiveWidth} onCommit={setSideViewWidth} />}
+      {!maximized && !windowFilled && (
+        <ResizeHandle width={width} onLive={setLiveWidth} onCommit={setSideViewWidth} />
+      )}
       <div className="flex h-10 flex-none items-center gap-1 border-b border-border/70 pl-2 pr-1.5">
         <div
           ref={stripRef}
@@ -601,16 +814,42 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
           className="flex h-full min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {sideView.tabs.map((tab) => (
-            <SideViewTab key={tab.id} tab={tab} active={!showLauncher && tab.id === sideView.activeTabId} />
+            <SideViewTab
+              key={tab.id}
+              tab={tab}
+              active={!showLauncher && tab.id === sideView.activeTabId}
+            />
           ))}
         </div>
-        <Button aria-label="Open a surface" title="Open a surface" size="icon-xs" variant="ghost-muted" className="shrink-0" onClick={showSurfaces}>
+        <Button
+          aria-label="Open a surface"
+          title="Open a surface"
+          size="icon-xs"
+          variant="ghost-muted"
+          className="shrink-0"
+          onClick={showSurfaces}
+        >
           <Plus className="size-3.5" />
         </Button>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {ipad.view && <LiveDeviceControl view={ipad.view} follow={ipad.follow} onFollow={ipad.setFollow} pane={ipad.pane} onPane={ipad.setPane} />}
+          {ipad.view && (
+            <LiveDeviceControl
+              view={ipad.view}
+              follow={ipad.follow}
+              onFollow={ipad.setFollow}
+              pane={ipad.pane}
+              onPane={ipad.setPane}
+            />
+          )}
           {!showLauncher && splitTabs.length !== 2 && (
-            <Button size="icon-xs" variant="ghost-muted" className="max-lg:hidden" onClick={popOut} aria-label="Open in its own window" title="Open in its own window (or drag the tab out)">
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              className="max-lg:hidden"
+              onClick={popOut}
+              aria-label="Open in its own window"
+              title="Open in its own window (or drag the tab out)"
+            >
               <AppWindow />
             </Button>
           )}
@@ -626,7 +865,13 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
               >
                 {maximized ? <Minimize2 /> : <Maximize2 />}
               </Button>
-              <Button size="icon-xs" variant="ghost-muted" onClick={() => setSideViewOpen(false)} aria-label="Close Side View" title="Close Side View">
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                onClick={() => setSideViewOpen(false)}
+                aria-label="Close Side View"
+                title="Close Side View"
+              >
                 <PanelRightClose />
               </Button>
             </>
@@ -634,14 +879,28 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
         </div>
       </div>
       {/* Iframes swallow pointer events; a shield keeps the resize drag smooth over PDFs. */}
-      {liveWidth !== null && <div aria-hidden className="absolute inset-0 top-10 z-30 cursor-col-resize" />}
+      {liveWidth !== null && (
+        <div aria-hidden className="absolute inset-0 top-10 z-30 cursor-col-resize" />
+      )}
       <div className="flex min-h-0 flex-1 flex-col">
-        {showLauncher && <SurfaceLauncher key={launcherKey} library={<StudyLibrary />} onDismiss={dismissSurfaces} />}
+        {showLauncher && (
+          <SurfaceLauncher
+            key={launcherKey}
+            library={<StudyLibrary />}
+            onDismiss={dismissSurfaces}
+          />
+        )}
         {splitTabs.length === 2 && (
           <div className="@container flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col @xl:flex-row">
               {splitTabs.map((tab, i) => (
-                <div key={tab.id} className={cx("flex min-h-0 min-w-0 flex-1 flex-col", i === 1 && "border-t border-border @xl:border-t-0 @xl:border-l")}>
+                <div
+                  key={tab.id}
+                  className={cx(
+                    "flex min-h-0 min-w-0 flex-1 flex-col",
+                    i === 1 && "border-t border-border @xl:border-t-0 @xl:border-l",
+                  )}
+                >
                   <MaterialViewer tab={tab} showTitle />
                 </div>
               ))}
@@ -652,7 +911,12 @@ export function SideView({ desk = false }: { readonly desk?: boolean }) {
           docked.map((tab) => {
             const active = !showLauncher && tab.id === sideView.activeTabId;
             return (
-              <div key={tab.id} role="tabpanel" hidden={!active} className={cx("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}>
+              <div
+                key={tab.id}
+                role="tabpanel"
+                hidden={!active}
+                className={cx("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}
+              >
                 <TabContent tab={tab} active={active} />
               </div>
             );

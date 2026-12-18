@@ -22,7 +22,9 @@ export function ComposerSlashMenu({
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    listRef.current?.querySelector(`[data-slash-index="${activeIndex}"]`)?.scrollIntoView({ block: "nearest" });
+    listRef.current
+      ?.querySelector(`[data-slash-index="${activeIndex}"]`)
+      ?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
   if (items.length === 0) return null;
@@ -60,8 +62,15 @@ export function ComposerSlashMenu({
                   {cmd.placeholder}
                 </span>
               )}
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{cmd.description}</span>
-              {selected && <CornerDownLeft className="size-3 flex-none text-muted-foreground" aria-hidden="true" />}
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                {cmd.description}
+              </span>
+              {selected && (
+                <CornerDownLeft
+                  className="size-3 flex-none text-muted-foreground"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           );
         })}

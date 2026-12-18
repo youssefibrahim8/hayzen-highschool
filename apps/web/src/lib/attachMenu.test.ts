@@ -8,7 +8,11 @@ const now = new Date("2026-12-11T15:50:00.000Z");
 const semester = createDemoSemester(now);
 const cls = selectToday(semester, now, TZ).nextClass;
 
-function material(id: string, courseId: string | undefined, extra: Partial<CourseMaterial> = {}): CourseMaterial {
+function material(
+  id: string,
+  courseId: string | undefined,
+  extra: Partial<CourseMaterial> = {},
+): CourseMaterial {
   return {
     id: id as MaterialId,
     courseId: courseId as CourseId | undefined,
@@ -28,7 +32,14 @@ function material(id: string, courseId: string | undefined, extra: Partial<Cours
 }
 
 const model = (materials: CourseMaterial[], openMaterialId: string | null = null) =>
-  attachMenuModel({ semester, materials, openMaterialId: openMaterialId as MaterialId | null, now, tz: TZ, dueLabel: () => "soon" });
+  attachMenuModel({
+    semester,
+    materials,
+    openMaterialId: openMaterialId as MaterialId | null,
+    now,
+    tz: TZ,
+    dueLabel: () => "soon",
+  });
 
 describe("attachMenuModel", () => {
   it("has a class to suggest for in the demo", () => {
@@ -42,12 +53,19 @@ describe("attachMenuModel", () => {
       [
         material("old-lecture", classId, { createdAt: "2026-11-01T00:00:00.000Z" }),
         material("new-lecture", classId, { createdAt: "2026-12-09T00:00:00.000Z" }),
-        material("their-notes", classId, { sourceKind: "notebook", createdAt: "2026-12-10T00:00:00.000Z" }),
+        material("their-notes", classId, {
+          sourceKind: "notebook",
+          createdAt: "2026-12-10T00:00:00.000Z",
+        }),
         material("open-doc", other),
       ],
       "open-doc",
     );
-    expect(m.suggested.map((o) => o.title)).toEqual(["open-doc", "new-lecture", m.deadlines[0]!.title]);
+    expect(m.suggested.map((o) => o.title)).toEqual([
+      "open-doc",
+      "new-lecture",
+      m.deadlines[0]!.title,
+    ]);
     expect(m.suggested[0]!.hint).toBe("Open now");
     expect(m.suggested[1]!.hint).toMatch(/class/);
     expect(m.suggested[2]!.hint).toBe("Due soon");
@@ -61,7 +79,10 @@ describe("attachMenuModel", () => {
   });
 
   it("lists recent files newest first and every course", () => {
-    const m = model([material("a", undefined, { updatedAt: "2026-12-01T00:00:00.000Z" }), material("b", undefined, { updatedAt: "2026-12-05T00:00:00.000Z" })]);
+    const m = model([
+      material("a", undefined, { updatedAt: "2026-12-01T00:00:00.000Z" }),
+      material("b", undefined, { updatedAt: "2026-12-05T00:00:00.000Z" }),
+    ]);
     expect(m.files.map((o) => o.title)).toEqual(["b", "a"]);
     expect(m.courses).toHaveLength(semester.courses.length);
   });

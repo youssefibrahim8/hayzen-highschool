@@ -1,5 +1,12 @@
 import type { ClassMeeting, Course, ExamEvent, IsoDate, SemesterView } from "@hayzen/contracts";
-import { addCalendarDays, clockToMinutes, computeCgpaSummary, getUniversity, getLocalParts, selectToday } from "@hayzen/core";
+import {
+  addCalendarDays,
+  clockToMinutes,
+  computeCgpaSummary,
+  getUniversity,
+  getLocalParts,
+  selectToday,
+} from "@hayzen/core";
 import { daysBetween, meetingOccursOn } from "./format";
 
 export interface NextClassInfo {
@@ -22,7 +29,8 @@ export function findNextClass(semester: SemesterView, now: Date, tz: string): Ne
       course,
       date: local.date,
       status: status === "in_progress" ? "in_progress" : "upcoming",
-      minutesUntil: status === "in_progress" ? null : clockToMinutes(meeting.startTime) - local.minutesOfDay,
+      minutesUntil:
+        status === "in_progress" ? null : clockToMinutes(meeting.startTime) - local.minutesOfDay,
     };
   }
   const courses = new Map(semester.courses.map((c) => [c.id, c]));
@@ -31,7 +39,14 @@ export function findNextClass(semester: SemesterView, now: Date, tz: string): Ne
     const first = semester.meetings
       .filter((m) => meetingOccursOn(m, date))
       .sort((a, b) => clockToMinutes(a.startTime) - clockToMinutes(b.startTime))[0];
-    if (first) return { meeting: first, course: courses.get(first.courseId), date, status: "later", minutesUntil: null };
+    if (first)
+      return {
+        meeting: first,
+        course: courses.get(first.courseId),
+        date,
+        status: "later",
+        minutesUntil: null,
+      };
   }
   return null;
 }
@@ -53,15 +68,22 @@ export interface UpcomingExam {
 /** Official exams from today onwards, soonest first. */
 export function upcomingExams(semester: SemesterView, today: IsoDate): UpcomingExam[] {
   const courses = new Map(semester.courses.map((c) => [c.id, c]));
-  const byCode = new Map(semester.courses.map((c) => [c.code.replace(/\s+/g, "").toUpperCase(), c]));
+  const byCode = new Map(
+    semester.courses.map((c) => [c.code.replace(/\s+/g, "").toUpperCase(), c]),
+  );
   return (semester.exams ?? [])
     .filter((e) => e.date >= today)
     .map((exam) => ({
       exam,
       days: daysBetween(today, exam.date),
-      course: (exam.courseId ? courses.get(exam.courseId) : undefined) ?? byCode.get(exam.courseCode.replace(/\s+/g, "").toUpperCase()),
+      course:
+        (exam.courseId ? courses.get(exam.courseId) : undefined) ??
+        byCode.get(exam.courseCode.replace(/\s+/g, "").toUpperCase()),
     }))
-    .sort((a, b) => a.exam.date.localeCompare(b.exam.date) || a.exam.startTime.localeCompare(b.exam.startTime));
+    .sort(
+      (a, b) =>
+        a.exam.date.localeCompare(b.exam.date) || a.exam.startTime.localeCompare(b.exam.startTime),
+    );
 }
 
 export function examCourse(semester: SemesterView, exam: ExamEvent): Course | undefined {
@@ -74,10 +96,16 @@ export function examCourse(semester: SemesterView, exam: ExamEvent): Course | un
 }
 
 /** CGPA from the official profile, else computed deterministically from the transcript. */
-export function cgpaOf(semester: SemesterView): { readonly value: number | null; readonly scale: number } {
+export function cgpaOf(semester: SemesterView): {
+  readonly value: number | null;
+  readonly scale: number;
+} {
   const uni = getUniversity(semester.universityId);
   if (semester.profile?.cumulativeGpa !== undefined) {
-    return { value: semester.profile.cumulativeGpa, scale: semester.profile.gpaScale ?? uni.gpaMaximum };
+    return {
+      value: semester.profile.cumulativeGpa,
+      scale: semester.profile.gpaScale ?? uni.gpaMaximum,
+    };
   }
   if ((semester.transcript ?? []).length === 0) return { value: null, scale: uni.gpaMaximum };
   const s = computeCgpaSummary(semester.transcript, semester.universityId);

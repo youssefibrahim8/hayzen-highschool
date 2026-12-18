@@ -85,7 +85,10 @@ function isSavedCookie(raw: unknown): raw is SavedCookie {
     typeof c.hostOnly === "boolean" &&
     typeof c.secure === "boolean" &&
     typeof c.httpOnly === "boolean" &&
-    (c.sameSite === "unspecified" || c.sameSite === "no_restriction" || c.sameSite === "lax" || c.sameSite === "strict")
+    (c.sameSite === "unspecified" ||
+      c.sameSite === "no_restriction" ||
+      c.sameSite === "lax" ||
+      c.sameSite === "strict")
   );
 }
 
@@ -94,7 +97,8 @@ export function createSessionCookieVault(
   cipher: SessionCookieCipher,
   now: () => number = Date.now,
 ): SessionCookieVault {
-  const fileFor = (key: string) => join(dir, `university-session-${key.replace(/[^a-z0-9_-]/gi, "_")}.enc`);
+  const fileFor = (key: string) =>
+    join(dir, `university-session-${key.replace(/[^a-z0-9_-]/gi, "_")}.enc`);
 
   const clear = (key: string) => {
     rmSync(fileFor(key), { force: true });
@@ -108,7 +112,12 @@ export function createSessionCookieVault(
         if (!cipher.isAvailable()) return [];
         const snap = JSON.parse(cipher.decrypt(readFileSync(file))) as Partial<Snapshot>;
         const age = now() - (snap.savedAt ?? 0);
-        if (snap.v !== 1 || !Array.isArray(snap.cookies) || age < 0 || age > SESSION_SNAPSHOT_MAX_AGE_MS) {
+        if (
+          snap.v !== 1 ||
+          !Array.isArray(snap.cookies) ||
+          age < 0 ||
+          age > SESSION_SNAPSHOT_MAX_AGE_MS
+        ) {
           clear(key);
           return [];
         }

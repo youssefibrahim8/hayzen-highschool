@@ -6,18 +6,51 @@ import "./pdf.css";
 /** iOS refuses canvases much past 16.7M pixels; stay under it with room for the ink layer. */
 const MAX_CANVAS_PIXELS = 12_000_000;
 
+/** Active `usePdfPage` holders per `PDFPageProxy`, so `cleanup()` only runs when the last holder unmounts. */
+const pageHolders = new WeakMap<PDFPageProxy, number>();
+
+function releasePdfPage(p: PDFPageProxy): void {
+  const next = (pageHolders.get(p) ?? 1) - 1;
+  if (next > 0) {
+    pageHolders.set(p, next);
+    return;
+  }
+  pageHolders.delete(p);
+  try {
+    p.cleanup();
+  } catch {
+    // ignore cleanup errors on destroyed docs
+  }
+}
+
 export function usePdfPage(doc: PDFDocumentProxy | null, pageNumber: number): PDFPageProxy | null {
   const [page, setPage] = useState<PDFPageProxy | null>(null);
   useEffect(() => {
     setPage(null);
     if (!doc || pageNumber < 1 || pageNumber > doc.numPages) return;
     let alive = true;
+    let resolved: PDFPageProxy | null = null;
     doc.getPage(pageNumber).then(
-      (p) => alive && setPage(p),
+      (p) => {
+        if (!alive) {
+          if (!pageHolders.has(p)) {
+            try {
+              p.cleanup();
+            } catch {
+              // ignore cleanup errors on destroyed docs
+            }
+          }
+          return;
+        }
+        pageHolders.set(p, (pageHolders.get(p) ?? 0) + 1);
+        resolved = p;
+        setPage(p);
+      },
       () => undefined,
     );
     return () => {
       alive = false;
+      if (resolved) releasePdfPage(resolved);
     };
   }, [doc, pageNumber]);
   return page;
@@ -50,13 +83,26 @@ export function PdfPage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [rendered, setRendered] = useState(false);
+  const [renderWidth, setRenderWidth] = useState(width);
   const height = Math.round(width * pageAspect(page));
+
+  // Coalesce rapid container resize drags (e.g. Side View resizing) so we don't allocate/cancel
+  // dozens of high-DPI scratch canvases per second while the canvas CSS smoothly stretches.
+  useEffect(() => {
+    if (!rendered || width <= 0) {
+      setRenderWidth(width);
+      return;
+    }
+    if (width === renderWidth) return;
+    const t = window.setTimeout(() => setRenderWidth(width), 90);
+    return () => window.clearTimeout(t);
+  }, [width, rendered, renderWidth]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!page || !canvas || width <= 0) return;
+    if (!page || !canvas || renderWidth <= 0) return;
     const base = page.getViewport({ scale: 1 });
-    const cssScale = width / base.width;
+    const cssScale = renderWidth / base.width;
     const dpr = window.devicePixelRatio || 1;
     const maxDpr = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * cssScale * base.height * cssScale));
     // Deep zoom can push even 1x past the limit; a softer page beats a blank one.
@@ -88,7 +134,7 @@ export function PdfPage({
       alive = false;
       task?.cancel();
     };
-  }, [page, width]);
+  }, [page, renderWidth]);
 
   // iOS keeps a canvas's memory until its size is zeroed, and caps the total per tab.
   useEffect(() => {
@@ -102,15 +148,21 @@ export function PdfPage({
 
   useEffect(() => {
     const el = textRef.current;
-    if (!textLayer || !page || !el || width <= 0) return;
+    if (!textLayer || !page || !el || renderWidth <= 0) return;
     let cancelled = false;
     let layer: { cancel: () => void } | null = null;
-    const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+    const viewport = page.getViewport({
+      scale: renderWidth / page.getViewport({ scale: 1 }).width,
+    });
     el.replaceChildren();
     el.style.setProperty("--total-scale-factor", String(viewport.scale));
     void loadPdfJs().then((pdfjs) => {
       if (cancelled) return;
-      const tl = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: el, viewport });
+      const tl = new pdfjs.TextLayer({
+        textContentSource: page.streamTextContent(),
+        container: el,
+        viewport,
+      });
       layer = tl;
       void tl.render().catch(() => undefined);
     });
@@ -118,11 +170,13 @@ export function PdfPage({
       cancelled = true;
       layer?.cancel();
     };
-  }, [page, width, textLayer]);
+  }, [page, renderWidth, textLayer]);
 
   return (
     <div
-      className={["hz-pdf-page relative overflow-hidden bg-white", className].filter(Boolean).join(" ")}
+      className={["hz-pdf-page relative overflow-hidden bg-white", className]
+        .filter(Boolean)
+        .join(" ")}
       style={{ width, height }}
       data-page-number={page?.pageNumber}
     >

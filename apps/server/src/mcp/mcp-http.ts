@@ -65,7 +65,9 @@ export async function handleMcpHttpRequest(
     body = parsed as typeof body;
   } catch {
     res.writeHead(400, { "content-type": "application/json" });
-    res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }));
+    res.end(
+      JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }),
+    );
     return;
   }
 
@@ -76,7 +78,11 @@ export async function handleMcpHttpRequest(
   };
 
   // JSON-RPC notifications (e.g. MCP's `notifications/initialized`) carry no `id` and expect no JSON-RPC error body.
-  if (typeof body.method === "string" && body.method.startsWith("notifications/") && body.id === undefined) {
+  if (
+    typeof body.method === "string" &&
+    body.method.startsWith("notifications/") &&
+    body.id === undefined
+  ) {
     res.writeHead(202);
     res.end();
     return;

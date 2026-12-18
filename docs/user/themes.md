@@ -39,21 +39,21 @@ The quickest start is to copy one of the shipped themes from [`apps/site/public/
 
 ## Fields
 
-| Field | Required | What it holds |
-| --- | --- | --- |
-| `hayzenTheme` | yes | Always `1` (the file format version). |
-| `id` | yes | Lowercase letters, digits and single dashes, up to 40 characters. Installing a file with the same id replaces the old one. |
-| `name` | yes | Up to 40 characters of plain text (no `<` or `>`). |
-| `description`, `author` | no | Plain text, up to 160 and 40 characters. |
-| `version` | no | Like `1.0.0`. |
-| `tags` | no | Up to 6 short words. |
-| `light`, `dark` | at least one | The colours for that appearance (below). A theme with only one of them always paints in that appearance. |
-| `font` | no | `body`: `system`, `inter`, `mono`, `serif`, `rounded`, `slab`, `retro-ui`. `display` (page and section titles) can also be `condensed`, `typewriter`, `handwritten`, `comic`. These are fonts already on your computer; nothing is downloaded. |
-| `radius` | no | `none`, `small`, `default`, `large`, `pill`. |
-| `border` | no | `default`, `thick`, `dashed`, `double`, `pixel` (card outlines). |
-| `shadow` | no | `default`, `none`, `soft`, `hard`, `glow`, `bevel`. |
-| `effects` | no | Up to 6 of the effects below. |
-| `backdrop` | no | One of the images bundled with Hayzen: `riso-paper`, `linen`, `synth-sun`, `nebula`. |
+| Field                   | Required     | What it holds                                                                                                                                                                                                                                  |
+| ----------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hayzenTheme`           | yes          | Always `1` (the file format version).                                                                                                                                                                                                          |
+| `id`                    | yes          | Lowercase letters, digits and single dashes, up to 40 characters. Installing a file with the same id replaces the old one.                                                                                                                     |
+| `name`                  | yes          | Up to 40 characters of plain text (no `<` or `>`).                                                                                                                                                                                             |
+| `description`, `author` | no           | Plain text, up to 160 and 40 characters.                                                                                                                                                                                                       |
+| `version`               | no           | Like `1.0.0`.                                                                                                                                                                                                                                  |
+| `tags`                  | no           | Up to 6 short words.                                                                                                                                                                                                                           |
+| `light`, `dark`         | at least one | The colours for that appearance (below). A theme with only one of them always paints in that appearance.                                                                                                                                       |
+| `font`                  | no           | `body`: `system`, `inter`, `mono`, `serif`, `rounded`, `slab`, `retro-ui`. `display` (page and section titles) can also be `condensed`, `typewriter`, `handwritten`, `comic`. These are fonts already on your computer; nothing is downloaded. |
+| `radius`                | no           | `none`, `small`, `default`, `large`, `pill`.                                                                                                                                                                                                   |
+| `border`                | no           | `default`, `thick`, `dashed`, `double`, `pixel` (card outlines).                                                                                                                                                                               |
+| `shadow`                | no           | `default`, `none`, `soft`, `hard`, `glow`, `bevel`.                                                                                                                                                                                            |
+| `effects`               | no           | Up to 6 of the effects below.                                                                                                                                                                                                                  |
+| `backdrop`              | no           | One of the images bundled with Hayzen: `riso-paper`, `linen`, `synth-sun`, `nebula`.                                                                                                                                                           |
 
 ### Colours
 
@@ -63,14 +63,14 @@ Colours may be written as `#rgb`, `#rrggbb`, `rgb(…)`, `hsl(…)` or `oklch(�
 
 ### Effects
 
-| Effect | What it does |
-| --- | --- |
-| `scanlines`, `vignette`, `crt-flicker` | A faint CRT overlay: lines, darker corners, a slow flicker of the overlay (never of your text). |
-| `crt-glow`, `neon-glow`, `riso-misregister`, `marquee-title` | Glow or an offset ink shadow on page and section titles; a ticker stripe under page titles. Body text is never touched. |
-| `ruled-paper`, `blueprint-grid`, `dot-grid`, `halftone`, `lcd-grid`, `film-grain` | A texture behind the page, in the glow colour. |
-| `starfield`, `neon-rain`, `sunset-grid`, `ascii-field` | A slowly moving scene behind the page. |
-| `glass-blur`, `aero-gloss`, `chrome-bevel`, `pixel-borders`, `sticker-shadow`, `wobbly-borders` | Card and button styling. |
-| `cursor-trail`, `confetti` | A short trail behind the mouse; a burst of confetti when you tick something off. |
+| Effect                                                                                          | What it does                                                                                                            |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `scanlines`, `vignette`, `crt-flicker`                                                          | A faint CRT overlay: lines, darker corners, a slow flicker of the overlay (never of your text).                         |
+| `crt-glow`, `neon-glow`, `riso-misregister`, `marquee-title`                                    | Glow or an offset ink shadow on page and section titles; a ticker stripe under page titles. Body text is never touched. |
+| `ruled-paper`, `blueprint-grid`, `dot-grid`, `halftone`, `lcd-grid`, `film-grain`               | A texture behind the page, in the glow colour.                                                                          |
+| `starfield`, `neon-rain`, `sunset-grid`, `ascii-field`                                          | A slowly moving scene behind the page.                                                                                  |
+| `glass-blur`, `aero-gloss`, `chrome-bevel`, `pixel-borders`, `sticker-shadow`, `wobbly-borders` | Card and button styling.                                                                                                |
+| `cursor-trail`, `confetti`                                                                      | A short trail behind the mouse; a burst of confetti when you tick something off.                                        |
 
 Effects never sit under cards, and all textures together stay at 8% strength. Anything that moves stops when your computer asks for reduced motion. Calm mode and More contrast turn every texture, overlay and animation off and keep the colours.
 

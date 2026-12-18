@@ -1,6 +1,13 @@
 import type { Assessment, Course, ExamEvent, IsoDate, SemesterView } from "@hayzen/contracts";
 import { evaluateCourseGrades } from "./grades.js";
-import { addCalendarDays, clockToMinutes, DEFAULT_TIMEZONE, diffCalendarDays, dueCalendarDate, getLocalParts } from "./time.js";
+import {
+  addCalendarDays,
+  clockToMinutes,
+  DEFAULT_TIMEZONE,
+  diffCalendarDays,
+  dueCalendarDate,
+  getLocalParts,
+} from "./time.js";
 import { classifyUrgency } from "./today.js";
 
 export interface StudyRoiItem {
@@ -43,10 +50,17 @@ export function rankStudyRoi(
     const grades = evaluateCourseGrades(course, items);
     const standing = grades.summary.currentPercent;
     // Courses below 75% get a mild risk multiplier so struggling courses surface sooner.
-    const riskMultiplier = standing !== null && standing < 75 ? 1.25 : standing !== null && standing < 85 ? 1.1 : 1.0;
+    const riskMultiplier =
+      standing !== null && standing < 75 ? 1.25 : standing !== null && standing < 85 ? 1.1 : 1.0;
 
     for (const a of items) {
-      if (a.score !== null || a.state === "excused" || a.state === "submitted" || a.state === "graded" || a.state === "missed") {
+      if (
+        a.score !== null ||
+        a.state === "excused" ||
+        a.state === "submitted" ||
+        a.state === "graded" ||
+        a.state === "missed"
+      ) {
         continue;
       }
       const u = classifyUrgency(a, now, tz);
@@ -80,7 +94,8 @@ export function rankStudyRoi(
                 : 0.7;
 
       const examBoost = a.kind === "Exam" || a.kind === "Project" ? 1.15 : 1.0;
-      const priorityScore = Math.round(weight * urgencyFactor * riskMultiplier * examBoost * 10) / 10;
+      const priorityScore =
+        Math.round(weight * urgencyFactor * riskMultiplier * examBoost * 10) / 10;
 
       const parts: string[] = [];
       parts.push(`${Math.round(weight * 10) / 10}% course weight`);
@@ -106,7 +121,9 @@ export function rankStudyRoi(
     }
   }
 
-  return ranked.sort((a, b) => b.priorityScore - a.priorityScore || (a.daysUntil ?? 999) - (b.daysUntil ?? 999));
+  return ranked.sort(
+    (a, b) => b.priorityScore - a.priorityScore || (a.daysUntil ?? 999) - (b.daysUntil ?? 999),
+  );
 }
 
 export interface WorkloadWeekBucket {
@@ -150,65 +167,82 @@ export function computeWorkloadHeatmap(
       effectiveWeightByAssessment.set(aid, w);
     }
   }
-  const buckets: WorkloadWeekBucket[] = [];
-
-  for (let w = 0; w < Math.max(1, Math.min(12, weeks)); w++) {
+  const weekCount = Math.max(1, Math.min(12, weeks));
+  const weekBuilders = Array.from({ length: weekCount }, (_, w) => {
     const start = addCalendarDays(today, w * 7);
     const end = addCalendarDays(start, 6);
-    const items: Array<{
-      kind: "assessment" | "exam";
-      courseCode: string;
-      title: string;
-      date: IsoDate;
-      weight: number | null;
-    }> = [];
-    const examKeys = new Set<string>();
+    return {
+      start,
+      end,
+      items: [] as Array<{
+        kind: "assessment" | "exam";
+        courseCode: string;
+        title: string;
+        date: IsoDate;
+        weight: number | null;
+      }>,
+      examKeys: new Set<string>(),
+      examCount: 0,
+    };
+  });
 
-    for (const a of semester.assessments) {
-      if (!a.due || a.score !== null || a.state === "excused" || a.state === "missed" || a.state === "submitted" || a.state === "graded") {
-        continue;
-      }
-      if (classifyUrgency(a, now, tz).missed) continue;
-      const d =
-        !a.due.dateOnly && a.due.instant && Number.isFinite(Date.parse(a.due.instant))
-          ? getLocalParts(new Date(a.due.instant), tz).date
-          : dueCalendarDate(a.due);
-      if (d >= start && d <= end) {
-        const code = courseCodeById.get(a.courseId) ?? "COURSE";
-        const eff = effectiveWeightByAssessment.get(a.id);
-        const weight = eff !== undefined && eff > 0 ? Math.round(eff * 10) / 10 : a.weight;
-        if (a.kind === "Exam") {
-          examKeys.add(`${code.toUpperCase()}@${d}`);
-        }
-        items.push({
-          kind: "assessment",
-          courseCode: code,
-          title: a.title,
-          date: d,
-          weight,
-        });
-      }
+  // Single O(N) pass over assessments instead of O(weeks * N)
+  for (const a of semester.assessments) {
+    if (
+      !a.due ||
+      a.score !== null ||
+      a.state === "excused" ||
+      a.state === "missed" ||
+      a.state === "submitted" ||
+      a.state === "graded"
+    ) {
+      continue;
     }
+    const instantMs = !a.due.dateOnly && a.due.instant ? Date.parse(a.due.instant) : NaN;
+    const d = Number.isFinite(instantMs)
+      ? getLocalParts(new Date(instantMs), tz).date
+      : dueCalendarDate(a.due);
+    const diff = diffCalendarDays(today, d);
+    const w = Math.floor(diff / 7);
+    if (!(w >= 0 && w < weekCount)) continue;
+    if (classifyUrgency(a, now, tz).missed) continue;
 
-    let examCount = 0;
-    for (const e of semester.exams ?? []) {
-      if (e.date >= start && e.date <= end) {
-        examCount += 1;
-        if (examKeys.has(`${e.courseCode.toUpperCase()}@${e.date}`)) {
-          // Official exam event already represented by an exam assessment on the same date; count it as an exam without duplicating deliverable rows.
-          continue;
-        }
-        items.push({
-          kind: "exam",
-          courseCode: e.courseCode,
-          title: `${e.examType} exam`,
-          date: e.date,
-          weight: null,
-        });
-      }
+    const bucket = weekBuilders[w]!;
+    const code = courseCodeById.get(a.courseId) ?? "COURSE";
+    const eff = effectiveWeightByAssessment.get(a.id);
+    const weight = eff !== undefined && eff > 0 ? Math.round(eff * 10) / 10 : a.weight;
+    if (a.kind === "Exam") {
+      bucket.examKeys.add(`${code.toUpperCase()}@${d}`);
     }
+    bucket.items.push({
+      kind: "assessment",
+      courseCode: code,
+      title: a.title,
+      date: d,
+      weight,
+    });
+  }
 
-    items.sort((a, b) => a.date.localeCompare(b.date));
+  for (const e of semester.exams ?? []) {
+    const diff = diffCalendarDays(today, e.date);
+    const w = Math.floor(diff / 7);
+    if (!(w >= 0 && w < weekCount)) continue;
+    const bucket = weekBuilders[w]!;
+    bucket.examCount += 1;
+    if (bucket.examKeys.has(`${e.courseCode.toUpperCase()}@${e.date}`)) {
+      continue;
+    }
+    bucket.items.push({
+      kind: "exam",
+      courseCode: e.courseCode,
+      title: `${e.examType} exam`,
+      date: e.date,
+      weight: null,
+    });
+  }
+
+  const buckets: WorkloadWeekBucket[] = weekBuilders.map(({ start, end, items, examCount }) => {
+    items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const totalWeight = Math.round(items.reduce((sum, i) => sum + (i.weight ?? 0), 0) * 10) / 10;
     const deliverableCount = items.length;
     const level: WorkloadWeekBucket["level"] =
@@ -220,7 +254,7 @@ export function computeWorkloadHeatmap(
             ? "moderate"
             : "light";
 
-    buckets.push({
+    return {
       weekStart: start,
       weekEnd: end,
       deliverableCount,
@@ -228,8 +262,8 @@ export function computeWorkloadHeatmap(
       totalWeight,
       level,
       items,
-    });
-  }
+    };
+  });
 
   return buckets;
 }
@@ -237,15 +271,24 @@ export function computeWorkloadHeatmap(
 export interface ExamConflictFinding {
   readonly kind: "direct_overlap" | "three_in_24h" | "back_to_back";
   readonly severity: "high" | "medium";
-  readonly exams: ReadonlyArray<{ readonly id: string; readonly courseCode: string; readonly date: IsoDate; readonly startTime: string; readonly endTime: string }>;
+  readonly exams: ReadonlyArray<{
+    readonly id: string;
+    readonly courseCode: string;
+    readonly date: IsoDate;
+    readonly startTime: string;
+    readonly endTime: string;
+  }>;
   readonly message: string;
 }
 
 /** Detects direct time overlaps, back-to-back exams (< 60 min gap), and 3-exams-in-24h university overload conflicts. */
 export function checkExamConflicts(exams: ReadonlyArray<ExamEvent>): ExamConflictFinding[] {
-  const sorted = exams.filter(e => !e.deferral?.timeTba).sort(
-    (a, b) => a.date.localeCompare(b.date) || clockToMinutes(a.startTime) - clockToMinutes(b.startTime),
-  );
+  const sorted = exams
+    .filter((e) => !e.deferral?.timeTba)
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || clockToMinutes(a.startTime) - clockToMinutes(b.startTime),
+    );
   const findings: ExamConflictFinding[] = [];
   const toRef = (e: ExamEvent) => ({
     id: e.id,

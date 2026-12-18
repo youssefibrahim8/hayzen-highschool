@@ -4,6 +4,7 @@ export * from "./materials.js";
 export * from "./ai.js";
 export * from "./study.js";
 export * from "./settings.js";
+export * from "./telemetry.js";
 export * from "./notifications.js";
 export * from "./rpc.js";
 export * from "./theme-pack.js";

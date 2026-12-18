@@ -21,7 +21,8 @@ export const EAGER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "get_source",
   "simulate_grade",
   "material_search",
-  "propose_change",
+  "material_list",
+  "material_read_pages",
   "tool_search",
   "tool_call",
 ]);
@@ -54,12 +55,21 @@ const QUERY_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   timetable: ["get_class_schedule", "find_study_slots"],
 };
 
+const compactedSchemaCache = new WeakMap<z.ZodType, Record<string, unknown>>();
+
 export function compactToolSchema(schema: z.ZodType): Record<string, unknown> {
+  const cached = compactedSchemaCache.get(schema);
+  if (cached) return cached;
   const raw = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
-  return compactJsonSchema(raw);
+  const compacted = compactJsonSchema(raw);
+  compactedSchemaCache.set(schema, compacted);
+  return compacted;
 }
 
-function scoreTool(tool: Pick<HayzenToolDef, "name" | "description">, terms: ReadonlyArray<string>): number {
+function scoreTool(
+  tool: Pick<HayzenToolDef, "name" | "description">,
+  terms: ReadonlyArray<string>,
+): number {
   const name = tool.name.toLowerCase();
   const desc = tool.description.toLowerCase();
   let total = 0;

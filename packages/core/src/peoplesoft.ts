@@ -14,6 +14,7 @@ import type {
   Weekday,
 } from "@hayzen/contracts";
 import { parseBannerClockTime } from "./banner.js";
+import { escapeRegExp } from "./clean.js";
 import { stripHtml, validateIsoDate } from "./html-text.js";
 
 /**
@@ -40,15 +41,29 @@ const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /** One pass over the opening tags; first occurrence of an id wins. Map order is document order. */
 function indexIds(html: string): Map<string, IdHit> {
   const out = new Map<string, IdHit>();
-  const tagRe = /<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>/g;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(html)) !== null) {
-    const idM = /(?:^|\s)id\s*=\s*(?:'([^']*)'|"([^"]*)")/i.exec(m[2]!);
+  // One linear pass over opening tags: portal HTML is untrusted, and a backtracking tag regex
+  // takes minutes on a page of unclosed tags.
+  const nameRe = /[a-zA-Z][a-zA-Z0-9]*/y;
+  let index = 0;
+  for (;;) {
+    const open = html.indexOf("<", index);
+    if (open === -1) return out;
+    nameRe.lastIndex = open + 1;
+    const name = nameRe.exec(html);
+    if (name === null || html[nameRe.lastIndex] === "_") {
+      index = open + 1;
+      continue;
+    }
+    const close = html.indexOf(">", nameRe.lastIndex);
+    if (close === -1) return out;
+    index = close + 1;
+    const idM = /(?:^|\s)id\s*=\s*(?:'([^']*)'|"([^"]*)")/i.exec(
+      html.slice(nameRe.lastIndex, close),
+    );
     if (!idM) continue;
     const id = idM[1] ?? idM[2] ?? "";
-    if (id && !out.has(id)) out.set(id, { tag: m[1]!.toLowerCase(), openEnd: m.index + m[0].length });
+    if (id && !out.has(id)) out.set(id, { tag: name[0].toLowerCase(), openEnd: close + 1 });
   }
-  return out;
 }
 
 /** Legend icons for a course that counts: "Taken", "Suivi", transfer credit, "Completed" (not "Not Taken", "Incomplete"). */
@@ -62,10 +77,16 @@ function parseUnits(text: string): number {
   return Number.parseFloat(text.trim().replace(/^(\d+),(\d+)$/, "$1.$2"));
 }
 
+const tagBalanceReCache = new Map<string, RegExp>();
+
 /** Inner HTML of an element, balancing nested tags of the same name. */
 function innerHtmlAt(html: string, hit: IdHit): string {
   if (VOID_TAGS.has(hit.tag)) return "";
-  const re = new RegExp(`<(/?)${hit.tag}\\b[^>]*>`, "gi");
+  let re = tagBalanceReCache.get(hit.tag);
+  if (!re) {
+    re = new RegExp(`<(/?)${hit.tag}\\b[^>]*>`, "gi");
+    tagBalanceReCache.set(hit.tag, re);
+  }
   re.lastIndex = hit.openEnd;
   let depth = 1;
   let m: RegExpExecArray | null;
@@ -96,7 +117,8 @@ function psPage(html: string): PsPage {
     html,
     ids,
     inner,
-    text: (id) => stripHtml(inner(id).replace(/<br\s*\/?>/gi, ", ")).replace(/^[,\s]+|[,\s]+$/g, ""),
+    text: (id) =>
+      stripHtml(inner(id).replace(/<br\s*\/?>/gi, ", ")).replace(/^[,\s]+|[,\s]+$/g, ""),
     idsMatching: (re) => [...ids.keys()].filter((k) => re.test(k)),
   };
 }
@@ -121,13 +143,17 @@ export function isPeopleSoftSessionExpired(html: string): boolean {
   return (
     /<input\b[^>]*\bname\s*=\s*["']?(?:userid|pwd)["'\s>]/i.test(head) ||
     /<title>\s*Oracle\s*\|\s*PeopleSoft\s*Sign-?in/i.test(head) ||
-    /Your session has (?:timed out|expired)|You have been signed out|Votre session a expiré/i.test(head)
+    /Your session has (?:timed out|expired)|You have been signed out|Votre session a expiré/i.test(
+      head,
+    )
   );
 }
 
 /** True for PeopleSoft's "You are not authorized for this page." stub. */
 export function isPeopleSoftNotAuthorized(html: string): boolean {
-  return /You are not authorized for this page|Vous n'êtes pas autorisé/i.test(html.slice(0, 60_000));
+  return /You are not authorized for this page|Vous n'êtes pas autorisé/i.test(
+    html.slice(0, 60_000),
+  );
 }
 
 export interface PeopleSoftForm {
@@ -205,12 +231,23 @@ export interface PeopleSoftTerm {
 }
 
 const SEASON_WORDS: ReadonlyArray<readonly [RegExp, PeopleSoftSeason]> = [
-  [/spring\s*\/\s*summer|printemps\s*\/\s*été|printemps-été|spring|summer|printemps|été|ete/i, "spring_summer"],
+  [
+    /spring\s*\/\s*summer|printemps\s*\/\s*été|printemps-été|spring|summer|printemps|été|ete/i,
+    "spring_summer",
+  ],
   [/fall|autumn|automne/i, "fall"],
   [/winter|hiver/i, "winter"],
 ];
-const SEASON_DIGIT: Record<PeopleSoftSeason, string> = { winter: "1", spring_summer: "5", fall: "9" };
-const SEASON_LABEL: Record<PeopleSoftSeason, string> = { winter: "Winter", spring_summer: "Spring/Summer", fall: "Fall" };
+const SEASON_DIGIT: Record<PeopleSoftSeason, string> = {
+  winter: "1",
+  spring_summer: "5",
+  fall: "9",
+};
+const SEASON_LABEL: Record<PeopleSoftSeason, string> = {
+  winter: "Winter",
+  spring_summer: "Spring/Summer",
+  fall: "Fall",
+};
 
 /** Parses "2026 Fall Term", "Fall 2026", "Session d'automne 2026" or "2026 Spring/Summer Term". */
 export function parsePeopleSoftTerm(raw: string): PeopleSoftTerm | null {
@@ -219,7 +256,12 @@ export function parsePeopleSoftTerm(raw: string): PeopleSoftTerm | null {
   const season = SEASON_WORDS.find(([re]) => re.test(raw))?.[1];
   if (!season) return null;
   const year = Number(yearM[1]);
-  return { season, year, code: `${year}${SEASON_DIGIT[season]}`, label: `${SEASON_LABEL[season]} ${year}` };
+  return {
+    season,
+    year,
+    code: `${year}${SEASON_DIGIT[season]}`,
+    label: `${SEASON_LABEL[season]} ${year}`,
+  };
 }
 
 export interface PeopleSoftTermOption {
@@ -248,7 +290,9 @@ export function parsePeopleSoftTermOptions(html: string): PeopleSoftTermOption[]
     const value = valueM?.[1] ?? valueM?.[2] ?? "";
     if (!/^\d+$/.test(value)) continue;
     const label =
-      page.text(`TERM_CAR$${value}`) || page.text(`TERM_VAL$${value}`) || page.text(`TERM_DESCR$${value}`);
+      page.text(`TERM_CAR$${value}`) ||
+      page.text(`TERM_VAL$${value}`) ||
+      page.text(`TERM_DESCR$${value}`);
     if (!label) continue;
     out.push({ radioName, value, label, term: parsePeopleSoftTerm(label) });
   }
@@ -299,7 +343,9 @@ export function parsePeopleSoftDate(raw: string): IsoDate | undefined {
   if (mdy) {
     const a = Number(mdy[1]);
     // Day-first only when the first part cannot be a month.
-    return a > 12 ? validateIsoDate(mdy[3]!, mdy[2]!, mdy[1]!) : validateIsoDate(mdy[3]!, mdy[1]!, mdy[2]!);
+    return a > 12
+      ? validateIsoDate(mdy[3]!, mdy[2]!, mdy[1]!)
+      : validateIsoDate(mdy[3]!, mdy[1]!, mdy[2]!);
   }
   return undefined;
 }
@@ -314,8 +360,19 @@ function parseTimeRange(raw: string): { start: ClockTime; end: ClockTime } | nul
 }
 
 const DAY_TOKENS: Record<string, Weekday> = {
-  mo: "Mon", tu: "Tue", we: "Wed", th: "Thu", fr: "Fri", sa: "Sat", su: "Sun",
-  lu: "Mon", ma: "Tue", me: "Wed", je: "Thu", ve: "Fri", di: "Sun",
+  mo: "Mon",
+  tu: "Tue",
+  we: "Wed",
+  th: "Thu",
+  fr: "Fri",
+  sa: "Sat",
+  su: "Sun",
+  lu: "Mon",
+  ma: "Tue",
+  me: "Wed",
+  je: "Thu",
+  ve: "Fri",
+  di: "Sun",
 };
 
 /** "MoWe" → Mon, Wed. Returns [] when any token is unknown, so garbage never becomes a meeting. */
@@ -331,7 +388,8 @@ function parseDays(raw: string): Weekday[] {
   return out;
 }
 
-const isPlaceholder = (s: string): boolean => /^(?:tba|tbd|n\/?a|staff|to be announced|à déterminer|-)?$/i.test(s.trim());
+const isPlaceholder = (s: string): boolean =>
+  /^(?:tba|tbd|n\/?a|staff|to be announced|à déterminer|-)?$/i.test(s.trim());
 
 const COURSE_CODE_RE = /^([A-Z]{2,5})\s*(\d{4}[A-Z]?)\b/;
 
@@ -358,6 +416,35 @@ export interface PeopleSoftScheduledCourse {
 }
 
 /**
+ * Finds each `<td class="PAGROUPDIVIDER">...</td>` (one per enrolled class) in one linear pass:
+ * portal HTML is untrusted, and a backtracking regex over it can take minutes on a crafted page.
+ */
+function groupDividerCells(html: string): Array<{ index: number; text: string }> {
+  const cells: Array<{ index: number; text: string }> = [];
+  const closeRe = /<\/td>/gi;
+  let index = 0;
+  for (;;) {
+    const open = html.indexOf("<", index);
+    if (open === -1) return cells;
+    if (!/^<td\b/i.test(html.slice(open, open + 4))) {
+      index = open + 1;
+      continue;
+    }
+    const tagEnd = html.indexOf(">", open + 3);
+    if (tagEnd === -1) return cells;
+    if (!/class\s*=\s*['"]PAGROUPDIVIDER['"]/i.test(html.slice(open, tagEnd))) {
+      index = tagEnd + 1;
+      continue;
+    }
+    closeRe.lastIndex = tagEnd + 1;
+    const close = closeRe.exec(html);
+    if (close === null) return cells;
+    cells.push({ index: open, text: stripHtml(html.slice(tagEnd + 1, close.index)) });
+    index = close.index + close[0].length;
+  }
+}
+
+/**
  * Parses the list view of My Class Schedule after a term was chosen. Dropped and waitlisted
  * classes are left out. Rows with a blank class number continue the previous class
  * (e.g. a lecture that meets twice a week).
@@ -368,10 +455,7 @@ export function parsePeopleSoftClassSchedule(
 ): { readonly term: PeopleSoftTerm | null; readonly courses: PeopleSoftScheduledCourse[] } {
   const page = psPage(html);
   const term = headerTerm(page);
-  const headerRe = /<td\b[^>]*class\s*=\s*['"]PAGROUPDIVIDER['"][^>]*>([\s\S]*?)<\/td>/gi;
-  const headers: Array<{ index: number; text: string }> = [];
-  let hm: RegExpExecArray | null;
-  while ((hm = headerRe.exec(html)) !== null) headers.push({ index: hm.index, text: stripHtml(hm[1]!) });
+  const headers = groupDividerCells(html);
 
   const courses: PeopleSoftScheduledCourse[] = [];
   const usedIds = new Set<string>();
@@ -379,10 +463,11 @@ export function parsePeopleSoftClassSchedule(
     const header = headers[i]!;
     const courseCode = normalizeCourseCode(header.text);
     if (!courseCode) continue;
-    const title = header.text.replace(/^[A-Z]{2,5}\s*\d{4}[A-Z]?\s*[-–—]\s*/i, "").trim() || courseCode;
+    const title =
+      header.text.replace(/^[A-Z]{2,5}\s*\d{4}[A-Z]?\s*[-–—]\s*/i, "").trim() || courseCode;
     const slice = html.slice(header.index, headers[i + 1]?.index ?? html.length);
     const rowsIn = (field: string): string[] => {
-      const re = new RegExp(`\\bid\\s*=\\s*['"]${field.replace(/\$/g, "\\$")}\\$(\\d+)['"]`, "g");
+      const re = new RegExp(`\\bid\\s*=\\s*['"]${escapeRegExp(field)}\\$(\\d+)['"]`, "g");
       return [...slice.matchAll(re)].map((x) => x[1]!);
     };
     const status = rowsIn("STATUS").map((r) => page.text(`STATUS$${r}`))[0] ?? "";
@@ -460,11 +545,18 @@ export function parsePeopleSoftExamSchedule(
     const courseCode = normalizeCourseCode(className);
     const dateId = dateIds.get(r);
     const date = dateId ? parsePeopleSoftDate(page.text(dateId)) : undefined;
-    const times = parseTimeRange(page.text(`DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$${r}`).replace(/^[A-Za-z]+\s+(?=\d)/, ""));
+    const times = parseTimeRange(
+      page.text(`DERIVED_REGFRM1_SSR_MTG_SCHED_LONG$${r}`).replace(/^[A-Za-z]+\s+(?=\d)/, ""),
+    );
     if (!courseCode || !date || !times) continue;
-    const section = /^\s*[A-Z]{2,5}\s*\d{4}[A-Z]?\s*-\s*([A-Z0-9]+)/i.exec(className)?.[1]?.slice(0, 24);
+    const section = /^\s*[A-Z]{2,5}\s*\d{4}[A-Z]?\s*-\s*([A-Z0-9]+)/i
+      .exec(className)?.[1]
+      ?.slice(0, 24);
     const classNbr = /\((\d{3,6})\)/.exec(className)?.[1];
-    const rawTitle = page.text(`DERIVED_REGFRM1_DESCR45$${r}`).replace(/\s*\([^)]*\)\s*$/, "").trim();
+    const rawTitle = page
+      .text(`DERIVED_REGFRM1_DESCR45$${r}`)
+      .replace(/\s*\([^)]*\)\s*$/, "")
+      .trim();
     const rawType = page.text(`EXAM_TYPE1$${r}`).toLowerCase();
     const examType: ExamEvent["examType"] = /defer|différ/.test(rawType)
       ? "Deferred"
@@ -486,7 +578,10 @@ export function parsePeopleSoftExamSchedule(
       ...(courseId ? { courseId } : {}),
       courseCode,
       ...(section ? { section: section.slice(0, 24) } : {}),
-      title: (rawTitle || `${courseCode} ${examType === "Other" ? "Exam" : examType}`).slice(0, 240),
+      title: (rawTitle || `${courseCode} ${examType === "Other" ? "Exam" : examType}`).slice(
+        0,
+        240,
+      ),
       ...(classNbr ? { crn: classNbr } : {}),
       ...(term ? { termCode: term.code } : {}),
       examType,
@@ -533,7 +628,10 @@ const PASS_NO_GPA = /^(?:S|P|CR|SAT|PASS)$/i;
  * Repeat rows marked as a prior attempt are kept for the record but count for neither GPA nor
  * credit, which reproduces the official cumulative GPA. Courses still in progress (no grade) are skipped.
  */
-export function parsePeopleSoftCourseHistory(html: string, rules: PeopleSoftGradingRules): TranscriptCourse[] {
+export function parsePeopleSoftCourseHistory(
+  html: string,
+  rules: PeopleSoftGradingRules,
+): TranscriptCourse[] {
   const page = psPage(html);
   const failing = new Set(rules.failingGrades.map((g) => g.toUpperCase()));
   const zero = new Set(rules.zeroPointGrades.map((g) => g.toUpperCase()));
@@ -567,7 +665,10 @@ export function parsePeopleSoftCourseHistory(html: string, rules: PeopleSoftGrad
         earnedCredits = failing.has(grade) ? 0 : credits;
       } else if (zero.has(grade)) {
         gpaHours = credits;
-      } else if (/transfer|transf/i.test(status) || (PASS_NO_GPA.test(grade) && !failing.has(grade))) {
+      } else if (
+        /transfer|transf/i.test(status) ||
+        (PASS_NO_GPA.test(grade) && !failing.has(grade))
+      ) {
         earnedCredits = credits;
       }
     }
@@ -599,7 +700,9 @@ export function parsePeopleSoftStudentCenterHolds(html: string): StudentHold[] |
   let region = page.inner("ACE_DERIVED_SSS_SCL_LS_PORT_HOLDS_LINK");
   if (!region) {
     const start = page.ids.get("DERIVED_SSS_SCL_LS_PORT_HOLDS_LINK");
-    const end = page.ids.get("win0divDERIVED_SSS_SCL_LS_PORT_TODO_LINK") ?? page.ids.get("DERIVED_SSS_SCL_LS_PORT_TODO_LINK");
+    const end =
+      page.ids.get("win0divDERIVED_SSS_SCL_LS_PORT_TODO_LINK") ??
+      page.ids.get("DERIVED_SSS_SCL_LS_PORT_TODO_LINK");
     if (!start || !end || end.openEnd <= start.openEnd) return null;
     region = html.slice(start.openEnd, end.openEnd);
   }
@@ -618,7 +721,10 @@ export function parsePeopleSoftStudentCenterHolds(html: string): StudentHold[] |
   // Text but no recognizable hold rows: keep what Hayzen already has rather than clearing it.
   if (items.length === 0) return null;
   return items.slice(0, 20).map((t, i) => ({
-    id: `ps_hold_${i}_${t.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 60)}`,
+    id: `ps_hold_${i}_${t
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .slice(0, 60)}`,
     holdType: t.slice(0, 180),
     reason: "",
     blocksRegistration: true,
@@ -640,7 +746,10 @@ interface AdvisementEvent {
  * and, for unmet ones, the listed courses the student has not taken yet. Needs the page after
  * "Expand All": satisfied groups are otherwise collapsed and carry no status.
  */
-export function parsePeopleSoftAcademicRequirements(html: string, sourceId?: SourceId): DegreeAuditSummary {
+export function parsePeopleSoftAcademicRequirements(
+  html: string,
+  sourceId?: SourceId,
+): DegreeAuditSummary {
   const page = psPage(html);
   const events: AdvisementEvent[] = [];
   const push = (re: RegExp, f: (m: RegExpExecArray) => AdvisementEvent | null) => {
@@ -649,18 +758,33 @@ export function parsePeopleSoftAcademicRequirements(html: string, sourceId?: Sou
       if (ev) events.push(ev);
     }
   };
-  push(/title\s*=\s*'(?:Expand|Collapse|Développer|Réduire)[^']*?section\s+([^']*)'\s+name\s*=\s*'DERIVED_SAA_DPR_GROUPBOX(\d)\$\d+'/i, (m) => ({
+  push(
+    /title\s*=\s*'(?:Expand|Collapse|Développer|Réduire)[^']*?section\s+([^']*)'\s+name\s*=\s*'DERIVED_SAA_DPR_GROUPBOX(\d)\$\d+'/i,
+    (m) => ({
+      at: m.index,
+      kind: m[2] === "1" ? "group" : "sub",
+      text: stripHtml(m[1]!),
+    }),
+  );
+  push(
+    /<strong>\s*((?:Not\s+)?Satisfied|Non\s+satisfait|Satisfait)\s*:[\s\S]{0,40}?<\/strong>([^<]{0,300})/i,
+    (m) => ({
+      at: m.index,
+      kind: "status",
+      text: `${/not|non/i.test(m[1]!) ? "no" : "yes"}|${stripHtml(m[2]!)}`,
+    }),
+  );
+  push(/<li>\s*(?:Units|Unités)\s*:([^<]{0,160})/i, (m) => ({
     at: m.index,
-    kind: m[2] === "1" ? "group" : "sub",
+    kind: "units",
     text: stripHtml(m[1]!),
   }));
-  push(/<strong>\s*((?:Not\s+)?Satisfied|Non\s+satisfait|Satisfait)\s*:[\s\S]{0,40}?<\/strong>([^<]{0,300})/i, (m) => ({
+  push(/\bid\s*=\s*'CRSE_NAME\$span\$(\d+)'/, (m) => ({
     at: m.index,
-    kind: "status",
-    text: `${/not|non/i.test(m[1]!) ? "no" : "yes"}|${stripHtml(m[2]!)}`,
+    kind: "course",
+    text: "",
+    row: m[1]!,
   }));
-  push(/<li>\s*(?:Units|Unités)\s*:([^<]{0,160})/i, (m) => ({ at: m.index, kind: "units", text: stripHtml(m[1]!) }));
-  push(/\bid\s*=\s*'CRSE_NAME\$span\$(\d+)'/, (m) => ({ at: m.index, kind: "course", text: "", row: m[1]! }));
   events.sort((a, b) => a.at - b.at);
 
   interface Section {
@@ -689,7 +813,8 @@ export function parsePeopleSoftAcademicRequirements(html: string, sourceId?: Sou
       if (summary) current.summary = summary;
     } else if (ev.kind === "units" && !current.units) {
       const nums = [...ev.text.matchAll(/(\d+(?:[.,]\d+)?)/g)].map((x) => parseUnits(x[1]!));
-      if (nums.length >= 3) current.units = { required: nums[0]!, taken: nums[1]!, needed: nums[2]! };
+      if (nums.length >= 3)
+        current.units = { required: nums[0]!, taken: nums[1]!, needed: nums[2]! };
     } else if (ev.kind === "course" && ev.row) {
       const code = normalizeCourseCode(page.text(`CRSE_NAME$span$${ev.row}`));
       if (!code) continue;
@@ -699,7 +824,11 @@ export function parsePeopleSoftAcademicRequirements(html: string, sourceId?: Sou
         code,
         units: Number.isFinite(units) ? units : 0,
         // "Planned" (Planifié) and any other legend icon still count as not taken.
-        state: /progress|en cours/i.test(alt) ? "in_progress" : isTakenStatus(alt) ? "taken" : "open",
+        state: /progress|en cours/i.test(alt)
+          ? "in_progress"
+          : isTakenStatus(alt)
+            ? "taken"
+            : "open",
       });
     }
   }
@@ -712,27 +841,43 @@ export function parsePeopleSoftAcademicRequirements(html: string, sourceId?: Sou
   });
 
   const requirements: DegreeAuditRequirement[] = leafSections.slice(0, 60).map((s) => {
-    const inProgressUnits = s.courses.filter((c) => c.state === "in_progress").reduce((n, c) => n + c.units, 0);
+    const inProgressUnits = s.courses
+      .filter((c) => c.state === "in_progress")
+      .reduce((n, c) => n + c.units, 0);
     const status: DegreeAuditRequirement["status"] = s.satisfied
       ? "complete"
       : inProgressUnits > 0 && s.units && inProgressUnits >= s.units.needed
         ? "in_progress"
         : "incomplete";
-    const childTitle = s.title.replace(/\s*\(([^)]*)\)\s*$/, (whole, inner: string) => (s.group.includes(inner) ? "" : whole)).trim();
-    const title = s.kind === "group" || childTitle === s.group ? s.group : `${s.group} · ${childTitle || s.title}`;
+    const childTitle = s.title
+      .replace(/\s*\(([^)]*)\)\s*$/, (whole, inner: string) =>
+        s.group.includes(inner) ? "" : whole,
+      )
+      .trim();
+    const title =
+      s.kind === "group" || childTitle === s.group
+        ? s.group
+        : `${s.group} · ${childTitle || s.title}`;
     return {
       title: title.slice(0, 240),
       status,
       ...(s.units ? { requiredCredits: s.units.required, earnedCredits: s.units.taken } : {}),
       ...(s.summary ? { summary: s.summary.slice(0, 500) } : {}),
       remainingCourses:
-        status === "complete" ? [] : [...new Set(s.courses.filter((c) => c.state === "open").map((c) => c.code))].slice(0, 12),
+        status === "complete"
+          ? []
+          : [...new Set(s.courses.filter((c) => c.state === "open").map((c) => c.code))].slice(
+              0,
+              12,
+            ),
     };
   });
 
   const total = leafSections.find((s) => /total units|total des unités/i.test(s.title))?.units;
   const stampId = page.idsMatching(/RPT_DTTM_STAMP$/)[0];
-  const runDate = stampId ? parsePeopleSoftDate(page.text(stampId).split(/\s+/)[0] ?? "") : undefined;
+  const runDate = stampId
+    ? parsePeopleSoftDate(page.text(stampId).split(/\s+/)[0] ?? "")
+    : undefined;
   return {
     runDate: runDate ?? new Date().toISOString().slice(0, 10),
     ...(total ? { earnedCredits: total.taken, requiredCredits: total.required } : {}),

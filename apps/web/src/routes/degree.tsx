@@ -1,5 +1,12 @@
 import type { DegreeAuditRequirement, StudentHold, TranscriptCourse } from "@hayzen/contracts";
-import { auditEntryUrl, computeCgpaSummary, evaluateCourseGrades, getUniversity, simulateCgpa, universityLetterGrade } from "@hayzen/core";
+import {
+  auditEntryUrl,
+  computeCgpaSummary,
+  evaluateCourseGrades,
+  getUniversity,
+  simulateCgpa,
+  universityLetterGrade,
+} from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
 import {
   AlertOctagon,
@@ -42,7 +49,10 @@ function HoldsBanner({ holds }: { readonly holds: ReadonlyArray<StudentHold> }) 
   if (holds.length === 0) return null;
   const blocking = holds.some((h) => h.blocksRegistration);
   return (
-    <div role="alert" className="mb-6 overflow-hidden rounded-[10px] border border-bad/30 bg-bad-soft">
+    <div
+      role="alert"
+      className="mb-6 overflow-hidden rounded-[10px] border border-bad/30 bg-bad-soft"
+    >
       <div className="flex items-center gap-2 px-4 py-2.5 text-[0.8125rem] font-semibold text-bad">
         <AlertOctagon size={15} />
         {holds.length} hold{holds.length === 1 ? "" : "s"} on your account
@@ -53,7 +63,9 @@ function HoldsBanner({ holds }: { readonly holds: ReadonlyArray<StudentHold> }) 
           <li key={h.id} className="px-4 py-2.5 text-[0.78rem]">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-fg">{h.holdType}</span>
-              {h.blocksRegistration && <span className="chip bg-bad-soft text-bad">Registration</span>}
+              {h.blocksRegistration && (
+                <span className="chip bg-bad-soft text-bad">Registration</span>
+              )}
               {(h.fromDate || h.toDate) && (
                 <span className="nums ml-auto text-[0.7rem] text-fg-subtle">
                   {h.fromDate ?? "—"} → {h.toDate ?? "open"}
@@ -61,7 +73,9 @@ function HoldsBanner({ holds }: { readonly holds: ReadonlyArray<StudentHold> }) 
               )}
             </div>
             {h.reason && <p className="mt-0.5 text-fg-muted">{h.reason}</p>}
-            {h.originator && <p className="mt-0.5 text-[0.7rem] text-fg-subtle">Contact: {h.originator}</p>}
+            {h.originator && (
+              <p className="mt-0.5 text-[0.7rem] text-fg-subtle">Contact: {h.originator}</p>
+            )}
           </li>
         ))}
       </ul>
@@ -91,30 +105,57 @@ function ProfileCard() {
   return (
     <div className="card mb-7 overflow-hidden">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-4 px-4 py-4">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
           <span className="grid size-10 flex-none place-items-center rounded-lg bg-brand-soft text-brand-ink">
             <GraduationCap size={18} />
           </span>
           <div className="min-w-0">
-            <p className="text-[0.95rem] font-semibold leading-snug">{profile?.program ?? semester.degreeAudit?.program ?? "Program not synced yet"}</p>
+            <p className="text-[0.95rem] font-semibold leading-snug">
+              {profile?.program ?? semester.degreeAudit?.program ?? "Program not synced yet"}
+            </p>
             <p className="mt-0.5 text-[0.75rem] text-fg-muted">{uni.name}</p>
             {profile?.academicStanding && (
-              <span className={cx("chip mt-2", /good|clear|satisfactory/i.test(profile.academicStanding) ? "bg-ok-soft text-ok" : "bg-warn-soft text-warn")}>
+              <span
+                className={cx(
+                  "chip mt-2",
+                  /good|clear|satisfactory/i.test(profile.academicStanding)
+                    ? "bg-ok-soft text-ok"
+                    : "bg-warn-soft text-warn",
+                )}
+              >
                 <BadgeCheck size={11} /> {profile.academicStanding}
               </span>
             )}
           </div>
         </div>
         <div className="grid flex-none grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3">
-          <Stat label="CGPA" value={cgpa.value === null ? "—" : `${cgpa.value.toFixed(2)}`} sub={`out of ${cgpa.scale}`} tone="accent" />
-          <Stat label="Credits earned" value={fmtCredits(earned)} sub={required ? `of ${fmtCredits(required)} required` : "total"} />
-          {semester.degreeAudit?.inProgressCredits !== undefined && <Stat label="In progress" value={fmtCredits(semester.degreeAudit.inProgressCredits)} sub="this term" />}
+          <Stat
+            label="CGPA"
+            value={cgpa.value === null ? "—" : `${cgpa.value.toFixed(2)}`}
+            sub={`out of ${cgpa.scale}`}
+            tone="accent"
+          />
+          <Stat
+            label="Credits earned"
+            value={fmtCredits(earned)}
+            sub={required ? `of ${fmtCredits(required)} required` : "total"}
+          />
+          {semester.degreeAudit?.inProgressCredits !== undefined && (
+            <Stat
+              label="In progress"
+              value={fmtCredits(semester.degreeAudit.inProgressCredits)}
+              sub="this term"
+            />
+          )}
         </div>
       </div>
       {earned !== undefined && required !== undefined && required > 0 && (
         <div className="px-4 pb-3">
           <div className="relative h-1.5 overflow-hidden rounded-full bg-surface-3">
-            <div className="absolute inset-y-0 left-0 rounded-full bg-brand" style={{ width: `${Math.min(100, (earned / required) * 100)}%` }} />
+            <div
+              className="absolute inset-y-0 left-0 rounded-full bg-brand"
+              style={{ width: `${Math.min(100, (earned / required) * 100)}%` }}
+            />
             {semester.degreeAudit?.inProgressCredits !== undefined && (
               <div
                 className="absolute inset-y-0 rounded-full bg-brand/35"
@@ -125,14 +166,18 @@ function ProfileCard() {
               />
             )}
           </div>
-          <p className="nums mt-1 text-[0.68rem] text-fg-subtle">{Math.round((earned / required) * 100)}% of degree credits complete</p>
+          <p className="nums mt-1 text-[0.68rem] text-fg-subtle">
+            {Math.round((earned / required) * 100)}% of degree credits complete
+          </p>
         </div>
       )}
       {shown.length > 0 && (
         <dl className="grid grid-cols-2 gap-px border-t border-line bg-line sm:grid-cols-4">
           {shown.map(([k, v]) => (
             <div key={k} className="bg-surface px-4 py-2">
-              <dt className="text-[0.62rem] font-medium uppercase tracking-[0.06em] text-fg-subtle">{k}</dt>
+              <dt className="text-[0.62rem] font-medium uppercase tracking-[0.06em] text-fg-subtle">
+                {k}
+              </dt>
               <dd className="truncate text-[0.78rem]" title={v}>
                 {v}
               </dd>
@@ -169,7 +214,10 @@ const RECENT_TERMS_OPEN = 2;
 function Transcript() {
   const semester = useSemester();
   const transcript = semester.transcript ?? [];
-  const summary = useMemo(() => computeCgpaSummary(transcript, semester.universityId), [transcript, semester.universityId]);
+  const summary = useMemo(
+    () => computeCgpaSummary(transcript, semester.universityId),
+    [transcript, semester.universityId],
+  );
   const byTerm = useMemo(() => {
     const m = new Map<string, TranscriptCourse[]>();
     for (const c of transcript) m.set(c.termCode, [...(m.get(c.termCode) ?? []), c]);
@@ -177,13 +225,20 @@ function Transcript() {
   }, [transcript]);
   // Terms arrive newest first; the two most recent stay open unless the student says otherwise.
   const [openOverride, setOpenOverride] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const isOpen = (termCode: string, index: number) => openOverride.get(termCode) ?? index < RECENT_TERMS_OPEN;
+  const isOpen = (termCode: string, index: number) =>
+    openOverride.get(termCode) ?? index < RECENT_TERMS_OPEN;
   const canBulk = summary.terms.length > RECENT_TERMS_OPEN;
   const allOpen = summary.terms.every((t, i) => isOpen(t.termCode, i));
-  const toggleTerm = (termCode: string, index: number) => setOpenOverride(new Map(openOverride).set(termCode, !isOpen(termCode, index)));
-  const bulk = () => setOpenOverride(allOpen ? new Map() : new Map(summary.terms.map((t) => [t.termCode, true] as const)));
+  const toggleTerm = (termCode: string, index: number) =>
+    setOpenOverride(new Map(openOverride).set(termCode, !isOpen(termCode, index)));
+  const bulk = () =>
+    setOpenOverride(
+      allOpen ? new Map() : new Map(summary.terms.map((t) => [t.termCode, true] as const)),
+    );
 
-  const gradesHold = (semester.holds ?? []).find((h) => /marks|transcript|grade/i.test(`${h.holdType} ${h.reason}`));
+  const gradesHold = (semester.holds ?? []).find((h) =>
+    /marks|transcript|grade/i.test(`${h.holdType} ${h.reason}`),
+  );
   const sisConnected = connectionOf(semester.connections, "banner_sis")?.state === "connected";
 
   return (
@@ -197,7 +252,11 @@ function Transcript() {
               {transcript.length} courses · {fmtCredits(summary.totalEarnedCredits)} credits
             </span>
             {canBulk && (
-              <button type="button" onClick={bulk} className="cursor-pointer font-medium text-brand-ink hover:underline">
+              <button
+                type="button"
+                onClick={bulk}
+                className="cursor-pointer font-medium text-brand-ink hover:underline"
+              >
                 {allOpen ? "Collapse older" : "Expand all"}
               </button>
             )}
@@ -223,12 +282,22 @@ function Transcript() {
                   type="button"
                   aria-expanded={open}
                   onClick={() => toggleTerm(term.termCode, index)}
-                  className={cx("flex w-full cursor-pointer items-center gap-3 bg-surface-2/60 px-4 py-2 text-left transition-colors hover:bg-hover", open && "border-b border-line")}
+                  className={cx(
+                    "flex w-full cursor-pointer items-center gap-3 bg-surface-2/60 px-4 py-2 text-left transition-colors hover:bg-hover",
+                    open && "border-b border-line",
+                  )}
                 >
-                  <ChevronRight size={13} className={cx("-ml-1 flex-none text-fg-subtle transition-transform", open && "rotate-90")} />
+                  <ChevronRight
+                    size={13}
+                    className={cx(
+                      "-ml-1 flex-none text-fg-subtle transition-transform",
+                      open && "rotate-90",
+                    )}
+                  />
                   <span className="text-[0.8125rem] font-semibold">{term.termLabel}</span>
                   <span className="nums text-[0.7rem] text-fg-subtle">
-                    {term.courseCount} course{term.courseCount === 1 ? "" : "s"} · {fmtCredits(term.earnedCredits)} credits
+                    {term.courseCount} course{term.courseCount === 1 ? "" : "s"} ·{" "}
+                    {fmtCredits(term.earnedCredits)} credits
                   </span>
                   <span className="nums ml-auto text-[0.72rem] text-fg-muted">
                     Term GPA <span className="font-semibold text-fg">{fmtGpa(term.termGpa)}</span>
@@ -238,13 +307,27 @@ function Transcript() {
                   <table className="w-full border-collapse text-[0.78rem]">
                     <tbody>
                       {(byTerm.get(term.termCode) ?? []).map((c) => (
-                        <tr key={`${c.courseCode}-${c.section ?? ""}-${c.crn ?? ""}`} className="border-b border-line last:border-b-0">
-                          <td className="w-[7.5rem] py-1.5 pl-4 pr-2 font-mono text-[0.72rem] font-semibold">{c.courseCode}</td>
+                        <tr
+                          key={`${c.courseCode}-${c.section ?? ""}-${c.crn ?? ""}`}
+                          className="border-b border-line last:border-b-0"
+                        >
+                          <td className="w-[7.5rem] py-1.5 pl-4 pr-2 font-mono text-[0.72rem] font-semibold">
+                            {c.courseCode}
+                          </td>
                           <td className="min-w-0 px-2 py-1.5 text-fg-muted">
                             <span className="line-clamp-1">{c.title}</span>
                           </td>
-                          <td className="nums w-16 px-2 py-1.5 text-right text-fg-subtle">{fmtCredits(c.earnedCredits)} cr</td>
-                          <td className={cx("nums w-14 py-1.5 pl-2 pr-4 text-right font-mono font-semibold", gradeTone(c.finalGrade))}>{c.finalGrade}</td>
+                          <td className="nums w-16 px-2 py-1.5 text-right text-fg-subtle">
+                            {fmtCredits(c.earnedCredits)} cr
+                          </td>
+                          <td
+                            className={cx(
+                              "nums w-14 py-1.5 pl-2 pr-4 text-right font-mono font-semibold",
+                              gradeTone(c.finalGrade),
+                            )}
+                          >
+                            {c.finalGrade}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -271,7 +354,10 @@ function CgpaSimulator() {
   const semester = useSemester();
   const uni = getUniversity(semester.universityId);
   const gradeOptions = useMemo(
-    () => Object.entries(uni.gradePoints).sort((a, b) => b[1] - a[1]).map(([g, pts]) => ({ value: g, label: `${g} · ${pts}` })),
+    () =>
+      Object.entries(uni.gradePoints)
+        .sort((a, b) => b[1] - a[1])
+        .map(([g, pts]) => ({ value: g, label: `${g} · ${pts}` })),
     [uni],
   );
   const defaultCredits = useMemo(() => {
@@ -287,8 +373,14 @@ function CgpaSimulator() {
     return semester.courses.map((course) => {
       const items = semester.assessments.filter((a) => a.courseId === course.id);
       const current = evaluateCourseGrades(course, items).summary.currentPercent;
-      const letter = current !== null ? universityLetterGrade(current, course.universityId) : fallback;
-      return { key: course.id, code: course.code, credits: defaultCredits, grade: uni.gradePoints[letter] !== undefined ? letter : fallback };
+      const letter =
+        current !== null ? universityLetterGrade(current, course.universityId) : fallback;
+      return {
+        key: course.id,
+        code: course.code,
+        credits: defaultCredits,
+        grade: uni.gradePoints[letter] !== undefined ? letter : fallback,
+      };
     });
   }, [semester.courses, semester.assessments, defaultCredits, gradeOptions, uni.gradePoints]);
 
@@ -300,7 +392,11 @@ function CgpaSimulator() {
     () =>
       simulateCgpa(
         semester.transcript ?? [],
-        planned.map((r) => ({ courseCode: r.code, credits: Number(r.credits) || 0, expectedGrade: r.grade })),
+        planned.map((r) => ({
+          courseCode: r.code,
+          credits: Number(r.credits) || 0,
+          expectedGrade: r.grade,
+        })),
         semester.universityId,
       ),
     [semester.transcript, semester.universityId, planned],
@@ -314,7 +410,9 @@ function CgpaSimulator() {
       <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
         <FlaskConical size={13} className="text-fg-subtle" />
         <h2 className="text-[0.8125rem] font-semibold">CGPA what-if</h2>
-        <span className="text-[0.68rem] text-fg-subtle">{uni.shortName} {uni.gpaMaximum}-point scale</span>
+        <span className="text-[0.68rem] text-fg-subtle">
+          {uni.shortName} {uni.gpaMaximum}-point scale
+        </span>
         {rows !== null && (
           <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setRows(null)}>
             <RotateCcw /> Reset
@@ -356,16 +454,25 @@ function CgpaSimulator() {
             ))}
           </div>
         </div>
-        {planned.length === 0 && <p className="py-2 text-[0.75rem] text-fg-subtle">Add the courses you're taking to project your CGPA.</p>}
+        {planned.length === 0 && (
+          <p className="py-2 text-[0.75rem] text-fg-subtle">
+            Add the courses you're taking to project your CGPA.
+          </p>
+        )}
         <ul className="space-y-1.5">
           {planned.map((r, i) => (
-            <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_4.25rem_6.5rem_1.75rem] items-center gap-1.5">
+            <li
+              key={r.key}
+              className="grid grid-cols-[minmax(0,1fr)_4.25rem_6.5rem_1.75rem] items-center gap-1.5"
+            >
               <input
                 className="field h-7 font-mono text-[0.72rem]"
                 value={r.code}
                 aria-label="Course code"
                 placeholder="COURSE 1234"
-                onChange={(e) => setPlanned(planned.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))}
+                onChange={(e) =>
+                  setPlanned(planned.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))
+                }
               />
               <input
                 className="field nums h-7 text-right text-[0.72rem]"
@@ -373,16 +480,27 @@ function CgpaSimulator() {
                 inputMode="decimal"
                 aria-label={`Credits for ${r.code}`}
                 aria-invalid={!(Number(r.credits) > 0)}
-                onChange={(e) => setPlanned(planned.map((x, j) => (j === i ? { ...x, credits: e.target.value } : x)))}
+                onChange={(e) =>
+                  setPlanned(
+                    planned.map((x, j) => (j === i ? { ...x, credits: e.target.value } : x)),
+                  )
+                }
               />
               <Select
                 label={`Expected grade for ${r.code}`}
                 value={r.grade}
                 options={gradeOptions}
                 className="h-7 font-mono text-[0.72rem]"
-                onChange={(v) => setPlanned(planned.map((x, j) => (j === i ? { ...x, grade: v } : x)))}
+                onChange={(v) =>
+                  setPlanned(planned.map((x, j) => (j === i ? { ...x, grade: v } : x)))
+                }
               />
-              <button type="button" className="btn btn-ghost btn-icon size-7 hover:!text-bad" aria-label={`Remove ${r.code}`} onClick={() => setPlanned(planned.filter((_, j) => j !== i))}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon size-7 hover:!text-bad"
+                aria-label={`Remove ${r.code}`}
+                onClick={() => setPlanned(planned.filter((_, j) => j !== i))}
+              >
                 <Trash2 size={12} />
               </button>
             </li>
@@ -392,28 +510,77 @@ function CgpaSimulator() {
           size="xs"
           variant="ghost"
           className="mt-2"
-          onClick={() => setPlanned([...planned, { key: `row_${Date.now()}`, code: "", credits: defaultCredits, grade: gradeOptions[3]?.value ?? "B+" }])}
+          onClick={() =>
+            setPlanned([
+              ...planned,
+              {
+                key: `row_${Date.now()}`,
+                code: "",
+                credits: defaultCredits,
+                grade: gradeOptions[3]?.value ?? "B+",
+              },
+            ])
+          }
         >
           <Plus /> Add course
         </Button>
-        {result.unmappedGrades.length > 0 && <p className="mt-2 text-[0.72rem] text-warn">Ignored unknown grades: {result.unmappedGrades.join(", ")}</p>}
-        {!hasTranscript && <p className="mt-2 text-[0.72rem] text-fg-subtle">No transcript yet — the projection covers only the courses above.</p>}
+        {result.unmappedGrades.length > 0 && (
+          <p className="mt-2 text-[0.72rem] text-warn">
+            Ignored unknown grades: {result.unmappedGrades.join(", ")}
+          </p>
+        )}
+        {!hasTranscript && (
+          <p className="mt-2 text-[0.72rem] text-fg-subtle">
+            No transcript yet — the projection covers only the courses above.
+          </p>
+        )}
       </div>
-      <p className="border-t border-line px-4 py-2 text-[0.68rem] text-fg-subtle">Calculated on this computer with {uni.shortName}'s grade-point table. Nothing here is saved.</p>
+      <p className="border-t border-line px-4 py-2 text-[0.68rem] text-fg-subtle">
+        Calculated on this computer with {uni.shortName}'s grade-point table. Nothing here is saved.
+      </p>
     </div>
   );
 }
 
 // ── Degree audit ─────────────────────────────────────────────────────────────
-const REQ_STATUS: Readonly<Record<DegreeAuditRequirement["status"], { readonly label: string; readonly cls: string; readonly icon: ReactNode; readonly tone: "ok" | "accent" | "warn" }>> = {
-  complete: { label: "Complete", cls: "bg-ok-soft text-ok", icon: <BadgeCheck size={14} className="text-ok" />, tone: "ok" },
-  in_progress: { label: "In progress", cls: "bg-brand-soft text-brand-ink", icon: <CircleDot size={14} className="text-brand-ink" />, tone: "accent" },
-  incomplete: { label: "Incomplete", cls: "bg-warn-soft text-warn", icon: <CircleDashed size={14} className="text-warn" />, tone: "warn" },
+const REQ_STATUS: Readonly<
+  Record<
+    DegreeAuditRequirement["status"],
+    {
+      readonly label: string;
+      readonly cls: string;
+      readonly icon: ReactNode;
+      readonly tone: "ok" | "accent" | "warn";
+    }
+  >
+> = {
+  complete: {
+    label: "Complete",
+    cls: "bg-ok-soft text-ok",
+    icon: <BadgeCheck size={14} className="text-ok" />,
+    tone: "ok",
+  },
+  in_progress: {
+    label: "In progress",
+    cls: "bg-brand-soft text-brand-ink",
+    icon: <CircleDot size={14} className="text-brand-ink" />,
+    tone: "accent",
+  },
+  incomplete: {
+    label: "Incomplete",
+    cls: "bg-warn-soft text-warn",
+    icon: <CircleDashed size={14} className="text-warn" />,
+    tone: "warn",
+  },
 };
 
 function RequirementRow({ r }: { readonly r: DegreeAuditRequirement }) {
   const st = REQ_STATUS[r.status];
-  const ratio = r.requiredCredits ? (r.earnedCredits ?? 0) / r.requiredCredits : r.status === "complete" ? 1 : 0;
+  const ratio = r.requiredCredits
+    ? (r.earnedCredits ?? 0) / r.requiredCredits
+    : r.status === "complete"
+      ? 1
+      : 0;
   return (
     <li className="px-4 py-3">
       <div className="flex items-start gap-2.5">
@@ -428,8 +595,12 @@ function RequirementRow({ r }: { readonly r: DegreeAuditRequirement }) {
               </span>
             )}
           </div>
-          {r.requiredCredits !== undefined && <Progress value={ratio} tone={st.tone} className="mt-2 h-1" />}
-          {r.summary && <p className="mt-1.5 font-mono text-[0.68rem] text-fg-subtle">{r.summary}</p>}
+          {r.requiredCredits !== undefined && (
+            <Progress value={ratio} tone={st.tone} className="mt-2 h-1" />
+          )}
+          {r.summary && (
+            <p className="mt-1.5 font-mono text-[0.68rem] text-fg-subtle">{r.summary}</p>
+          )}
           {r.remainingCourses.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-1">
               <span className="mr-1 text-[0.65rem] text-fg-subtle">Still needed</span>
@@ -494,7 +665,8 @@ function DegreeAudit() {
   const showSearch = audit.requirements.length > REQ_FILTER_MIN;
   const q = showSearch ? query.trim() : "";
   const searching = q.length > 0;
-  const byStatus = filter === "all" ? audit.requirements : audit.requirements.filter((r) => r.status === filter);
+  const byStatus =
+    filter === "all" ? audit.requirements : audit.requirements.filter((r) => r.status === filter);
   const reqs = searching ? byStatus.filter((r) => requirementMatches(r, q)) : byStatus;
   // On "All", what's left to graduate leads; finished requirements fold away underneath.
   const remaining = reqs.filter((r) => r.status !== "complete");
@@ -516,12 +688,24 @@ function DegreeAudit() {
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-4 py-3">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[0.8125rem] font-semibold">{audit.program ?? "Degree requirements"}</p>
-            {audit.catalogYear && <p className="text-[0.7rem] text-fg-subtle">Catalog {audit.catalogYear}</p>}
+            <p className="truncate text-[0.8125rem] font-semibold">
+              {audit.program ?? "Degree requirements"}
+            </p>
+            {audit.catalogYear && (
+              <p className="text-[0.7rem] text-fg-subtle">Catalog {audit.catalogYear}</p>
+            )}
           </div>
           <Stat label="Overall GPA" value={fmtGpa(audit.overallGpa)} />
           <Stat label="Major GPA" value={fmtGpa(audit.majorGpa)} />
-          <Stat label="Credits" value={`${fmtCredits(audit.earnedCredits)} / ${fmtCredits(audit.requiredCredits)}`} sub={audit.inProgressCredits ? `+${fmtCredits(audit.inProgressCredits)} in progress` : undefined} />
+          <Stat
+            label="Credits"
+            value={`${fmtCredits(audit.earnedCredits)} / ${fmtCredits(audit.requiredCredits)}`}
+            sub={
+              audit.inProgressCredits
+                ? `+${fmtCredits(audit.inProgressCredits)} in progress`
+                : undefined
+            }
+          />
         </div>
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-line px-3 py-1.5">
           <div role="group" aria-label="Filter requirements" className="flex gap-1">
@@ -538,7 +722,10 @@ function DegreeAudit() {
                 type="button"
                 aria-pressed={filter === k}
                 onClick={() => setFilter(k)}
-                className={cx("nums rounded px-2 py-1 text-[0.72rem] font-medium transition-colors", filter === k ? "bg-surface-3 text-fg" : "text-fg-subtle hover:text-fg")}
+                className={cx(
+                  "nums rounded px-2 py-1 text-[0.72rem] font-medium transition-colors",
+                  filter === k ? "bg-surface-3 text-fg" : "text-fg-subtle hover:text-fg",
+                )}
               >
                 {label}
               </button>
@@ -546,7 +733,11 @@ function DegreeAudit() {
           </div>
           {showSearch && (
             <div className="relative w-full sm:ml-auto sm:w-60">
-              <Search size={12} aria-hidden className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-fg-subtle" />
+              <Search
+                size={12}
+                aria-hidden
+                className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-fg-subtle"
+              />
               <input
                 type="search"
                 value={query}
@@ -575,15 +766,22 @@ function DegreeAudit() {
                   onClick={() => setCompletedPref(!completedOpen)}
                   className="flex w-full cursor-pointer items-center gap-1.5 bg-surface-2/60 px-4 py-1.5 text-left text-[0.72rem] font-medium text-fg-muted transition-colors hover:bg-hover hover:text-fg"
                 >
-                  <ChevronRight size={12} className={cx("flex-none transition-transform", completedOpen && "rotate-90")} />
-                  Completed requirements <span className="nums text-fg-subtle">({done.length})</span>
+                  <ChevronRight
+                    size={12}
+                    className={cx("flex-none transition-transform", completedOpen && "rotate-90")}
+                  />
+                  Completed requirements{" "}
+                  <span className="nums text-fg-subtle">({done.length})</span>
                 </button>
               </li>
-              {completedOpen && done.map((r, i) => <RequirementRow key={`${r.title}:${i}`} r={r} />)}
+              {completedOpen &&
+                done.map((r, i) => <RequirementRow key={`${r.title}:${i}`} r={r} />)}
             </>
           )}
           {reqs.length === 0 && (
-            <li className="px-4 py-4 text-[0.75rem] text-fg-subtle">{searching ? `No requirements match “${q}”.` : "Nothing in this filter."}</li>
+            <li className="px-4 py-4 text-[0.75rem] text-fg-subtle">
+              {searching ? `No requirements match “${q}”.` : "Nothing in this filter."}
+            </li>
           )}
         </ul>
       </div>
@@ -595,14 +793,22 @@ export default function DegreePage() {
   const semester = useSemester();
   const { mode } = useHayzen();
   const { setConnectOpen } = useUi();
-  const nothing = !semester.profile && !semester.degreeAudit && (semester.transcript ?? []).length === 0;
+  const nothing =
+    !semester.profile && !semester.degreeAudit && (semester.transcript ?? []).length === 0;
 
   return (
     <div className="enter">
       <PageHeader
         title="Degree & Transcript"
         actions={
-          <Link to="/ask" search={{ q: "Using my degree audit and transcript, what should I take next term to stay on track?", send: true }} className={buttonVariants({ size: "sm", variant: "outline" })}>
+          <Link
+            to="/ask"
+            search={{
+              q: "Using my degree audit and transcript, what should I take next term to stay on track?",
+              send: true,
+            }}
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+          >
             <Sparkles size={13} /> Plan next term
           </Link>
         }
@@ -619,7 +825,8 @@ export default function DegreePage() {
             ) : undefined
           }
         >
-          Your program, transcript and degree audit appear here after your SIS and audit are connected.
+          Your program, transcript and degree audit appear here after your SIS and audit are
+          connected.
         </EmptyNote>
       ) : (
         <ProfileCard />

@@ -11,15 +11,6 @@ function round4(n: number): number {
   return Math.round(n * 10_000) / 10_000;
 }
 
-function perpendicularDistance(pt: InkPoint, a: InkPoint, b: InkPoint): number {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(pt[0] - a[0], pt[1] - a[1]);
-  const t = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / lenSq));
-  return Math.hypot(pt[0] - (a[0] + t * dx), pt[1] - (a[1] + t * dy));
-}
-
 /**
  * Ramer-Douglas-Peucker polyline simplification in normalized [0..1] page coordinates.
  * Cuts 120Hz Apple Pencil point counts by ~60-80% with zero visible loss so live WS sync
@@ -35,6 +26,8 @@ export function simplifyInkPoints(
   }
 
   // Iterative Ramer-Douglas-Peucker to avoid call-stack overflow on long monotonic strokes.
+  // Coordinates are normalized [0..1], so comparing squared distances is overflow-free and avoids Math.hypot in the hot loop.
+  const epsilonSq = epsilon * epsilon;
   const keepFlags = new Uint8Array(finitePoints.length);
   keepFlags[0] = 1;
   keepFlags[finitePoints.length - 1] = 1;
@@ -42,18 +35,36 @@ export function simplifyInkPoints(
 
   while (stack.length > 0) {
     const [start, end] = stack.pop()!;
-    let maxDist = -1;
+    let maxDistSq = -1;
     let index = -1;
     const a = finitePoints[start]!;
     const b = finitePoints[end]!;
+    const ax = a[0];
+    const ay = a[1];
+    const dx = b[0] - ax;
+    const dy = b[1] - ay;
+    const lenSq = dx * dx + dy * dy;
+    const invLenSq = lenSq > 0 ? 1 / lenSq : 0;
     for (let i = start + 1; i < end; i++) {
-      const d = perpendicularDistance(finitePoints[i]!, a, b);
-      if (d > maxDist) {
-        maxDist = d;
+      const pt = finitePoints[i]!;
+      const px = pt[0] - ax;
+      const py = pt[1] - ay;
+      let distSq: number;
+      if (lenSq === 0) {
+        distSq = px * px + py * py;
+      } else {
+        const rawT = (px * dx + py * dy) * invLenSq;
+        const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+        const rx = px - t * dx;
+        const ry = py - t * dy;
+        distSq = rx * rx + ry * ry;
+      }
+      if (distSq > maxDistSq) {
+        maxDistSq = distSq;
         index = i;
       }
     }
-    if (maxDist > epsilon && index !== -1) {
+    if (maxDistSq > epsilonSq && index !== -1) {
       keepFlags[index] = 1;
       if (index - start > 1) stack.push([start, index]);
       if (end - index > 1) stack.push([index, end]);

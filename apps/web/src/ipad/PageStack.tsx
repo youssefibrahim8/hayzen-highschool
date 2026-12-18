@@ -83,7 +83,9 @@ export function PageStack({
       }
     }
     onPosition?.(current, offset);
-    setNear((prev) => (prev.size === next.size && [...next].every((n) => prev.has(n)) ? prev : next));
+    setNear((prev) =>
+      prev.size === next.size && [...next].every((n) => prev.has(n)) ? prev : next,
+    );
     if (current !== visibleRef.current) {
       visibleRef.current = current;
       onVisiblePage?.(current);
@@ -95,10 +97,11 @@ export function PageStack({
     if (!el) return;
     let frame = 0;
     const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(() => {
-        frame = 0;
-        measure();
-      });
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          measure();
+        });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     measure();
@@ -112,7 +115,10 @@ export function PageStack({
   useLayoutEffect(() => {
     if (startApplied.current || width <= 0) return;
     startApplied.current = true;
-    const node = initialPage && initialPage > 1 ? scroller.current?.querySelector<HTMLElement>(`[data-stack-page="${initialPage}"]`) : null;
+    const node =
+      initialPage && initialPage > 1
+        ? scroller.current?.querySelector<HTMLElement>(`[data-stack-page="${initialPage}"]`)
+        : null;
     if (node && scroller.current) scroller.current.scrollTop = node.offsetTop - GAP;
   }, [width, initialPage]);
 
@@ -159,10 +165,16 @@ export function PageStack({
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    let pinch: { dist: number; zoom: number; midX: number; midY: number; scale: number } | null = null;
+    let pinch: { dist: number; zoom: number; midX: number; midY: number; scale: number } | null =
+      null;
     const touchType = (t: Touch) => (t as Touch & { touchType?: string }).touchType;
-    const isStylus = (e: TouchEvent) => Array.from(e.touches).some((t) => touchType(t) === "stylus");
-    const distance = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
+    const isStylus = (e: TouchEvent) =>
+      Array.from(e.touches).some((t) => touchType(t) === "stylus");
+    const distance = (e: TouchEvent) =>
+      Math.hypot(
+        e.touches[0]!.clientX - e.touches[1]!.clientX,
+        e.touches[0]!.clientY - e.touches[1]!.clientY,
+      );
     /** A palm can widen as it settles, so look again on every event; once a hand, always a hand. */
     const handOnGlass = (e: TouchEvent) => {
       let hand = false;
@@ -187,7 +199,12 @@ export function PageStack({
       const live = new Set(Array.from(e.touches, (t) => t.identifier));
       for (const id of touches.current.keys()) if (!live.has(id)) touches.current.delete(id);
       for (const t of Array.from(e.changedTouches)) {
-        touches.current.set(t.identifier, { at: pen.now(), top: el.scrollTop, left: el.scrollLeft, hand: busy || isPalmContact(t) });
+        touches.current.set(t.identifier, {
+          at: pen.now(),
+          top: el.scrollTop,
+          left: el.scrollLeft,
+          hand: busy || isPalmContact(t),
+        });
       }
       // Not preventDefault here: a finger tap on a button inside the stack must still click.
       if (handOnGlass(e)) {
@@ -214,7 +231,10 @@ export function PageStack({
       }
       if (!pinch || e.touches.length !== 2 || !column.current) return;
       e.preventDefault();
-      pinch.scale = Math.min(MAX_ZOOM / pinch.zoom, Math.max(MIN_ZOOM / pinch.zoom, distance(e) / pinch.dist));
+      pinch.scale = Math.min(
+        MAX_ZOOM / pinch.zoom,
+        Math.max(MIN_ZOOM / pinch.zoom, distance(e) / pinch.dist),
+      );
       column.current.style.transformOrigin = `${el.scrollLeft + pinch.midX}px ${el.scrollTop + pinch.midY}px`;
       column.current.style.transform = `scale(${pinch.scale})`;
     };
@@ -259,15 +279,27 @@ export function PageStack({
   for (let n = 1; n <= count; n++) {
     const height = Math.round(width * aspectOf(n));
     pages.push(
-      <div key={n} data-stack-page={n} className="relative flex-none shadow-[0_1px_3px_rgb(0_0_0/0.12),0_8px_24px_-12px_rgb(0_0_0/0.25)]" style={{ width, height }}>
+      <div
+        key={n}
+        data-stack-page={n}
+        className="relative flex-none shadow-[0_1px_3px_rgb(0_0_0/0.12),0_8px_24px_-12px_rgb(0_0_0/0.25)]"
+        style={{ width, height }}
+      >
         {width > 0 && renderPage(n, width, near.has(n))}
       </div>,
     );
   }
 
   return (
-    <div ref={scroller} className="hz-desk relative min-h-0 flex-1 overflow-auto overscroll-contain">
-      <div ref={column} className="mx-auto flex w-max min-w-full flex-col items-center" style={{ gap: GAP, padding: GAP }}>
+    <div
+      ref={scroller}
+      className="hz-desk relative min-h-0 flex-1 overflow-auto overscroll-contain"
+    >
+      <div
+        ref={column}
+        className="mx-auto flex w-max min-w-full flex-col items-center"
+        style={{ gap: GAP, padding: GAP }}
+      >
         {pages}
         {width > 0 && footer?.(width)}
       </div>

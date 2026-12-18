@@ -23,11 +23,19 @@ import {
   StickyNote,
   Trash2,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useAttachToAi } from "~/components/chat/ComposerContextChips";
 import { CourseTag } from "~/components/bits";
 import { Button } from "~/components/ui/button";
-import { Switch } from "~/components/ui/switch";
 import { cx, relativeTime } from "~/lib/format";
 import {
   ANNOTATION_TONE,
@@ -37,7 +45,14 @@ import {
   TAG_COLOR,
   TAG_LABEL,
 } from "~/lib/studyContext";
-import { isLassoSelection, lassoBounds, renderLassoImage, selectionContextItem, textInLasso, type LassoPoint } from "~/lib/lasso";
+import {
+  isLassoSelection,
+  lassoBounds,
+  renderLassoImage,
+  selectionContextItem,
+  textInLasso,
+  type LassoPoint,
+} from "~/lib/lasso";
 import { NOTEBOOK_ASPECT, paperBackground } from "~/lib/paper";
 import { pageAspect, PdfPage, usePdfPage } from "~/pdf/PdfPage";
 import { pageTextRuns } from "~/pdf/pdfjs";
@@ -80,7 +95,8 @@ function toneOf(a: Pick<MaterialAnnotation, "color" | "layer">) {
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
-const isBareInk = (a: MaterialAnnotation) => a.kind === "ink" && !a.quote && !a.comment && !a.ocrText;
+const isBareInk = (a: MaterialAnnotation) =>
+  a.kind === "ink" && !a.quote && !a.comment && !a.ocrText;
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Page text: light Markdown blocks with inline highlight marks
@@ -114,7 +130,8 @@ function toBlocks(text: string): Block[] {
       continue;
     }
     flushList();
-    if (/^[A-Za-z][\w()]*\s*(<=|>=|=|≈|<|>)\s*\S/.test(line.trim()) && line.length < 120) blocks.push({ kind: "formula", text: line.trim() });
+    if (/^[A-Za-z][\w()]*\s*(<=|>=|=|≈|<|>)\s*\S/.test(line.trim()) && line.length < 120)
+      blocks.push({ kind: "formula", text: line.trim() });
     else blocks.push({ kind: "p", text: line.trim() });
   }
   flushList();
@@ -140,7 +157,8 @@ function findMarks(text: string, anns: ReadonlyArray<MaterialAnnotation>): Mark[
       continue;
     }
     // A quote that spans several blocks still marks each block it fully contains.
-    if (text.length >= 12 && quote.toLowerCase().includes(lower.trim())) marks.push({ start: 0, end: text.length, ann });
+    if (text.length >= 12 && quote.toLowerCase().includes(lower.trim()))
+      marks.push({ start: 0, end: text.length, ann });
   }
   marks.sort((a, b) => a.start - b.start || b.end - a.end);
   const out: Mark[] = [];
@@ -155,8 +173,14 @@ function findMarks(text: string, anns: ReadonlyArray<MaterialAnnotation>): Mark[
 
 function renderInlineMd(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={i} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) return <code key={i}>{part.slice(1, -1)}</code>;
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4)
+      return (
+        <strong key={i} className="font-semibold text-foreground">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2)
+      return <code key={i}>{part.slice(1, -1)}</code>;
     return <Fragment key={i}>{part}</Fragment>;
   });
 }
@@ -177,7 +201,8 @@ function Highlighted({
   const parts: ReactNode[] = [];
   let cursor = 0;
   marks.forEach((m, i) => {
-    if (m.start > cursor) parts.push(<Fragment key={`t${i}`}>{renderInlineMd(text.slice(cursor, m.start))}</Fragment>);
+    if (m.start > cursor)
+      parts.push(<Fragment key={`t${i}`}>{renderInlineMd(text.slice(cursor, m.start))}</Fragment>);
     const tone = toneOf(m.ann);
     const ai = m.ann.layer === "ai";
     parts.push(
@@ -188,7 +213,9 @@ function Highlighted({
         title={`${ai ? "AI note" : TAG_LABEL[m.ann.tag]}${m.ann.comment ? ` — ${m.ann.comment}` : ""}`}
         className={cx(
           "-mx-0.5 cursor-pointer rounded-[3px] px-0.5 text-inherit transition-shadow",
-          ai ? "bg-transparent underline decoration-fuchsia-500/80 decoration-dashed decoration-[1.5px] underline-offset-[3px]" : tone.mark,
+          ai
+            ? "bg-transparent underline decoration-fuchsia-500/80 decoration-dashed decoration-[1.5px] underline-offset-[3px]"
+            : tone.mark,
           focusedId === m.ann.id && "ring-2 ring-primary/60",
         )}
       >
@@ -197,7 +224,8 @@ function Highlighted({
     );
     cursor = m.end;
   });
-  if (cursor < text.length) parts.push(<Fragment key="tail">{renderInlineMd(text.slice(cursor))}</Fragment>);
+  if (cursor < text.length)
+    parts.push(<Fragment key="tail">{renderInlineMd(text.slice(cursor))}</Fragment>);
   return <>{parts}</>;
 }
 
@@ -215,7 +243,10 @@ function useElementSize<T extends HTMLElement>(): [(el: T | null) => void, numbe
     if (!el || el === attached.current) return;
     observer.current?.disconnect();
     attached.current = el;
-    const update = (width: number, height: number) => setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    const update = (width: number, height: number) =>
+      setSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
     const box = el.getBoundingClientRect();
     update(box.width, box.height);
     observer.current = new ResizeObserver((entries) => {
@@ -232,16 +263,46 @@ function useElementSize<T extends HTMLElement>(): [(el: T | null) => void, numbe
  * Renders ink strokes (and, for fixed-layout pages like images, highlight rects) over the page.
  * Text pages reflow, so their highlights are drawn as inline marks instead of rects.
  */
-function InkOverlay({ annotations, width, showRects = false }: { readonly annotations: ReadonlyArray<MaterialAnnotation>; readonly width: number; readonly showRects?: boolean }) {
+function InkOverlay({
+  annotations,
+  width,
+  showRects = false,
+}: {
+  readonly annotations: ReadonlyArray<MaterialAnnotation>;
+  readonly width: number;
+  readonly showRects?: boolean;
+}) {
   const strokes: Array<{ readonly key: string; readonly stroke: InkStroke }> = [];
-  for (const a of annotations) a.strokes.forEach((s, i) => strokes.push({ key: `${a.id}:${i}`, stroke: s }));
-  const rects: Array<{ readonly key: string; readonly rect: NormalizedRect; readonly fill: string }> = [];
-  if (showRects) for (const a of annotations) a.rects.forEach((r, i) => rects.push({ key: `${a.id}:r${i}`, rect: r, fill: toneOf(a).stroke }));
+  for (const a of annotations)
+    a.strokes.forEach((s, i) => strokes.push({ key: `${a.id}:${i}`, stroke: s }));
+  const rects: Array<{
+    readonly key: string;
+    readonly rect: NormalizedRect;
+    readonly fill: string;
+  }> = [];
+  if (showRects)
+    for (const a of annotations)
+      a.rects.forEach((r, i) =>
+        rects.push({ key: `${a.id}:r${i}`, rect: r, fill: toneOf(a).stroke }),
+      );
   if (strokes.length === 0 && rects.length === 0) return null;
   return (
-    <svg aria-hidden className="pointer-events-none absolute inset-0 z-10 size-full" viewBox="0 0 1 1" preserveAspectRatio="none">
+    <svg
+      aria-hidden
+      className="pointer-events-none absolute inset-0 z-10 size-full"
+      viewBox="0 0 1 1"
+      preserveAspectRatio="none"
+    >
       {rects.map(({ key, rect, fill }) => (
-        <rect key={key} x={rect.x} y={rect.y} width={rect.w} height={rect.h} fill={fill} fillOpacity={0.28} />
+        <rect
+          key={key}
+          x={rect.x}
+          y={rect.y}
+          width={rect.w}
+          height={rect.h}
+          fill={fill}
+          fillOpacity={0.28}
+        />
       ))}
       {strokes.map(({ key, stroke }) => (
         <polyline
@@ -297,13 +358,20 @@ function AnnotationCard({
       data-annotation-card={ann.id}
       className={cx(
         "group/ann relative cursor-pointer overflow-hidden rounded-lg border bg-card py-2 pl-3 pr-2 text-xs transition-colors",
-        focused ? "border-primary/50 ring-1 ring-primary/30" : "border-border/70 hover:border-border",
+        focused
+          ? "border-primary/50 ring-1 ring-primary/30"
+          : "border-border/70 hover:border-border",
       )}
       onClick={onFocus}
     >
-      <span aria-hidden className={cx("absolute inset-y-0 left-0 w-[3px]", tone.bar, ai && "opacity-70")} />
+      <span
+        aria-hidden
+        className={cx("absolute inset-y-0 left-0 w-[3px]", tone.bar, ai && "opacity-70")}
+      />
       <div className="flex items-center gap-1.5">
-        <span className={cx("font-semibold", tone.text)}>{ai ? "AI note" : TAG_LABEL[ann.tag]}</span>
+        <span className={cx("font-semibold", tone.text)}>
+          {ai ? "AI note" : TAG_LABEL[ann.tag]}
+        </span>
         {ann.kind === "ink" && <span className="text-muted-foreground">· Ink</span>}
         {ann.kind === "note" && <span className="text-muted-foreground">· Margin note</span>}
         <span className="tabular-nums text-muted-foreground">· p.{ann.pageNumber}</span>
@@ -349,9 +417,13 @@ function AnnotationCard({
         </span>
       </div>
       {ann.quote && <p className="mt-1 line-clamp-3 italic text-foreground/80">“{ann.quote}”</p>}
-      {ann.comment && <p className="mt-1 whitespace-pre-line text-muted-foreground">{ann.comment}</p>}
+      {ann.comment && (
+        <p className="mt-1 whitespace-pre-line text-muted-foreground">{ann.comment}</p>
+      )}
       {ann.ocrText && !ann.comment && <p className="mt-1 text-muted-foreground">{ann.ocrText}</p>}
-      <p className="mt-1 text-[0.68rem] text-muted-foreground/70">{relativeTime(ann.updatedAt, now)}</p>
+      <p className="mt-1 text-[0.68rem] text-muted-foreground/70">
+        {relativeTime(ann.updatedAt, now)}
+      </p>
     </li>
   );
 }
@@ -374,12 +446,30 @@ interface SelectionDraft {
   readonly y: number;
 }
 
-type PageState = { readonly status: "loading" } | { readonly status: "ready"; readonly page: MaterialPage | null } | { readonly status: "error"; readonly message: string };
+type PageState =
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly page: MaterialPage | null }
+  | { readonly status: "error"; readonly message: string };
 
 /** `showTitle` names the document in its own header, for when the tab strip doesn't (side by side). */
-export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideTab; readonly showTitle?: boolean }) {
+export function MaterialViewer({
+  tab,
+  showTitle = false,
+}: {
+  readonly tab: SideTab;
+  readonly showTitle?: boolean;
+}) {
   const { transport, semester, mode } = useHayzen();
-  const { materials, reloadMaterials, fileUrl, setTabPage, onAnnotationOp, annotationEpoch, openFlashcardsTab, openBrowser } = useStudy();
+  const {
+    materials,
+    reloadMaterials,
+    fileUrl,
+    setTabPage,
+    onAnnotationOp,
+    annotationEpoch,
+    openFlashcardsTab,
+    openBrowser,
+  } = useStudy();
   const attach = useAttachToAi();
   const materialId = tab.materialId;
 
@@ -414,7 +504,10 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
   const pdf = usePdfDocument(isPdf && blobUrl ? blobUrl : null);
   const pdfPage = usePdfPage(pdf.doc, page);
   const pageCount = material?.pageCount || pdf.doc?.numPages || 0;
-  const setPage = useCallback((n: number) => setTabPage(tab.id, Math.max(1, pageCount > 0 ? Math.min(pageCount, n) : n)), [setTabPage, tab.id, pageCount]);
+  const setPage = useCallback(
+    (n: number) => setTabPage(tab.id, Math.max(1, pageCount > 0 ? Math.min(pageCount, n) : n)),
+    [setTabPage, tab.id, pageCount],
+  );
 
   // ── Page text (lazy, cached per material revision) ──
   const [pages, setPages] = useState<ReadonlyMap<number, PageState>>(new Map());
@@ -423,7 +516,12 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
   revisionRef.current = revision;
   const requested = useRef(new Set<string>());
   useEffect(() => setPages(new Map()), [revision]);
-  const canReadPages = Boolean(material) && !isImage && !notebook && material?.downloadState !== "metadata" && material?.downloadState !== "downloading";
+  const canReadPages =
+    Boolean(material) &&
+    !isImage &&
+    !notebook &&
+    material?.downloadState !== "metadata" &&
+    material?.downloadState !== "downloading";
   useEffect(() => {
     if (!material || !canReadPages) return;
     const key = `${revision}#${page}`;
@@ -433,13 +531,16 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
     const settle = (state: PageState) => {
       if (revisionRef.current === revision) setPages((prev) => new Map(prev).set(page, state));
     };
-    transport.call("materials.readPages", { materialId: material.id, startPage: page, endPage: page }).then(
-      (list) => settle({ status: "ready", page: list.find((p) => p.pageNumber === page) ?? null }),
-      (e) => {
-        requested.current.delete(key);
-        settle({ status: "error", message: errorMessage(e) });
-      },
-    );
+    transport
+      .call("materials.readPages", { materialId: material.id, startPage: page, endPage: page })
+      .then(
+        (list) =>
+          settle({ status: "ready", page: list.find((p) => p.pageNumber === page) ?? null }),
+        (e) => {
+          requested.current.delete(key);
+          settle({ status: "error", message: errorMessage(e) });
+        },
+      );
   }, [material, canReadPages, revision, page, transport]);
   const pageState = pages.get(page);
   const pageText = pageState?.status === "ready" ? (pageState.page?.textContent ?? "") : "";
@@ -460,13 +561,16 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
     };
   }, [materialId, transport, annotationEpoch]);
   const upsertLocal = useCallback((a: MaterialAnnotation) => {
-    setAnnotations((prev) => (prev.some((x) => x.id === a.id) ? prev.map((x) => (x.id === a.id ? a : x)) : [...prev, a]));
+    setAnnotations((prev) =>
+      prev.some((x) => x.id === a.id) ? prev.map((x) => (x.id === a.id ? a : x)) : [...prev, a],
+    );
   }, []);
   useEffect(
     () =>
       onAnnotationOp((op) => {
         if (op.materialId !== materialId) return;
-        if (op.opType === "delete") setAnnotations((prev) => prev.filter((a) => a.id !== op.annotationId));
+        if (op.opType === "delete")
+          setAnnotations((prev) => prev.filter((a) => a.id !== op.annotationId));
         else if (op.annotation) upsertLocal(op.annotation);
       }),
     [onAnnotationOp, materialId, upsertLocal],
@@ -481,7 +585,10 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
       // ignore
     }
   };
-  const visible = useMemo(() => annotations.filter((a) => showAi || a.layer !== "ai"), [annotations, showAi]);
+  const visible = useMemo(
+    () => annotations.filter((a) => showAi || a.layer !== "ai"),
+    [annotations, showAi],
+  );
   const onPage = useMemo(() => visible.filter((a) => a.pageNumber === page), [visible, page]);
   const aiCount = annotations.filter((a) => a.layer === "ai").length;
 
@@ -490,7 +597,11 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
   const [scope, setScope] = useState<"page" | "all">("page");
   const [tagFilter, setTagFilter] = useState<AnnotationTag | null>(null);
   const [selection, setSelection] = useState<SelectionDraft | null>(null);
-  const [note, setNote] = useState<{ readonly text: string; readonly tag: AnnotationTag; readonly quote?: string } | null>(null);
+  const [note, setNote] = useState<{
+    readonly text: string;
+    readonly tag: AnnotationTag;
+    readonly quote?: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<CardDraft | null>(null);
   const [cardSaved, setCardSaved] = useState(false);
@@ -556,8 +667,12 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
     const ann = annotations.find((a) => a.id === id);
     if (ann && ann.pageNumber !== page) setPage(ann.pageNumber);
     requestAnimationFrame(() => {
-      listRef.current?.querySelector(`[data-annotation-card="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      docScroller.current?.querySelector(`[data-annotation-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      listRef.current
+        ?.querySelector(`[data-annotation-card="${CSS.escape(id)}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      docScroller.current
+        ?.querySelector(`[data-annotation-id="${CSS.escape(id)}"]`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
     });
   };
 
@@ -595,7 +710,13 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
     });
   };
 
-  const save = async (input: { readonly kind: "highlight" | "note"; readonly tag: AnnotationTag; readonly quote?: string; readonly comment?: string; readonly rects?: ReadonlyArray<NormalizedRect> }) => {
+  const save = async (input: {
+    readonly kind: "highlight" | "note";
+    readonly tag: AnnotationTag;
+    readonly quote?: string;
+    readonly comment?: string;
+    readonly rects?: ReadonlyArray<NormalizedRect>;
+  }) => {
     if (!material) return;
     setBusy(true);
     setActionError(null);
@@ -635,18 +756,28 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
     } catch (err) {
       if (removed) {
         const restore = removed;
-        setAnnotations((list) => (list.some((a) => a.id === restore.id) ? list : [...list, restore]));
+        setAnnotations((list) =>
+          list.some((a) => a.id === restore.id) ? list : [...list, restore],
+        );
       }
       setActionError(errorMessage(err));
     }
   };
 
   /** Opens the inline card editor with sensible defaults: the passage is the answer, the student's note (or a recall prompt) the question. */
-  const draftCard = (source: { readonly text: string; readonly pageNumber: number; readonly comment?: string | undefined; readonly annotation?: MaterialAnnotation | undefined }) => {
+  const draftCard = (source: {
+    readonly text: string;
+    readonly pageNumber: number;
+    readonly comment?: string | undefined;
+    readonly annotation?: MaterialAnnotation | undefined;
+  }) => {
     if (!material) return;
     const passage = source.text.replace(/\s+/g, " ").trim();
     const comment = source.comment?.trim();
-    const front = comment && passage ? comment : `What's the key idea on p.${source.pageNumber} of “${material.title}”?`;
+    const front =
+      comment && passage
+        ? comment
+        : `What's the key idea on p.${source.pageNumber} of “${material.title}”?`;
     setNote(null);
     setSelection(null);
     window.getSelection()?.removeAllRanges();
@@ -655,7 +786,9 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
       front: front.slice(0, 2000),
       back: (passage || comment || "").slice(0, 4000),
       pageNumber: source.pageNumber,
-      ...(source.annotation ? { annotationId: source.annotation.id, tag: source.annotation.tag } : {}),
+      ...(source.annotation
+        ? { annotationId: source.annotation.id, tag: source.annotation.tag }
+        : {}),
     });
   };
 
@@ -728,70 +861,85 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
     );
   }
 
-  const needsDownload = !material.sha256 && (material.downloadState === "metadata" || material.downloadState === "error");
+  const needsDownload =
+    !material.sha256 &&
+    (material.downloadState === "metadata" || material.downloadState === "error");
   // Handwriting shows on the page itself; a card per pen stroke would bury the real notes.
-  const listItems = (scope === "page" ? onPage : visible).filter((a) => !isBareInk(a) && (!tagFilter || a.tag === tagFilter));
+  const listItems = (scope === "page" ? onPage : visible).filter(
+    (a) => !isBareInk(a) && (!tagFilter || a.tag === tagFilter),
+  );
   const textAnns = onPage.filter((a) => a.kind !== "ink");
   const inkAnns = onPage.filter((a) => a.strokes.length > 0);
 
   const selectionPopover = selection && (
-            <div
-              data-selection-popover
-              role="toolbar"
-              aria-label="Annotate selection"
-              onMouseDown={(e) => e.preventDefault()}
-              style={{ left: selection.x, top: selection.y }}
-              className="dropdown-glass absolute z-20 flex -translate-x-1/2 -translate-y-[calc(100%+6px)] items-center gap-0.5 rounded-lg p-1 shadow-lg/10"
-            >
-              {QUICK_TAGS.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void save({ kind: "highlight", tag, quote: selection.text, ...(showDocument ? { rects: selection.rects } : {}) })}
-                  className="flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs text-foreground hover:bg-accent disabled:opacity-50"
-                  title={`Highlight as ${TAG_LABEL[tag]}`}
-                >
-                  <span aria-hidden className={cx("size-2 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)} />
-                  {TAG_LABEL[tag]}
-                </button>
-              ))}
-              <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
-              <button
-                type="button"
-                onClick={() => {
-                  setNote({ text: "", tag: "note", quote: selection.text });
-                  setSelection(null);
-                }}
-                className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                title="Add a margin note"
-                aria-label="Add a margin note"
-              >
-                <StickyNote className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => draftCard({ text: selection.text, pageNumber: page })}
-                className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                title="Make flashcard"
-                aria-label="Make a flashcard from this selection"
-              >
-                <Layers className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!attach(materialPageContextItem(material, page, course, selection.text))) setActionError("A message can carry up to 12 attachments.");
-                  setSelection(null);
-                }}
-                className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                title="Ask AI about this"
-                aria-label="Ask AI about this selection"
-              >
-                <Sparkles className="size-3.5" />
-              </button>
-            </div>
-          );
+    <div
+      data-selection-popover
+      role="toolbar"
+      aria-label="Annotate selection"
+      onMouseDown={(e) => e.preventDefault()}
+      style={{ left: selection.x, top: selection.y }}
+      className="dropdown-glass absolute z-20 flex -translate-x-1/2 -translate-y-[calc(100%+6px)] items-center gap-0.5 rounded-lg p-1 shadow-lg/10"
+    >
+      {QUICK_TAGS.map((tag) => (
+        <button
+          key={tag}
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void save({
+              kind: "highlight",
+              tag,
+              quote: selection.text,
+              ...(showDocument ? { rects: selection.rects } : {}),
+            })
+          }
+          className="flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs text-foreground hover:bg-accent disabled:opacity-50"
+          title={`Highlight as ${TAG_LABEL[tag]}`}
+        >
+          <span
+            aria-hidden
+            className={cx("size-2 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)}
+          />
+          {TAG_LABEL[tag]}
+        </button>
+      ))}
+      <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+      <button
+        type="button"
+        onClick={() => {
+          setNote({ text: "", tag: "note", quote: selection.text });
+          setSelection(null);
+        }}
+        className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        title="Add a margin note"
+        aria-label="Add a margin note"
+      >
+        <StickyNote className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => draftCard({ text: selection.text, pageNumber: page })}
+        className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        title="Make flashcard"
+        aria-label="Make a flashcard from this selection"
+      >
+        <Layers className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          if (!attach(materialPageContextItem(material, page, course, selection.text)))
+            setActionError("A message can carry up to 12 attachments.");
+          setSelection(null);
+        }}
+        className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+        title="Ask AI about this"
+        aria-label="Ask AI about this selection"
+      >
+        <Sparkles className="size-3.5" />
+      </button>
+    </div>
+  );
 
   // ── Lasso: draw around part of the page and ask Hayzen about it ──
   const canLasso = Boolean(notebook) || (showDocument && isPdf);
@@ -834,9 +982,12 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
           <CloudDownload className="size-5" />
         </span>
         <div>
-          <p className="text-sm font-medium">{material.downloadState === "error" ? "The last download failed" : "Not downloaded yet"}</p>
+          <p className="text-sm font-medium">
+            {material.downloadState === "error" ? "The last download failed" : "Not downloaded yet"}
+          </p>
           <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-            {material.error ?? "Hayzen only knows this file's name so far. Download it once to read, search and annotate it offline."}
+            {material.error ??
+              "Hayzen only knows this file's name so far. Download it once to read, search and annotate it offline."}
           </p>
         </div>
         <Button size="sm" onClick={() => void download()} disabled={downloading}>
@@ -884,7 +1035,11 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
             pageCard.current = el;
           }}
           className="relative rounded-sm bg-white shadow-md ring-1 ring-black/5"
-          style={{ width: fit, height: fit * NOTEBOOK_ASPECT, ...paperBackground(notebook.pages[page - 1]?.paper ?? "blank", fit) }}
+          style={{
+            width: fit,
+            height: fit * NOTEBOOK_ASPECT,
+            ...paperBackground(notebook.pages[page - 1]?.paper ?? "blank", fit),
+          }}
         >
           <InkOverlay annotations={onPage} width={fit} />
           {lassoOn && <LassoLayer onDone={(pts) => void askAbout(pts)} />}
@@ -894,8 +1049,17 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
   } else if (isImage && blobUrl) {
     documentArea = (
       <div className="flex min-h-full items-start justify-center p-4">
-        <div ref={pageWidthRef} className="relative inline-block max-w-full overflow-hidden rounded-lg border border-border shadow-xs">
-          <img src={blobUrl} alt={material.title} referrerPolicy="no-referrer" className="block max-h-[80vh] max-w-full" draggable={false} />
+        <div
+          ref={pageWidthRef}
+          className="relative inline-block max-w-full overflow-hidden rounded-lg border border-border shadow-xs"
+        >
+          <img
+            src={blobUrl}
+            alt={material.title}
+            referrerPolicy="no-referrer"
+            className="block max-h-[80vh] max-w-full"
+            draggable={false}
+          />
           <InkOverlay annotations={onPage} width={pageWidth} showRects />
         </div>
       </div>
@@ -924,15 +1088,28 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
               <AlertCircle className="size-4" /> {pageState.message}
             </p>
           ) : blocks.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No extracted text on this page{isPdf && hasDocument ? " — switch to Document to see it." : "."}</p>
+            <p className="text-sm text-muted-foreground">
+              No extracted text on this page
+              {isPdf && hasDocument ? " — switch to Document to see it." : "."}
+            </p>
           ) : (
             <div className="space-y-3">
               {blocks.map((b, i) => {
-                const hl = (text: string) => <Highlighted text={text} anns={textAnns} focusedId={focusedId} onFocusAnnotation={focusAnnotation} />;
+                const hl = (text: string) => (
+                  <Highlighted
+                    text={text}
+                    anns={textAnns}
+                    focusedId={focusedId}
+                    onFocusAnnotation={focusAnnotation}
+                  />
+                );
                 switch (b.kind) {
                   case "h1":
                     return (
-                      <h2 key={i} className="text-[1.05rem] font-semibold leading-snug tracking-tight text-foreground">
+                      <h2
+                        key={i}
+                        className="text-[1.05rem] font-semibold leading-snug tracking-tight text-foreground"
+                      >
                         {hl(b.text)}
                       </h2>
                     );
@@ -944,7 +1121,10 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
                     );
                   case "formula":
                     return (
-                      <p key={i} className="rounded-md bg-muted/60 px-2.5 py-1 font-mono text-[0.8rem] text-foreground">
+                      <p
+                        key={i}
+                        className="rounded-md bg-muted/60 px-2.5 py-1 font-mono text-[0.8rem] text-foreground"
+                      >
                         {hl(b.text)}
                       </p>
                     );
@@ -977,7 +1157,12 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
       {/* One row: page, then the tools for it. The tab strip already names the document unless it's side by side. */}
       <div className="flex h-10 flex-none items-center gap-1 border-b border-border/70 px-1.5">
         {showTitle && (
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1" title={[material.title, material.modulePath, materialMeta(material)].filter(Boolean).join(" · ")}>
+          <div
+            className="flex min-w-0 flex-1 items-center gap-1.5 pl-1"
+            title={[material.title, material.modulePath, materialMeta(material)]
+              .filter(Boolean)
+              .join(" · ")}
+          >
             <MaterialIcon material={material} className="shrink-0 text-muted-foreground" />
             <span className="truncate text-[0.8125rem] font-medium">{material.title}</span>
             <span className="hidden shrink-0 @md:inline">
@@ -986,21 +1171,40 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
           </div>
         )}
         <div className="flex shrink-0 items-center">
-          <Button size="icon-xs" variant="ghost-muted" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="Previous page"
+            disabled={page <= 1}
+            onClick={() => setPage(page - 1)}
+          >
             <ChevronLeft />
           </Button>
-          <span className="min-w-[3.25rem] text-center text-xs tabular-nums text-muted-foreground" aria-label={`Page ${page}${pageCount > 0 ? ` of ${pageCount}` : ""}`}>
+          <span
+            className="min-w-[3.25rem] text-center text-xs tabular-nums text-muted-foreground"
+            aria-label={`Page ${page}${pageCount > 0 ? ` of ${pageCount}` : ""}`}
+          >
             {page}
             {pageCount > 0 ? ` / ${pageCount}` : ""}
           </span>
-          <Button size="icon-xs" variant="ghost-muted" aria-label="Next page" disabled={pageCount > 0 && page >= pageCount} onClick={() => setPage(page + 1)}>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="Next page"
+            disabled={pageCount > 0 && page >= pageCount}
+            onClick={() => setPage(page + 1)}
+          >
             <ChevronRight />
           </Button>
         </div>
         {!showTitle && <span className="flex-1" />}
         <div className="flex shrink-0 items-center gap-0.5">
           {hasDocument && isPdf && (
-            <div role="radiogroup" aria-label="View" className="mr-0.5 flex items-center rounded-md bg-muted/60 p-0.5 text-xs">
+            <div
+              role="radiogroup"
+              aria-label="View"
+              className="mr-0.5 flex items-center rounded-md bg-muted/60 p-0.5 text-xs"
+            >
               {(["document", "text"] as const).map((v) => (
                 <button
                   key={v}
@@ -1008,10 +1212,16 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
                   role="radio"
                   aria-checked={view === v}
                   onClick={() => setView(v)}
-                  title={v === "document" ? "The page as it looks" : "The page's text, with your highlights"}
+                  title={
+                    v === "document"
+                      ? "The page as it looks"
+                      : "The page's text, with your highlights"
+                  }
                   className={cx(
                     "h-5 cursor-pointer rounded-[5px] px-2 transition-colors",
-                    view === v ? "bg-background text-foreground shadow-xs/5" : "text-muted-foreground hover:text-foreground",
+                    view === v
+                      ? "bg-background text-foreground shadow-xs/5"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {v === "document" ? "Page" : "Text"}
@@ -1037,7 +1247,9 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
             aria-pressed={showAi}
             aria-label="Show AI notes"
             onClick={() => setShowAi(!showAi)}
-            title={showAi ? "Hide notes written by Hayzen's AI" : "Show notes written by Hayzen's AI"}
+            title={
+              showAi ? "Hide notes written by Hayzen's AI" : "Show notes written by Hayzen's AI"
+            }
           >
             <Sparkles className={showAi ? "text-fuchsia-500" : undefined} />
             {aiCount > 0 && <span className="tabular-nums">{aiCount}</span>}
@@ -1060,9 +1272,24 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
             <StickyNote />
             {noteCount > 0 && <span className="tabular-nums">{noteCount}</span>}
           </Button>
-          {material.remoteUrl && (material.mimeType === "text/html" || material.downloadState === "error") &&
-            <Button size="xs" variant="ghost-muted" onClick={() => openBrowser(material.remoteUrl,course?.universityId)}>Brightspace</Button>}
-          <Button size="icon-xs" variant="ghost-muted" onClick={attachPage} disabled={needsDownload} aria-label="Attach page to AI" title="Attach this page to your next AI message">
+          {material.remoteUrl &&
+            (material.mimeType === "text/html" || material.downloadState === "error") && (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() => openBrowser(material.remoteUrl, course?.universityId)}
+              >
+                Brightspace
+              </Button>
+            )}
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            onClick={attachPage}
+            disabled={needsDownload}
+            aria-label="Attach page to AI"
+            title="Attach this page to your next AI message"
+          >
             {attachedPage ? <Check className="text-success" /> : <Paperclip />}
           </Button>
         </div>
@@ -1071,7 +1298,14 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
       {(actionError || annError) && (
         <p className="flex flex-none items-center gap-1.5 border-b border-border/70 bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
           <AlertCircle className="size-3.5 shrink-0" /> {actionError ?? annError}
-          <button type="button" className="ml-auto cursor-pointer underline-offset-2 hover:underline" onClick={() => { setActionError(null); setAnnError(null); }}>
+          <button
+            type="button"
+            className="ml-auto cursor-pointer underline-offset-2 hover:underline"
+            onClick={() => {
+              setActionError(null);
+              setAnnError(null);
+            }}
+          >
             Dismiss
           </button>
         </p>
@@ -1091,186 +1325,255 @@ export function MaterialViewer({ tab, showTitle = false }: { readonly tab: SideT
 
         {/* Annotation bar: closed unless asked for, so the page gets the room */}
         {panelOpen && (
-        <section aria-label="Annotations" className="flex max-h-[42%] min-h-0 flex-none flex-col border-t border-border/70 bg-background @3xl:max-h-none @3xl:w-[300px] @3xl:border-l @3xl:border-t-0">
-          <div className="flex flex-none flex-wrap items-center gap-1 px-2.5 pb-1.5 pt-2">
-            <div role="radiogroup" aria-label="Annotation scope" className="flex items-center rounded-md bg-muted/60 p-0.5 text-xs">
-              {(["page", "all"] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  role="radio"
-                  aria-checked={scope === s}
-                  onClick={() => setScope(s)}
-                  className={cx("h-5 cursor-pointer rounded-[5px] px-2 tabular-nums transition-colors", scope === s ? "bg-background text-foreground shadow-xs/5" : "text-muted-foreground hover:text-foreground")}
-                >
-                  {s === "page" ? `This page ${onPage.filter((a) => !isBareInk(a)).length}` : `All ${visible.filter((a) => !isBareInk(a)).length}`}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-0.5">
-              {QUICK_TAGS.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  aria-pressed={tagFilter === tag}
-                  onClick={() => setTagFilter((t) => (t === tag ? null : tag))}
-                  title={`Only ${TAG_LABEL[tag]}`}
-                  className={cx(
-                    "flex size-5 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-accent",
-                    tagFilter === tag && "bg-accent ring-1 ring-inset ring-border",
-                  )}
-                >
-                  <span className={cx("size-2 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)} />
-                  <span className="sr-only">{TAG_LABEL[tag]}</span>
-                </button>
-              ))}
-            </div>
-            <Button size="xs" variant="ghost-muted" className="ml-auto" onClick={() => setNote({ text: "", tag: "note" })} disabled={needsDownload}>
-              <MessageSquarePlus /> Note
-            </Button>
-          </div>
-
-          {note && (
-            <form
-              className="mx-2.5 mb-2 flex-none rounded-lg border border-border bg-card p-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!note.text.trim() && !note.quote) return;
-                void save({
-                  kind: note.quote ? "highlight" : "note",
-                  tag: note.tag,
-                  ...(note.quote ? { quote: note.quote } : {}),
-                  ...(note.text.trim() ? { comment: note.text.trim() } : {}),
-                });
-              }}
-            >
-              {note.quote && <p className="mb-1.5 line-clamp-2 text-xs italic text-muted-foreground">“{note.quote}”</p>}
-              <textarea
-                autoFocus
-                rows={2}
-                value={note.text}
-                maxLength={8000}
-                onChange={(e) => setNote({ ...note, text: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setNote(null);
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
-                }}
-                placeholder={`Margin note on page ${page}…`}
-                className="block w-full resize-none bg-transparent text-xs leading-relaxed outline-none placeholder:text-muted-foreground"
-              />
-              <div className="mt-1.5 flex items-center gap-1">
-                {(["key", "confused", "exam", "formula", "note"] as const).map((tag) => (
+          <section
+            aria-label="Annotations"
+            className="flex max-h-[42%] min-h-0 flex-none flex-col border-t border-border/70 bg-background @3xl:max-h-none @3xl:w-[300px] @3xl:border-l @3xl:border-t-0"
+          >
+            <div className="flex flex-none flex-wrap items-center gap-1 px-2.5 pb-1.5 pt-2">
+              <div
+                role="radiogroup"
+                aria-label="Annotation scope"
+                className="flex items-center rounded-md bg-muted/60 p-0.5 text-xs"
+              >
+                {(["page", "all"] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    role="radio"
+                    aria-checked={scope === s}
+                    onClick={() => setScope(s)}
+                    className={cx(
+                      "h-5 cursor-pointer rounded-[5px] px-2 tabular-nums transition-colors",
+                      scope === s
+                        ? "bg-background text-foreground shadow-xs/5"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {s === "page"
+                      ? `This page ${onPage.filter((a) => !isBareInk(a)).length}`
+                      : `All ${visible.filter((a) => !isBareInk(a)).length}`}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-0.5">
+                {QUICK_TAGS.map((tag) => (
                   <button
                     key={tag}
                     type="button"
-                    aria-pressed={note.tag === tag}
-                    onClick={() => setNote({ ...note, tag })}
+                    aria-pressed={tagFilter === tag}
+                    onClick={() => setTagFilter((t) => (t === tag ? null : tag))}
+                    title={`Only ${TAG_LABEL[tag]}`}
                     className={cx(
-                      "flex h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[0.68rem] transition-colors",
-                      note.tag === tag ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                      "flex size-5 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-accent",
+                      tagFilter === tag && "bg-accent ring-1 ring-inset ring-border",
                     )}
                   >
-                    <span className={cx("size-1.5 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)} />
-                    {TAG_LABEL[tag]}
+                    <span
+                      className={cx("size-2 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)}
+                    />
+                    <span className="sr-only">{TAG_LABEL[tag]}</span>
                   </button>
                 ))}
-                <Button type="button" size="xs" variant="ghost-muted" className="ml-auto" onClick={() => setNote(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" size="xs" disabled={busy || (!note.text.trim() && !note.quote)}>
-                  Save
-                </Button>
               </div>
-            </form>
-          )}
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                className="ml-auto"
+                onClick={() => setNote({ text: "", tag: "note" })}
+                disabled={needsDownload}
+              >
+                <MessageSquarePlus /> Note
+              </Button>
+            </div>
 
-          {card && (
-            <form
-              aria-label="New flashcard"
-              className="mx-2.5 mb-2 flex-none space-y-1.5 rounded-lg border border-border bg-card p-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveCard(card);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setCard(null);
-              }}
-            >
-              <p className="flex items-center gap-1.5 text-[0.68rem] font-medium text-muted-foreground">
-                <Layers className="size-3" /> New flashcard · p.{card.pageNumber}
-              </p>
-              <input
-                autoFocus
-                onFocus={(e) => e.currentTarget.select()}
-                value={card.front}
-                maxLength={2000}
-                onChange={(e) => setCard({ ...card, front: e.target.value })}
-                placeholder="Front — the question"
-                aria-label="Flashcard front"
-                className="block w-full rounded-md bg-muted/50 px-2 py-1 text-xs font-medium outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
-              />
-              <textarea
-                rows={3}
-                value={card.back}
-                maxLength={4000}
-                onChange={(e) => setCard({ ...card, back: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+            {note && (
+              <form
+                className="mx-2.5 mb-2 flex-none rounded-lg border border-border bg-card p-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!note.text.trim() && !note.quote) return;
+                  void save({
+                    kind: note.quote ? "highlight" : "note",
+                    tag: note.tag,
+                    ...(note.quote ? { quote: note.quote } : {}),
+                    ...(note.text.trim() ? { comment: note.text.trim() } : {}),
+                  });
                 }}
-                placeholder="Back — the answer"
-                aria-label="Flashcard back"
-                className="block w-full resize-none rounded-md bg-muted/50 px-2 py-1 text-xs leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
-              />
-              <div className="flex items-center gap-1">
-                <Button type="button" size="xs" variant="ghost-muted" className="ml-auto" onClick={() => setCard(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" size="xs" disabled={busy || !card.front.trim() || !card.back.trim()}>
-                  {busy ? <Loader2 className="animate-spin" /> : <Layers />} Add card
-                </Button>
-              </div>
-            </form>
-          )}
-          {cardSaved && (
-            <p role="status" className="mx-2.5 mb-2 flex flex-none items-center gap-1.5 rounded-md bg-success/10 px-2 py-1 text-xs text-success">
-              <Check className="size-3.5 shrink-0" /> Flashcard added
-              <button type="button" onClick={() => openFlashcardsTab(material.courseId)} className="ml-auto cursor-pointer font-medium underline-offset-2 hover:underline">
-                Open deck
-              </button>
-            </p>
-          )}
-
-          <ul ref={listRef} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-3">
-            {listItems.length === 0 ? (
-              <li className="flex items-start gap-2 rounded-lg border border-dashed border-border px-3 py-2.5 text-xs text-muted-foreground">
-                <FileText className="mt-0.5 size-3.5 shrink-0" />
-                {annotations.length === 0
-                  ? "Select text to highlight it as Key, Confused, Exam or Formula — or add a margin note."
-                  : tagFilter
-                    ? `No ${TAG_LABEL[tagFilter]} notes ${scope === "page" ? "on this page" : "yet"}.`
-                    : "Nothing on this page yet."}
-              </li>
-            ) : (
-              listItems.map((ann) => (
-                <AnnotationCard
-                  key={ann.id}
-                  ann={ann}
-                  material={material}
-                  course={course}
-                  focused={focusedId === ann.id}
-                  onFocus={() => focusAnnotation(ann.id)}
-                  onDelete={() => void remove(ann.id)}
-                  onMakeCard={
-                    ann.quote || ann.comment || ann.ocrText
-                      ? () => draftCard({ text: ann.quote ?? ann.ocrText ?? "", pageNumber: ann.pageNumber, comment: ann.comment, annotation: ann })
-                      : undefined
-                  }
+              >
+                {note.quote && (
+                  <p className="mb-1.5 line-clamp-2 text-xs italic text-muted-foreground">
+                    “{note.quote}”
+                  </p>
+                )}
+                <textarea
+                  autoFocus
+                  rows={2}
+                  value={note.text}
+                  maxLength={8000}
+                  onChange={(e) => setNote({ ...note, text: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setNote(null);
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
+                      e.currentTarget.form?.requestSubmit();
+                  }}
+                  placeholder={`Margin note on page ${page}…`}
+                  className="block w-full resize-none bg-transparent text-xs leading-relaxed outline-none placeholder:text-muted-foreground"
                 />
-              ))
+                <div className="mt-1.5 flex items-center gap-1">
+                  {(["key", "confused", "exam", "formula", "note"] as const).map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={note.tag === tag}
+                      onClick={() => setNote({ ...note, tag })}
+                      className={cx(
+                        "flex h-5 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[0.68rem] transition-colors",
+                        note.tag === tag
+                          ? "bg-accent text-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <span
+                        className={cx("size-1.5 rounded-full", ANNOTATION_TONE[TAG_COLOR[tag]].dot)}
+                      />
+                      {TAG_LABEL[tag]}
+                    </button>
+                  ))}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost-muted"
+                    className="ml-auto"
+                    onClick={() => setNote(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="xs"
+                    disabled={busy || (!note.text.trim() && !note.quote)}
+                  >
+                    Save
+                  </Button>
+                </div>
+              </form>
             )}
-          </ul>
-          {mode === "offline" && <p className="flex-none px-3 pb-2 text-[0.68rem] text-muted-foreground/70">Offline preview — notes last until you reload.</p>}
-        </section>
+
+            {card && (
+              <form
+                aria-label="New flashcard"
+                className="mx-2.5 mb-2 flex-none space-y-1.5 rounded-lg border border-border bg-card p-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveCard(card);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setCard(null);
+                }}
+              >
+                <p className="flex items-center gap-1.5 text-[0.68rem] font-medium text-muted-foreground">
+                  <Layers className="size-3" /> New flashcard · p.{card.pageNumber}
+                </p>
+                <input
+                  autoFocus
+                  onFocus={(e) => e.currentTarget.select()}
+                  value={card.front}
+                  maxLength={2000}
+                  onChange={(e) => setCard({ ...card, front: e.target.value })}
+                  placeholder="Front — the question"
+                  aria-label="Flashcard front"
+                  className="block w-full rounded-md bg-muted/50 px-2 py-1 text-xs font-medium outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                />
+                <textarea
+                  rows={3}
+                  value={card.back}
+                  maxLength={4000}
+                  onChange={(e) => setCard({ ...card, back: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
+                      e.currentTarget.form?.requestSubmit();
+                  }}
+                  placeholder="Back — the answer"
+                  aria-label="Flashcard back"
+                  className="block w-full resize-none rounded-md bg-muted/50 px-2 py-1 text-xs leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                />
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost-muted"
+                    className="ml-auto"
+                    onClick={() => setCard(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="xs"
+                    disabled={busy || !card.front.trim() || !card.back.trim()}
+                  >
+                    {busy ? <Loader2 className="animate-spin" /> : <Layers />} Add card
+                  </Button>
+                </div>
+              </form>
+            )}
+            {cardSaved && (
+              <p
+                role="status"
+                className="mx-2.5 mb-2 flex flex-none items-center gap-1.5 rounded-md bg-success/10 px-2 py-1 text-xs text-success"
+              >
+                <Check className="size-3.5 shrink-0" /> Flashcard added
+                <button
+                  type="button"
+                  onClick={() => openFlashcardsTab(material.courseId)}
+                  className="ml-auto cursor-pointer font-medium underline-offset-2 hover:underline"
+                >
+                  Open deck
+                </button>
+              </p>
+            )}
+
+            <ul ref={listRef} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-3">
+              {listItems.length === 0 ? (
+                <li className="flex items-start gap-2 rounded-lg border border-dashed border-border px-3 py-2.5 text-xs text-muted-foreground">
+                  <FileText className="mt-0.5 size-3.5 shrink-0" />
+                  {annotations.length === 0
+                    ? "Select text to highlight it as Key, Confused, Exam or Formula — or add a margin note."
+                    : tagFilter
+                      ? `No ${TAG_LABEL[tagFilter]} notes ${scope === "page" ? "on this page" : "yet"}.`
+                      : "Nothing on this page yet."}
+                </li>
+              ) : (
+                listItems.map((ann) => (
+                  <AnnotationCard
+                    key={ann.id}
+                    ann={ann}
+                    material={material}
+                    course={course}
+                    focused={focusedId === ann.id}
+                    onFocus={() => focusAnnotation(ann.id)}
+                    onDelete={() => void remove(ann.id)}
+                    onMakeCard={
+                      ann.quote || ann.comment || ann.ocrText
+                        ? () =>
+                            draftCard({
+                              text: ann.quote ?? ann.ocrText ?? "",
+                              pageNumber: ann.pageNumber,
+                              comment: ann.comment,
+                              annotation: ann,
+                            })
+                        : undefined
+                    }
+                  />
+                ))
+              )}
+            </ul>
+            {mode === "offline" && (
+              <p className="flex-none px-3 pb-2 text-[0.68rem] text-muted-foreground/70">
+                Offline preview — notes last until you reload.
+              </p>
+            )}
+          </section>
         )}
       </div>
     </div>

@@ -1,4 +1,13 @@
-import type { Assessment, AssessmentKind, AssessmentState, CourseColor, CourseId, DueAt, IsoDate } from "@hayzen/contracts";
+import type {
+  Assessment,
+  AssessmentKind,
+  AssessmentState,
+  CategoryId,
+  CourseColor,
+  CourseId,
+  DueAt,
+  IsoDate,
+} from "@hayzen/contracts";
 import { getLocalParts } from "@hayzen/core";
 import { AlertCircle, Check, ExternalLink, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -14,10 +23,17 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Textarea } from "~/components/ui/textarea";
 import { COURSE_COLOR, cx, makeDueAt, parseScoreInput, submittedLabel } from "~/lib/format";
 import { openExternal } from "~/lib/external";
+import { useRestoreFocusOnUnmount } from "~/lib/focus";
 import { errorMessage } from "~/rpc/client";
 import { useHayzen, useNow, useUi, type EditorRequest } from "~/state/store";
 import { DatePicker, TimeSelect } from "./controls";
@@ -41,9 +57,12 @@ const STATES: ReadonlyArray<{ value: AssessmentState; label: string }> = [
 const COLORS: ReadonlyArray<CourseColor> = ["moss", "plum", "denim", "ochre", "rose"];
 
 function trackedStatus(a: Assessment, tz: string | undefined): string {
-  if (a.state === "graded" || a.score !== null) return a.displayedGrade ? `Graded · ${a.displayedGrade}` : "Graded";
+  if (a.state === "graded" || a.score !== null)
+    return a.displayedGrade ? `Graded · ${a.displayedGrade}` : "Graded";
   if (a.state === "excused") return "Excused";
-  return submittedLabel(a, tz) ?? (a.state === "missed" ? "Not submitted · closed" : "Not submitted yet");
+  return (
+    submittedLabel(a, tz) ?? (a.state === "missed" ? "Not submitted · closed" : "Not submitted yet")
+  );
 }
 
 /** Synced assessments come back on the next sync, so only hand-added ones can be deleted. */
@@ -51,7 +70,10 @@ export function isManualAssessment(a: Assessment): boolean {
   return !a.brightspaceKey && a.sourceIds.length === 0;
 }
 
-function splitDue(due: DueAt | undefined, tz: string): { date: IsoDate | null; time: string | null } {
+function splitDue(
+  due: DueAt | undefined,
+  tz: string,
+): { date: IsoDate | null; time: string | null } {
   if (!due) return { date: null, time: null };
   if (due.instant && !due.dateOnly) {
     const parts = getLocalParts(new Date(due.instant), due.tz || tz);
@@ -60,12 +82,16 @@ function splitDue(due: DueAt | undefined, tz: string): { date: IsoDate | null; t
   return { date: (due.date ?? null) as IsoDate | null, time: null };
 }
 
-function Field(props: { readonly label: string; readonly children: ReactNode; readonly className?: string }) {
+function Field(props: {
+  readonly label: string;
+  readonly children: ReactNode;
+  readonly className?: string;
+}) {
   return (
-    <div className={cx("space-y-1", props.className)}>
+    <label className={cx("block space-y-1", props.className)}>
       <span className="block text-xs font-medium text-foreground">{props.label}</span>
       {props.children}
-    </div>
+    </label>
   );
 }
 
@@ -78,7 +104,9 @@ function Choice<V extends string>(props: {
   return (
     <Select value={props.value} onValueChange={(v) => v && props.onChange(v as V)}>
       <SelectTrigger aria-label={props.label}>
-        <SelectValue>{props.options.find((o) => o.value === props.value)?.label ?? props.label}</SelectValue>
+        <SelectValue>
+          {props.options.find((o) => o.value === props.value)?.label ?? props.label}
+        </SelectValue>
       </SelectTrigger>
       <SelectPopup>
         {props.options.map((o) => (
@@ -92,7 +120,15 @@ function Choice<V extends string>(props: {
 }
 
 /** Delete with a second click to confirm, so a stray click never loses anything. */
-function DeleteButton({ label, onDelete, disabled }: { readonly label: string; readonly onDelete: () => void; readonly disabled?: boolean }) {
+function DeleteButton({
+  label,
+  onDelete,
+  disabled,
+}: {
+  readonly label: string;
+  readonly onDelete: () => void;
+  readonly disabled?: boolean;
+}) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -115,13 +151,16 @@ function DeleteButton({ label, onDelete, disabled }: { readonly label: string; r
 /** One dialog for creating and editing tasks and assessments, and for a course's own details. */
 export function AddDialogs() {
   const { addDialog, setAddDialog } = useUi();
+  useRestoreFocusOnUnmount();
   // Keep the last editor on screen while the dialog animates closed.
   const last = useRef<EditorRequest | null>(null);
   if (addDialog) last.current = addDialog;
   const shown = addDialog ?? last.current;
   return (
     <Dialog open={addDialog !== null} onOpenChange={(o) => !o && setAddDialog(null)}>
-      <DialogPopup className="max-w-md">{shown && <Editor key={editorKey(shown)} req={shown} close={() => setAddDialog(null)} />}</DialogPopup>
+      <DialogPopup className="max-w-md">
+        {shown && <Editor key={editorKey(shown)} req={shown} close={() => setAddDialog(null)} />}
+      </DialogPopup>
     </Dialog>
   );
 }
@@ -137,7 +176,13 @@ function Editor({ req, close }: { readonly req: EditorRequest; readonly close: (
   return <ItemEditor req={req} close={close} />;
 }
 
-function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kind: "task" | "assessment" }>; readonly close: () => void }) {
+function ItemEditor({
+  req,
+  close,
+}: {
+  readonly req: Extract<EditorRequest, { kind: "task" | "assessment" }>;
+  readonly close: () => void;
+}) {
   const { semester, mutate, settings } = useHayzen();
   const now = useNow();
   const tz = settings?.timezone ?? "America/Toronto";
@@ -145,19 +190,44 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
   const courses = semester?.courses ?? [];
   const isTask = req.kind === "task";
   const task = isTask && req.taskId ? semester?.tasks.find((t) => t.id === req.taskId) : undefined;
-  const assessment = !isTask && req.assessmentId ? semester?.assessments.find((a) => a.id === req.assessmentId) : undefined;
+  const assessment =
+    !isTask && req.assessmentId
+      ? semester?.assessments.find((a) => a.id === req.assessmentId)
+      : undefined;
   const editing = Boolean(task ?? assessment);
   const existingDue = splitDue(task?.due ?? assessment?.due, tz);
 
   const [title, setTitle] = useState(task?.title ?? assessment?.title ?? "");
   const [courseId, setCourseId] = useState<string>(
-    task?.courseId ?? assessment?.courseId ?? req.courseId ?? (isTask ? "none" : (courses[0]?.id ?? "none")),
+    task?.courseId ??
+      assessment?.courseId ??
+      req.courseId ??
+      (isTask ? "none" : (courses[0]?.id ?? "none")),
   );
   const [kind, setKind] = useState<AssessmentKind>(assessment?.kind ?? "Assignment");
   const [state, setState] = useState<AssessmentState>(assessment?.state ?? "upcoming");
   const [date, setDate] = useState<IsoDate | null>(existingDue.date);
-  const [time, setTime] = useState<string | null>(editing ? existingDue.time : isTask ? null : "23:59");
+  const [time, setTime] = useState<string | null>(
+    editing ? existingDue.time : isTask ? null : "23:59",
+  );
   const [weight, setWeight] = useState(assessment?.weight != null ? String(assessment.weight) : "");
+  const categories = courses.find((c) => c.id === courseId)?.grading?.categories ?? [];
+  const [categoryChoice, setCategoryChoice] = useState<string>(
+    assessment ? (assessment.categoryId ?? "none") : "",
+  );
+  // Category-graded courses count an item only through its category, so a new one starts in the first.
+  const categoryId =
+    categories.length === 0
+      ? null
+      : categoryChoice === "none" || categories.some((c) => c.id === categoryChoice)
+        ? categoryChoice
+        : categories[0]!.id;
+  const categoryOptions = [
+    ...(assessment && !assessment.categoryId
+      ? [{ value: "none", label: "No category (not counted)" }]
+      : []),
+    ...categories.map((c) => ({ value: c.id as string, label: `${c.name} · ${c.weight}%` })),
+  ];
   const [notes, setNotes] = useState(assessment?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -187,8 +257,17 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
       const course = courseId !== "none" ? (courseId as CourseId) : undefined;
       void run(() =>
         task
-          ? mutate("task.update", { id: task.id, title: t, courseId: course ?? null, due: due ?? null })
-          : mutate("task.create", { title: t, ...(course ? { courseId: course } : {}), ...(due ? { due } : {}) }),
+          ? mutate("task.update", {
+              id: task.id,
+              title: t,
+              courseId: course ?? null,
+              due: due ?? null,
+            })
+          : mutate("task.create", {
+              title: t,
+              ...(course ? { courseId: course } : {}),
+              ...(due ? { due } : {}),
+            }),
       );
       return;
     }
@@ -211,6 +290,9 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
             due: due ?? null,
             notes: notes.trim(),
             ...(state !== assessment.state ? { state } : {}),
+            ...(categoryId && categoryId !== "none" && categoryId !== assessment.categoryId
+              ? { categoryId: categoryId as CategoryId }
+              : {}),
           })
         : mutate("assessment.create", {
             courseId: courseId as CourseId,
@@ -219,6 +301,9 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
             weight: w,
             ...(due ? { due } : {}),
             ...(notes.trim() ? { notes: notes.trim() } : {}),
+            ...(categoryId && categoryId !== "none"
+              ? { categoryId: categoryId as CategoryId }
+              : {}),
           }),
     );
   };
@@ -249,7 +334,10 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
       <DialogHeader>
         <DialogTitle>{editing ? `Edit ${noun}` : `New ${noun}`}</DialogTitle>
         {assessment && !isManualAssessment(assessment) && (
-          <DialogDescription>From your school. Your edits stay until a sync finds a different value, which comes to your Inbox first.</DialogDescription>
+          <DialogDescription>
+            From your school. Your edits stay until a sync finds a different value, which comes to
+            your Inbox first.
+          </DialogDescription>
         )}
       </DialogHeader>
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
@@ -266,7 +354,12 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
 
           {courseOptions.length > 0 && !assessment && (
             <Field label="Course">
-              <Choice label="Course" value={courseId} options={courseOptions} onChange={setCourseId} />
+              <Choice
+                label="Course"
+                value={courseId}
+                options={courseOptions}
+                onChange={setCourseId}
+              />
             </Field>
           )}
 
@@ -277,11 +370,32 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
               </Field>
               <Field label="Weight">
                 <div className="relative">
-                  <Input className="pr-6" font="mono" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="—" aria-label="Weight" />
-                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">%</span>
+                  <Input
+                    className="pr-6"
+                    font="mono"
+                    inputMode="decimal"
+                    value={weight}
+                    onChange={(e) => setWeight(e.target.value)}
+                    placeholder="—"
+                    aria-label="Weight"
+                  />
+                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                    %
+                  </span>
                 </div>
               </Field>
             </div>
+          )}
+
+          {!isTask && categoryId && (
+            <Field label="Counts toward">
+              <Choice
+                label="Grading category"
+                value={categoryId}
+                options={categoryOptions}
+                onChange={setCategoryChoice}
+              />
+            </Field>
           )}
 
           <div className="grid grid-cols-[1fr_9rem] gap-3">
@@ -289,7 +403,12 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
               <DatePicker label="Due date" value={date} onChange={setDate} today={today} />
             </Field>
             <Field label="Time">
-              <TimeSelect label="Due time" value={date ? time : null} onChange={setTime} />
+              <TimeSelect
+                label="Due time"
+                value={date ? time : null}
+                onChange={setTime}
+                disabled={!date}
+              />
             </Field>
           </div>
 
@@ -298,10 +417,18 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
               <div className="flex items-start justify-between gap-3">
                 <p className="text-[0.8125rem] text-fg-muted">
                   {trackedStatus(assessment, settings?.timezone)}
-                  <span className="block text-xs text-fg-subtle">Brightspace reports this one, so it updates on each sync.</span>
+                  <span className="block text-xs text-fg-subtle">
+                    Brightspace reports this one, so it updates on each sync.
+                  </span>
                 </p>
                 {assessment.url && (
-                  <Button type="button" size="xs" variant="outline" className="flex-none" onClick={() => openExternal(assessment.url)}>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    className="flex-none"
+                    onClick={() => openExternal(assessment.url)}
+                  >
                     <ExternalLink /> Open on Brightspace
                   </Button>
                 )}
@@ -311,7 +438,9 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
 
           {assessment?.feedback && (
             <Field label="Feedback">
-              <p className="max-h-40 overflow-y-auto whitespace-pre-line text-[0.8125rem] text-fg-muted">{assessment.feedback}</p>
+              <p className="max-h-40 overflow-y-auto whitespace-pre-line text-[0.8125rem] text-fg-muted">
+                {assessment.feedback}
+              </p>
             </Field>
           )}
 
@@ -328,7 +457,13 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
 
           {!isTask && (
             <Field label="Notes">
-              <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={3} placeholder="Rubric points, what the TA said, which chapters…" />
+              <Textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                maxLength={4000}
+                rows={3}
+                placeholder="Rubric points, what the TA said, which chapters…"
+              />
             </Field>
           )}
 
@@ -341,9 +476,19 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
         </DialogPanel>
 
         <DialogFooter>
-          {task && <DeleteButton label="task" disabled={busy} onDelete={() => void run(() => mutate("task.delete", { id: task.id }))} />}
+          {task && (
+            <DeleteButton
+              label="task"
+              disabled={busy}
+              onDelete={() => void run(() => mutate("task.delete", { id: task.id }))}
+            />
+          )}
           {assessment && isManualAssessment(assessment) && (
-            <DeleteButton label="assessment" disabled={busy} onDelete={() => void run(() => mutate("assessment.delete", { id: assessment.id }))} />
+            <DeleteButton
+              label="assessment"
+              disabled={busy}
+              onDelete={() => void run(() => mutate("assessment.delete", { id: assessment.id }))}
+            />
           )}
           <Button type="button" variant="ghost" onClick={close}>
             Cancel
@@ -357,7 +502,13 @@ function ItemEditor({ req, close }: { readonly req: Extract<EditorRequest, { kin
   );
 }
 
-function CourseEditor({ courseId, close }: { readonly courseId: CourseId; readonly close: () => void }) {
+function CourseEditor({
+  courseId,
+  close,
+}: {
+  readonly courseId: CourseId;
+  readonly close: () => void;
+}) {
   const { semester, mutate } = useHayzen();
   const course = semester?.courses.find((c) => c.id === courseId);
   const [name, setName] = useState(course?.name ?? "");
@@ -376,7 +527,12 @@ function CourseEditor({ courseId, close }: { readonly courseId: CourseId; readon
     setBusy(true);
     setError(null);
     try {
-      await mutate("course.update", { id: course.id, name: name.trim(), color, instructor: instructor.trim() });
+      await mutate("course.update", {
+        id: course.id,
+        name: name.trim(),
+        color,
+        instructor: instructor.trim(),
+      });
       close();
     } catch (err) {
       setError(errorMessage(err));
@@ -394,10 +550,20 @@ function CourseEditor({ courseId, close }: { readonly courseId: CourseId; readon
       <form onSubmit={(e) => void submit(e)} className="flex min-h-0 flex-1 flex-col">
         <DialogPanel className="space-y-4">
           <Field label="Name">
-            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={180} />
+            <Input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={180}
+            />
           </Field>
           <Field label="Instructor">
-            <Input value={instructor} onChange={(e) => setInstructor(e.target.value)} maxLength={120} placeholder="Not listed" />
+            <Input
+              value={instructor}
+              onChange={(e) => setInstructor(e.target.value)}
+              maxLength={120}
+              placeholder="Not listed"
+            />
           </Field>
           <Field label="Colour">
             <div role="radiogroup" aria-label="Course colour" className="flex flex-wrap gap-2">

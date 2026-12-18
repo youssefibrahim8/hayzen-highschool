@@ -26,6 +26,6 @@ For local testing, set the same two variables in your shell before `pnpm dev` (o
 
 ## What students run into (not bugs)
 
-- **Under-18 school accounts:** Google Workspace for Education blocks unconfigured third-party apps for users designated under 18. The student sees "Access blocked" and can request access; a school admin must set Hayzen to *Limited* or *Trusted* in Admin console → Security → API controls → App access control. Hayzen can't work around this, and the UI says so.
+- **Under-18 school accounts:** Google Workspace for Education blocks unconfigured third-party apps for users designated under 18. The student sees "Access blocked" and can request access; a school admin must set Hayzen to _Limited_ or _Trusted_ in Admin console → Security → API controls → App access control. Hayzen can't work around this, and the UI says so.
 - **Classroom API disabled for the domain:** the API answers `403 @ClassroomApiDisabled`. Hayzen shows "Your school has turned off Google Classroom access for apps."
 - **Partial consent:** Google lets students untick scopes. Without classes + own coursework, Hayzen refuses the grant and asks them to connect again.

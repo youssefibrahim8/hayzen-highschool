@@ -32,5 +32,8 @@ export class HayzenRpcError extends Error {
   }
 }
 
+/** Mime type of a notebook "material": it has no file, only pages and ink. */
+export const NOTEBOOK_MIME_TYPE = "application/vnd.hayzen.notebook";
+
 // Theme-pack whitelists and colour checks: zero Zod, so apps/web and @hayzen/core can use them at runtime.
 export * from "./theme-pack.js";

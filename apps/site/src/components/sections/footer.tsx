@@ -1,4 +1,12 @@
-import { CONTRIBUTING_URL, ISSUES_URL, LICENSE_URL, REPO_URL, SECURITY_URL, UNIVERSITIES_GUIDE_URL, USER_GUIDE_URL } from "@/lib/site";
+import {
+  CONTRIBUTING_URL,
+  ISSUES_URL,
+  LICENSE_URL,
+  REPO_URL,
+  SECURITY_URL,
+  UNIVERSITIES_GUIDE_URL,
+  USER_GUIDE_URL,
+} from "@/lib/site";
 import { HayzenMark, Logo } from "../mark";
 
 const COLS = [
@@ -25,6 +33,7 @@ const COLS = [
     links: [
       { l: "Add your university", href: UNIVERSITIES_GUIDE_URL },
       { l: "Security", href: SECURITY_URL },
+      { l: "Usage privacy", href: "https://analytics.hayzen.ca/privacy" },
       { l: "MIT License", href: LICENSE_URL },
     ],
   },
@@ -37,7 +46,8 @@ export function Footer() {
         <div>
           <Logo />
           <p className="mt-4 max-w-[34ch] text-[14.5px] leading-relaxed text-muted-foreground">
-            A free, open-source AI workspace for university students. Built in the open, for students.
+            A free, open-source AI workspace for university students. Built in the open, for
+            students.
           </p>
         </div>
         {COLS.map((c) => (
@@ -67,9 +77,14 @@ export function Footer() {
         </a>
       </div>
 
-      <div aria-hidden className="mx-auto flex max-w-6xl select-none items-end gap-[3vw] overflow-hidden px-4 pt-6 text-foreground">
+      <div
+        aria-hidden
+        className="mx-auto flex max-w-6xl select-none items-end gap-[3vw] overflow-hidden px-4 pt-6 text-foreground"
+      >
         <HayzenMark className="h-[13vw] max-h-[190px] w-auto translate-y-[6%]" />
-        <span className="translate-y-[16%] font-display text-[16vw] font-bold leading-[0.8] lg:text-[230px]">Hayzen</span>
+        <span className="translate-y-[16%] font-display text-[16vw] font-bold leading-[0.8] lg:text-[230px]">
+          Hayzen
+        </span>
       </div>
     </footer>
   );

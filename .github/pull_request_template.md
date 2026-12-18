@@ -19,9 +19,12 @@ or "fix(server): handle Banner SESSID rotation on exam schedule fetch".
 ## Verification
 
 <!-- Describe the focused commands, unit tests, and manual checks you ran and what you observed.
-"Tests pass" alone is not sufficient.
+"Tests pass" alone is not sufficient. Repro output or before/after captures are fine evidence for a
+narrow fix that doesn't warrant a permanent test ("Tests kept: none" and why). State anything you could not check.
 For UI changes, upload before/after screenshots to GitHub (never commit PR-only screenshots).
 Confirm that no student PII, student IDs, real grades, cookies, or API tokens appear in code, fixtures, or logs. -->
 
 - [ ] No student PII, credentials, cookies, or tokens committed in code or test fixtures.
-- [ ] Verified with `pnpm typecheck`, `pnpm test`, and `pnpm build` (for affected packages).
+- [ ] Verified with `pnpm check` and `pnpm build`.
+
+<!-- If a coding agent wrote any of this, end with the model and harness, e.g. "Claude Opus 5.5 via Claude Code". -->

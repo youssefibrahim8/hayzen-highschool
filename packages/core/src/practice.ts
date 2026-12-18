@@ -84,7 +84,8 @@ export function bisect(formula: string, left: number, right: number, rounds: num
   for (let round = 0; ; round++) {
     const mid = lo + (hi - lo) / 2;
     const value = sample(mid);
-    if (round === rounds || value === 0 || mid === lo || mid === hi) return { lo, hi, mid, value, round };
+    if (round === rounds || value === 0 || mid === lo || mid === hi)
+      return { lo, hi, mid, value, round };
     if (Math.sign(value) === Math.sign(start)) lo = mid;
     else hi = mid;
   }
@@ -94,7 +95,8 @@ export function practice(source: string, formula = false) {
   if (source.length > 6000) fail("Use a shorter program");
   const root = parser.parse(source).topNode;
   root.cursor().iterate((n) => {
-    if (n.type.isError) fail("Check syntax near line " + source.slice(0, n.from).split("\n").length);
+    if (n.type.isError)
+      fail("Check syntax near line " + source.slice(0, n.from).split("\n").length);
   });
   const text = (n: SyntaxNode) => source.slice(n.from, n.to);
   const functions = new Map<string, SyntaxNode>();
@@ -136,7 +138,11 @@ export function practice(source: string, formula = false) {
       case "MemberExpression": {
         const list = at(0);
         const sub = children(c[1]!);
-        if ((Array.isArray(list) || typeof list === "string") && c[1]?.name === "Subscript" && sub.length === 1)
+        if (
+          (Array.isArray(list) || typeof list === "string") &&
+          c[1]?.name === "Subscript" &&
+          sub.length === 1
+        )
           return list.at(num(expr(sub[0]!, env))) ?? fail("Index out of bounds");
         return fail("Only indexing is available");
       }
@@ -152,7 +158,8 @@ export function practice(source: string, formula = false) {
           return null;
         }
         const first = args[0];
-        if (key === "len" && (Array.isArray(first) || typeof first === "string")) return first.length;
+        if (key === "len" && (Array.isArray(first) || typeof first === "string"))
+          return first.length;
         if (key === "range") {
           const [start, end, step = 1] = args.length === 1 ? [0, num(first!)] : args.map(num);
           if (!step || ![start, end, step].every(Number.isInteger)) fail("Invalid range");
@@ -173,7 +180,9 @@ export function practice(source: string, formula = false) {
         }
         const def = functions.get(key);
         if (!def || ++depth > 32) return fail("Unsupported call or recursion limit: " + key);
-        const params = children(def.getChild("ParamList")!).filter((p) => p.name === "VariableName");
+        const params = children(def.getChild("ParamList")!).filter(
+          (p) => p.name === "VariableName",
+        );
         if (args.length !== params.length) fail("Check argument count");
         const local: Scope = new Map(params.map((p, i) => [text(p), args[i]!]));
         const value = run(def.getChild("Body")!, local);
@@ -202,7 +211,10 @@ export function practice(source: string, formula = false) {
         case "UpdateStatement": {
           if (c[0]?.name !== "VariableName" || c.length !== 3) fail("Assign to one variable");
           const rhs = expr(c[2]!, env);
-          const val = n.name === "UpdateStatement" ? op(expr(c[0]!, env), text(c[1]!).slice(0, -1), rhs) : rhs;
+          const val =
+            n.name === "UpdateStatement"
+              ? op(expr(c[0]!, env), text(c[1]!).slice(0, -1), rhs)
+              : rhs;
           env.set(key, val);
           if (trace.length < 100) trace.push(key + " = " + show(val).slice(0, 150));
           break;
@@ -223,7 +235,8 @@ export function practice(source: string, formula = false) {
           break;
         case "ForStatement": {
           const seq = expr(c[3]!, env);
-          if (!Array.isArray(seq) && typeof seq !== "string") return fail("Expected a list or string");
+          if (!Array.isArray(seq) && typeof seq !== "string")
+            return fail("Expected a list or string");
           for (const x of seq) {
             tick();
             env.set(text(c[1]!), x);
@@ -244,7 +257,11 @@ export function practice(source: string, formula = false) {
       return { output, trace };
     },
     sample(x: number, a: number) {
-      if (!formula || children(root).length !== 1 || root.firstChild?.name !== "ExpressionStatement")
+      if (
+        !formula ||
+        children(root).length !== 1 ||
+        root.firstChild?.name !== "ExpressionStatement"
+      )
         return fail("Expected one expression");
       return num(
         expr(

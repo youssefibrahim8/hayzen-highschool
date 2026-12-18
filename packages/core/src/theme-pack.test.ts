@@ -13,14 +13,23 @@ import {
   validateThemePack,
 } from "./theme-pack.js";
 
-const THEMES_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../../apps/site/public/themes");
+const THEMES_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../apps/site/public/themes",
+);
 const shippedFiles = readdirSync(THEMES_DIR).filter((f) => f.endsWith(".hayzen-theme.json"));
 
 const good = {
   hayzenTheme: 1,
   id: "test-theme",
   name: "Test theme",
-  dark: { canvas: "#0b0b0c", card: "#141416", ink: "#f2f2f2", accent: "#9a8cff", onAccent: "#0c0826" },
+  dark: {
+    canvas: "#0b0b0c",
+    card: "#141416",
+    ink: "#f2f2f2",
+    accent: "#9a8cff",
+    onAccent: "#0c0826",
+  },
   effects: ["scanlines"],
 };
 
@@ -71,28 +80,52 @@ describe("validateThemePack", () => {
   });
 
   it("rejects url(), expression() and markup in any colour", () => {
-    for (const evil of ["url(x)", "expression(alert(1))", "</style><script>alert(1)</script>", "#000;}html{background:url(//x)"]) {
+    for (const evil of [
+      "url(x)",
+      "expression(alert(1))",
+      "</style><script>alert(1)</script>",
+      "#000;}html{background:url(//x)",
+    ]) {
       const r = validateThemePack({ ...good, dark: { ...good.dark, accent: evil } });
       expect(r.ok, evil).toBe(false);
     }
   });
 
   it("rejects markup and control characters in names", () => {
-    expect(validateThemePack({ ...good, name: "</style><script>alert(1)</script>" }).ok).toBe(false);
+    expect(validateThemePack({ ...good, name: "</style><script>alert(1)</script>" }).ok).toBe(
+      false,
+    );
     expect(validateThemePack({ ...good, description: "line\u0000break" }).ok).toBe(false);
   });
 
   it("rejects unknown effects, fonts, colour keys and backdrops", () => {
     expect(validateThemePack({ ...good, effects: ["scanlines", "mine-bitcoin"] }).ok).toBe(false);
-    expect(validateThemePack({ ...good, font: { body: "Comic Sans; src: url(x)" } }).ok).toBe(false);
+    expect(validateThemePack({ ...good, font: { body: "Comic Sans; src: url(x)" } }).ok).toBe(
+      false,
+    );
     expect(validateThemePack({ ...good, font: { body: "handwritten" } }).ok).toBe(false); // display-only stack
-    expect(validateThemePack({ ...good, dark: { ...good.dark, background: "#000" } }).ok).toBe(false);
+    expect(validateThemePack({ ...good, dark: { ...good.dark, background: "#000" } }).ok).toBe(
+      false,
+    );
     expect(validateThemePack({ ...good, backdrop: "https://evil.example/x.png" }).ok).toBe(false);
   });
 
   it("rejects oversize fields and files", () => {
     expect(validateThemePack({ ...good, name: "x".repeat(41) }).ok).toBe(false);
-    expect(validateThemePack({ ...good, effects: ["scanlines", "vignette", "film-grain", "halftone", "dot-grid", "confetti", "cursor-trail"] }).ok).toBe(false);
+    expect(
+      validateThemePack({
+        ...good,
+        effects: [
+          "scanlines",
+          "vignette",
+          "film-grain",
+          "halftone",
+          "dot-grid",
+          "confetti",
+          "cursor-trail",
+        ],
+      }).ok,
+    ).toBe(false);
     const huge = JSON.stringify({ ...good, description: "x".repeat(20_000) });
     const r = parseThemePackJson(huge);
     expect(r.ok).toBe(false);
@@ -111,13 +144,24 @@ describe("validateThemePack", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.join(" ")).toMatch(/ink on canvas/);
     // A button label that vanishes into its button.
-    expect(validateThemePack({ ...good, dark: { ...good.dark, onAccent: "#a29aff" } }).ok).toBe(false);
+    expect(validateThemePack({ ...good, dark: { ...good.dark, onAccent: "#a29aff" } }).ok).toBe(
+      false,
+    );
   });
 
   it("checks text against the backdrop and texture it would sit on", () => {
-    const tokens = { canvas: "#0c0518", card: "#1a0e30", ink: "#fbeaff", accent: "#ff4fb0", onAccent: "#22001a" };
+    const tokens = {
+      canvas: "#0c0518",
+      card: "#1a0e30",
+      ink: "#fbeaff",
+      accent: "#ff4fb0",
+      onAccent: "#22001a",
+    };
     const plain = themeContrastChecks(tokens, "dark");
-    const backed = themeContrastChecks(tokens, "dark", { backdrop: "synth-sun", effects: ["sunset-grid"] });
+    const backed = themeContrastChecks(tokens, "dark", {
+      backdrop: "synth-sun",
+      effects: ["sunset-grid"],
+    });
     expect(backed.length).toBeGreaterThan(plain.length);
     expect(backed.some((c) => c.label.includes("backdrop"))).toBe(true);
   });
@@ -144,7 +188,9 @@ describe("shipped themes", () => {
   });
 
   it("the catalog lists exactly the shipped files", () => {
-    const catalog = JSON.parse(readFileSync(join(THEMES_DIR, "catalog.json"), "utf8")) as { themes: Array<{ id: string; file: string }> };
+    const catalog = JSON.parse(readFileSync(join(THEMES_DIR, "catalog.json"), "utf8")) as {
+      themes: Array<{ id: string; file: string }>;
+    };
     expect(catalog.themes.map((t) => t.file).sort()).toEqual([...shippedFiles].sort());
     for (const t of catalog.themes) expect(t.file).toBe(`${t.id}.hayzen-theme.json`);
   });

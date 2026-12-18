@@ -1,4 +1,10 @@
-import type { Announcement, AnnouncementId, Assessment, AssessmentId, CourseId } from "@hayzen/contracts";
+import type {
+  Announcement,
+  AnnouncementId,
+  Assessment,
+  AssessmentId,
+  CourseId,
+} from "@hayzen/contracts";
 import { describe, expect, it } from "vitest";
 import {
   brightspaceAnnouncementsUrl,
@@ -21,12 +27,57 @@ import {
 describe("Brightspace Work To Do completion", () => {
   const page = {
     Objects: [
-      { OrgUnitId: "500", ItemId: 9001, ActivityType: 3, ItemName: "Lab 1  Report", DueDate: "2026-09-22T18:30:00.000Z", DateCompleted: "2026-09-21T20:00:00.000Z", IsExempt: false },
-      { OrgUnitId: "500", ItemId: 9002, ActivityType: 4, ItemName: "Quiz 1", DueDate: "2026-09-29T03:59:59.000Z", DateCompleted: null, IsExempt: false },
-      { OrgUnitId: "500", ItemId: 9003, ActivityType: 1, ItemName: "Week 1 notes", DueDate: null, DateCompleted: null },
-      { OrgUnitId: "500", ItemId: 9004, ActivityType: 3, ItemName: "Reflection", DueDate: "2026-10-01T03:59:00.000Z", DateCompleted: "2026-09-30T01:00:00.000Z" },
-      { OrgUnitId: "500", ItemId: 9005, ActivityType: 3, ItemName: "Reflection", DueDate: "2026-11-01T03:59:00.000Z", DateCompleted: null },
-      { OrgUnitId: "501", ItemId: 9006, ActivityType: 3, ItemName: "Lab 1 Report", DueDate: null, DateCompleted: null, IsExempt: true },
+      {
+        OrgUnitId: "500",
+        ItemId: 9001,
+        ActivityType: 3,
+        ItemName: "Lab 1  Report",
+        DueDate: "2026-09-22T18:30:00.000Z",
+        DateCompleted: "2026-09-21T20:00:00.000Z",
+        IsExempt: false,
+      },
+      {
+        OrgUnitId: "500",
+        ItemId: 9002,
+        ActivityType: 4,
+        ItemName: "Quiz 1",
+        DueDate: "2026-09-29T03:59:59.000Z",
+        DateCompleted: null,
+        IsExempt: false,
+      },
+      {
+        OrgUnitId: "500",
+        ItemId: 9003,
+        ActivityType: 1,
+        ItemName: "Week 1 notes",
+        DueDate: null,
+        DateCompleted: null,
+      },
+      {
+        OrgUnitId: "500",
+        ItemId: 9004,
+        ActivityType: 3,
+        ItemName: "Reflection",
+        DueDate: "2026-10-01T03:59:00.000Z",
+        DateCompleted: "2026-09-30T01:00:00.000Z",
+      },
+      {
+        OrgUnitId: "500",
+        ItemId: 9005,
+        ActivityType: 3,
+        ItemName: "Reflection",
+        DueDate: "2026-11-01T03:59:00.000Z",
+        DateCompleted: null,
+      },
+      {
+        OrgUnitId: "501",
+        ItemId: 9006,
+        ActivityType: 3,
+        ItemName: "Lab 1 Report",
+        DueDate: null,
+        DateCompleted: null,
+        IsExempt: true,
+      },
     ],
     Next: "https://lms.example.edu/d2l/api/le/1.100/content/myItems/?bookmark=abc",
   };
@@ -46,24 +97,42 @@ describe("Brightspace Work To Do completion", () => {
 
   it("matches by course, kind and name, using the due date only to split duplicates", () => {
     const lookup = createCompletionLookup(parseBrightspaceMyItems(page).items);
-    expect(lookup.find("500", "dropbox", "lab 1 report")?.completedAt).toBe("2026-09-21T20:00:00.000Z");
+    expect(lookup.find("500", "dropbox", "lab 1 report")?.completedAt).toBe(
+      "2026-09-21T20:00:00.000Z",
+    );
     expect(lookup.find("500", "quiz", "Lab 1 Report")).toBeUndefined();
     expect(lookup.find("501", "dropbox", "Lab 1 Report")?.exempt).toBe(true);
     expect(lookup.find("500", "dropbox", "Reflection")).toBeUndefined();
-    expect(lookup.find("500", "dropbox", "Reflection", "2026-11-01T03:59:00Z")?.completedAt).toBeUndefined();
-    expect(lookup.find("500", "dropbox", "Reflection", "2026-10-01T03:59:00.000Z")?.completedAt).toBe("2026-09-30T01:00:00.000Z");
+    expect(
+      lookup.find("500", "dropbox", "Reflection", "2026-11-01T03:59:00Z")?.completedAt,
+    ).toBeUndefined();
+    expect(
+      lookup.find("500", "dropbox", "Reflection", "2026-10-01T03:59:00.000Z")?.completedAt,
+    ).toBe("2026-09-30T01:00:00.000Z");
   });
 
   it("follows Next links only on the LMS origin", () => {
-    expect(sameOriginNextPath(page.Next, "https://lms.example.edu")).toBe("/d2l/api/le/1.100/content/myItems/?bookmark=abc");
-    expect(sameOriginNextPath("/d2l/api/le/1.100/content/myItems/?b=1", "https://lms.example.edu")).toBe("/d2l/api/le/1.100/content/myItems/?b=1");
-    expect(sameOriginNextPath("https://evil.example.com/d2l/api/x", "https://lms.example.edu")).toBeNull();
+    expect(sameOriginNextPath(page.Next, "https://lms.example.edu")).toBe(
+      "/d2l/api/le/1.100/content/myItems/?bookmark=abc",
+    );
+    expect(
+      sameOriginNextPath("/d2l/api/le/1.100/content/myItems/?b=1", "https://lms.example.edu"),
+    ).toBe("/d2l/api/le/1.100/content/myItems/?b=1");
+    expect(
+      sameOriginNextPath("https://evil.example.com/d2l/api/x", "https://lms.example.edu"),
+    ).toBeNull();
   });
 });
 
 describe("Brightspace course extras", () => {
   it("reads unread feedback, discussion, and unattempted quiz counts", () => {
-    expect(parseBrightspaceUpdates({ UnreadAssignmentFeedback: 4, UnreadDiscussions: 8, UnattemptedQuizzes: 2 })).toEqual({
+    expect(
+      parseBrightspaceUpdates({
+        UnreadAssignmentFeedback: 4,
+        UnreadDiscussions: 8,
+        UnattemptedQuizzes: 2,
+      }),
+    ).toEqual({
       unreadFeedback: 4,
       unreadDiscussions: 8,
       unattemptedQuizzes: 2,
@@ -87,15 +156,26 @@ describe("Brightspace course extras", () => {
       { RoleId: 110, DisplayName: "A Classmate", Email: "classmate@example.edu" },
       { RoleId: 109, FirstName: "Alan", LastName: "Sample", Email: "not-an-email" },
     ];
-    expect(parseBrightspaceInstructors({ Objects: rows }, [109])).toEqual({ instructor: "Ada Example, Alan Sample", email: "ada@example.edu" });
+    expect(parseBrightspaceInstructors({ Objects: rows }, [109])).toEqual({
+      instructor: "Ada Example, Alan Sample",
+      email: "ada@example.edu",
+    });
     expect(parseBrightspaceInstructors({ Objects: rows }, [])).toEqual({});
   });
 
   it("links open dropboxes to their submit page and closed ones to the list", () => {
-    expect(brightspaceDropboxUrl("https://lms.example.edu", "500", "77", true)).toBe("https://lms.example.edu/d2l/lms/dropbox/user/folder_submit_files.d2l?db=77&ou=500");
-    expect(brightspaceDropboxUrl("https://lms.example.edu", "500", "77", false)).toBe("https://lms.example.edu/d2l/lms/dropbox/user/folders_list.d2l?ou=500");
-    expect(brightspaceQuizzesListUrl("https://lms.example.edu", "500")).toBe("https://lms.example.edu/d2l/lms/quizzing/user/quizzes_list.d2l?ou=500");
-    expect(brightspaceAnnouncementsUrl("https://lms.example.edu", "500")).toBe("https://lms.example.edu/d2l/lms/news/main.d2l?ou=500");
+    expect(brightspaceDropboxUrl("https://lms.example.edu", "500", "77", true)).toBe(
+      "https://lms.example.edu/d2l/lms/dropbox/user/folder_submit_files.d2l?db=77&ou=500",
+    );
+    expect(brightspaceDropboxUrl("https://lms.example.edu", "500", "77", false)).toBe(
+      "https://lms.example.edu/d2l/lms/dropbox/user/folders_list.d2l?ou=500",
+    );
+    expect(brightspaceQuizzesListUrl("https://lms.example.edu", "500")).toBe(
+      "https://lms.example.edu/d2l/lms/quizzing/user/quizzes_list.d2l?ou=500",
+    );
+    expect(brightspaceAnnouncementsUrl("https://lms.example.edu", "500")).toBe(
+      "https://lms.example.edu/d2l/lms/news/main.d2l?ou=500",
+    );
     expect(brightspaceAnnouncementsUrl("javascript:alert(1)", "500")).toBeUndefined();
   });
 });
@@ -181,12 +261,44 @@ describe("parseBrightspaceAnnouncements", () => {
   it("selects recent non-dismissed announcements within the last 7 days", () => {
     const now = new Date("2026-10-15T18:00:00.000Z");
     const list: Announcement[] = [
-      { id: "ann_1" as AnnouncementId, courseId, title: "Old", body: "", postedAt: "2026-10-01T12:00:00.000Z", externalId: "500:news:1" },
-      { id: "ann_2" as AnnouncementId, courseId, title: "Dismissed", body: "", postedAt: "2026-10-14T12:00:00.000Z", externalId: "500:news:2", dismissed: true },
-      { id: "ann_3" as AnnouncementId, courseId, title: "Recent A", body: "", postedAt: "2026-10-12T12:00:00.000Z", externalId: "500:news:3" },
-      { id: "ann_4" as AnnouncementId, courseId, title: "Recent B", body: "", postedAt: "2026-10-15T10:00:00.000Z", externalId: "500:news:4" },
+      {
+        id: "ann_1" as AnnouncementId,
+        courseId,
+        title: "Old",
+        body: "",
+        postedAt: "2026-10-01T12:00:00.000Z",
+        externalId: "500:news:1",
+      },
+      {
+        id: "ann_2" as AnnouncementId,
+        courseId,
+        title: "Dismissed",
+        body: "",
+        postedAt: "2026-10-14T12:00:00.000Z",
+        externalId: "500:news:2",
+        dismissed: true,
+      },
+      {
+        id: "ann_3" as AnnouncementId,
+        courseId,
+        title: "Recent A",
+        body: "",
+        postedAt: "2026-10-12T12:00:00.000Z",
+        externalId: "500:news:3",
+      },
+      {
+        id: "ann_4" as AnnouncementId,
+        courseId,
+        title: "Recent B",
+        body: "",
+        postedAt: "2026-10-15T10:00:00.000Z",
+        externalId: "500:news:4",
+      },
     ];
-    expect(selectRecentAnnouncements(list, now).map((a) => a.title)).toEqual(["Recent B", "Recent A"]);
+    expect(selectRecentAnnouncements(list, now).map((a) => a.title)).toEqual([
+      "Recent B",
+      "Recent A",
+    ]);
   });
 });
 
@@ -199,7 +311,12 @@ describe("describeAvailabilityWindow", () => {
     const info = describeAvailabilityWindow(
       {
         ...base,
-        availableFrom: { date: "2026-10-15", instant: "2026-10-15T12:00:00.000Z", tz, dateOnly: false },
+        availableFrom: {
+          date: "2026-10-15",
+          instant: "2026-10-15T12:00:00.000Z",
+          tz,
+          dateOnly: false,
+        },
         due: { date: "2026-10-16", instant: "2026-10-17T03:59:00.000Z", tz, dateOnly: false },
       },
       now,
@@ -280,7 +397,12 @@ describe("describeAvailabilityWindow", () => {
       {
         state: "graded",
         score: 90,
-        availableFrom: { date: "2026-10-20", instant: "2026-10-20T12:00:00.000Z", tz, dateOnly: false },
+        availableFrom: {
+          date: "2026-10-20",
+          instant: "2026-10-20T12:00:00.000Z",
+          tz,
+          dateOnly: false,
+        },
       },
       now,
       tz,
@@ -304,21 +426,55 @@ describe("mergeSyncedAssessment", () => {
   it("lets the LMS decide status for tracked items", () => {
     const fresh: Assessment = { ...base, submissionTracked: true };
     expect(mergeSyncedAssessment({ ...base, state: "submitted" }, fresh).state).toBe("upcoming");
-    const done: Assessment = { ...base, submissionTracked: true, submittedAt: "2026-09-21T20:00:00.000Z", state: "submitted" };
+    const done: Assessment = {
+      ...base,
+      submissionTracked: true,
+      submittedAt: "2026-09-21T20:00:00.000Z",
+      state: "submitted",
+    };
     expect(mergeSyncedAssessment(base, done).state).toBe("submitted");
   });
 
   it("keeps what only the student knows", () => {
-    const prev: Assessment = { ...base, state: "submitted", notes: "Handed in on paper", weight: 5 };
+    const prev: Assessment = {
+      ...base,
+      state: "submitted",
+      notes: "Handed in on paper",
+      weight: 5,
+    };
     const merged = mergeSyncedAssessment(prev, base);
     expect(merged).toMatchObject({ state: "submitted", notes: "Handed in on paper", weight: 5 });
-    expect(mergeSyncedAssessment({ ...base, state: "excused" }, { ...base, submissionTracked: true }).state).toBe("excused");
-    expect(mergeSyncedAssessment({ ...base, score: 80, state: "graded" }, base)).toMatchObject({ score: 80, state: "graded" });
-    expect(mergeSyncedAssessment({ ...base, state: "excused" }, { ...base, score: 90, state: "graded" }).state).toBe("graded");
+    expect(
+      mergeSyncedAssessment({ ...base, state: "excused" }, { ...base, submissionTracked: true })
+        .state,
+    ).toBe("excused");
+    expect(mergeSyncedAssessment({ ...base, score: 80, state: "graded" }, base)).toMatchObject({
+      score: 80,
+      state: "graded",
+    });
+    expect(
+      mergeSyncedAssessment({ ...base, state: "excused" }, { ...base, score: 90, state: "graded" })
+        .state,
+    ).toBe("graded");
 
-    const openWindow = { date: "2026-10-15", instant: "2026-10-15T12:00:00.000Z", tz: "America/Toronto", dateOnly: false } as const;
-    const closeWindow = { date: "2026-10-17", instant: "2026-10-18T03:59:00.000Z", tz: "America/Toronto", dateOnly: false } as const;
-    const withWindows = mergeSyncedAssessment(prev, { ...base, availableFrom: openWindow, closesAt: closeWindow, submittable: true });
+    const openWindow = {
+      date: "2026-10-15",
+      instant: "2026-10-15T12:00:00.000Z",
+      tz: "America/Toronto",
+      dateOnly: false,
+    } as const;
+    const closeWindow = {
+      date: "2026-10-17",
+      instant: "2026-10-18T03:59:00.000Z",
+      tz: "America/Toronto",
+      dateOnly: false,
+    } as const;
+    const withWindows = mergeSyncedAssessment(prev, {
+      ...base,
+      availableFrom: openWindow,
+      closesAt: closeWindow,
+      submittable: true,
+    });
     expect(withWindows).toMatchObject({
       state: "submitted",
       notes: "Handed in on paper",
@@ -331,7 +487,12 @@ describe("mergeSyncedAssessment", () => {
 });
 
 describe("isSubmittedLate", () => {
-  const due = { date: "2026-10-16", instant: "2026-10-17T03:59:00.000Z", tz: "America/Toronto", dateOnly: false } as const;
+  const due = {
+    date: "2026-10-16",
+    instant: "2026-10-17T03:59:00.000Z",
+    tz: "America/Toronto",
+    dateOnly: false,
+  } as const;
   it("compares the LMS hand-in time with the due instant, with a one-minute grace", () => {
     expect(isSubmittedLate({ due, submittedAt: "2026-10-17T03:30:00.000Z" })).toBe(false);
     expect(isSubmittedLate({ due, submittedAt: "2026-10-17T03:59:45.000Z" })).toBe(false);

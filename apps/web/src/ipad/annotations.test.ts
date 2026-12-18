@@ -32,7 +32,9 @@ function fakeTransport() {
     transport,
     sent,
     setOnline(online: boolean) {
-      status = online ? { kind: "open", serverVersion: "t" } : { kind: "reconnecting", attempt: 1, retryInMs: 1000 };
+      status = online
+        ? { kind: "open", serverVersion: "t" }
+        : { kind: "reconnecting", attempt: 1, retryInMs: 1000 };
       for (const l of listeners) l(status);
     },
   };
@@ -40,7 +42,14 @@ function fakeTransport() {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const mat = "mat_1" as MaterialId;
-const stroke = { color: "#000", width: 0.002, points: [[0.1, 0.1], [0.2, 0.2]] as Array<[number, number]> };
+const stroke = {
+  color: "#000",
+  width: 0.002,
+  points: [
+    [0.1, 0.1],
+    [0.2, 0.2],
+  ] as Array<[number, number]>,
+};
 
 beforeEach(() => {
   const store = new Map<string, string>();
@@ -68,7 +77,9 @@ describe("AnnotationSync", () => {
     fake.setOnline(true);
     await flush();
     await flush();
-    const upserts = fake.sent.filter((s) => s.method === "annotations.upsert").map((s) => (s.params as { id: string }).id);
+    const upserts = fake.sent
+      .filter((s) => s.method === "annotations.upsert")
+      .map((s) => (s.params as { id: string }).id);
     expect(upserts).toEqual([a.id, b.id]);
     expect(sync.pending).toBe(0);
   });
@@ -103,7 +114,19 @@ describe("AnnotationSync", () => {
 
 describe("eraserHits", () => {
   it("touches a stroke within its radius and misses one just beyond it", () => {
-    const ann = { strokes: [{ color: "#000", width: 0.002, points: [[0.1, 0.5], [0.9, 0.5]] }], rects: [] } as never;
+    const ann = {
+      strokes: [
+        {
+          color: "#000",
+          width: 0.002,
+          points: [
+            [0.1, 0.5],
+            [0.9, 0.5],
+          ],
+        },
+      ],
+      rects: [],
+    } as never;
     expect(eraserHits(ann, [0.5, 0.505], 0.01, 1)).toBe(true);
     expect(eraserHits(ann, [0.5, 0.53], 0.01, 1)).toBe(false);
     // On a tall page the same vertical fraction is a longer distance.

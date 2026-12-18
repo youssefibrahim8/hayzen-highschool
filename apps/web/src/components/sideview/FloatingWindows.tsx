@@ -1,9 +1,22 @@
 import { Maximize2, Minimize2, Minus, X } from "lucide-react";
-import { memo, useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { cx } from "~/lib/format";
 import { useStudy, type FloatingWindow, type SideTab, type WindowRect } from "~/state/store";
 import { TabContent, TabGlyph } from "./SideView";
-import { beginWindowDrag, clampRect, deskRects, snapRect, useWindowDrag, type DragMode } from "./windowDrag";
+import {
+  beginWindowDrag,
+  clampRect,
+  deskRects,
+  snapRect,
+  useWindowDrag,
+  type DragMode,
+} from "./windowDrag";
 
 const WindowContent = memo(TabContent);
 
@@ -16,7 +29,8 @@ function useLayoutTick(sideKey: string) {
   useEffect(() => {
     const bump = () => setTick((n) => n + 1);
     const observer = new ResizeObserver(bump);
-    for (const el of document.querySelectorAll("[data-desk], [data-side-view]")) observer.observe(el);
+    for (const el of document.querySelectorAll("[data-desk], [data-side-view]"))
+      observer.observe(el);
     window.addEventListener("resize", bump);
     bump();
     return () => {
@@ -31,18 +45,25 @@ function useLayoutTick(sideKey: string) {
  * or bottom corners, minimize to the tab strip, drag back over the Side View to put them back.
  */
 export function FloatingWindows() {
-  const { sideView, dockTab, setWindowRect, setWindowMinimized, raiseWindow, closeTab } = useStudy();
+  const { sideView, dockTab, setWindowRect, setWindowMinimized, raiseWindow, closeTab } =
+    useStudy();
   const drag = useWindowDrag();
   useLayoutTick(`${sideView.open}:${sideView.maximized}`);
   const { desk, side } = deskRects();
   /** Where a window is drawn: its snapped spot as the layout is now, else its rect kept inside the work area. */
-  const placed = (win: FloatingWindow): WindowRect => (win.snapped ? snapRect(win.snapped, desk, side, sideView.width) : clampRect(win.rect, desk));
+  const placed = (win: FloatingWindow): WindowRect =>
+    win.snapped ? snapRect(win.snapped, desk, side, sideView.width) : clampRect(win.rect, desk);
   const floating = sideView.tabs.flatMap((tab) => {
     const win = sideView.windows[tab.id];
     return win ? [{ tab, win }] : [];
   });
   if (floating.length === 0 && !drag) return null;
-  const frontId = floating.filter((f) => !f.win.minimized).reduce<{ id: string | null; z: number }>((top, f) => (f.win.z > top.z ? { id: f.tab.id, z: f.win.z } : top), { id: null, z: -1 }).id;
+  const frontId = floating
+    .filter((f) => !f.win.minimized)
+    .reduce<{ id: string | null; z: number }>(
+      (top, f) => (f.win.z > top.z ? { id: f.tab.id, z: f.win.z } : top),
+      { id: null, z: -1 },
+    ).id;
 
   const start = (tab: SideTab, win: FloatingWindow, mode: DragMode, e: ReactPointerEvent) => {
     if (e.button !== 0) return;
@@ -68,7 +89,13 @@ export function FloatingWindows() {
       }
       return;
     }
-    setWindowRect(tab.id, snapRect("fill", desk, side, sideView.width), win.restore ?? win.rect, "fill", win.snapped === "left" ? "left" : undefined);
+    setWindowRect(
+      tab.id,
+      snapRect("fill", desk, side, sideView.width),
+      win.restore ?? win.rect,
+      "fill",
+      win.snapped === "left" ? "left" : undefined,
+    );
   };
 
   return (
@@ -78,7 +105,13 @@ export function FloatingWindows() {
         const snapped = Boolean(win.snapped) && drag?.id !== tab.id;
         const filled = win.snapped === "fill" && drag?.id !== tab.id;
         const front = tab.id === frontId;
-        const resizeModes: ReadonlyArray<"w" | "e" | "s" | "sw" | "se"> = filled ? [] : snapped ? (side ? [] : ["e"]) : ["w", "e", "s", "sw", "se"];
+        const resizeModes: ReadonlyArray<"w" | "e" | "s" | "sw" | "se"> = filled
+          ? []
+          : snapped
+            ? side
+              ? []
+              : ["e"]
+            : ["w", "e", "s", "sw", "se"];
         return (
           <section
             key={tab.id}
@@ -89,7 +122,11 @@ export function FloatingWindows() {
             className={cx(
               "pointer-events-auto absolute flex-col overflow-hidden bg-background",
               // Snapped windows sit flush like a pane; free ones float like a window.
-              snapped ? (win.snapped === "left" && !side ? "rounded-none border-r border-border shadow-none" : "rounded-none border-0 shadow-none") : "rounded-lg border",
+              snapped
+                ? win.snapped === "left" && !side
+                  ? "rounded-none border-r border-border shadow-none"
+                  : "rounded-none border-0 shadow-none"
+                : "rounded-lg border",
               win.minimized ? "hidden" : "flex",
               !snapped && (front ? "border-border shadow-2xl" : "border-border/70 shadow-lg"),
               drag?.id === tab.id && drag.snap && "opacity-80",
@@ -114,7 +151,10 @@ export function FloatingWindows() {
               <WindowButton label="Minimize" onClick={() => setWindowMinimized(tab.id, true)}>
                 <Minus />
               </WindowButton>
-              <WindowButton label={filled ? "Restore" : "Maximize"} onClick={() => toggleFill(tab, win)}>
+              <WindowButton
+                label={filled ? "Restore" : "Maximize"}
+                onClick={() => toggleFill(tab, win)}
+              >
                 {filled ? <Minimize2 /> : <Maximize2 />}
               </WindowButton>
               <WindowButton label={`Close ${tab.title}`} onClick={() => closeTab(tab.id)}>
@@ -125,7 +165,12 @@ export function FloatingWindows() {
               <WindowContent tab={tab} active={front} />
             </div>
             {resizeModes.map((mode) => (
-              <div key={mode} aria-hidden onPointerDown={(e) => start(tab, win, mode, e)} className={cx("absolute touch-none", RESIZE_HANDLE[mode])} />
+              <div
+                key={mode}
+                aria-hidden
+                onPointerDown={(e) => start(tab, win, mode, e)}
+                className={cx("absolute touch-none", RESIZE_HANDLE[mode])}
+              />
             ))}
           </section>
         );
@@ -134,11 +179,23 @@ export function FloatingWindows() {
         <div
           aria-hidden
           className="pointer-events-none fixed rounded-lg border-2 border-primary bg-primary/10 transition-[left,top,width,height] duration-150 ease-out"
-          style={{ left: drag.outline.x + 4, top: drag.outline.y + 4, width: drag.outline.w - 8, height: drag.outline.h - 8, zIndex: 100_000 }}
+          style={{
+            left: drag.outline.x + 4,
+            top: drag.outline.y + 4,
+            width: drag.outline.w - 8,
+            height: drag.outline.h - 8,
+            zIndex: 100_000,
+          }}
         />
       )}
       {/* Over PDFs and iframes the pointer would get lost mid-drag; this catches it everywhere. */}
-      {drag && <div aria-hidden className="pointer-events-auto fixed inset-0" style={{ zIndex: 100_001 }} />}
+      {drag && (
+        <div
+          aria-hidden
+          className="pointer-events-auto fixed inset-0"
+          style={{ zIndex: 100_001 }}
+        />
+      )}
     </div>
   );
 }
@@ -151,7 +208,15 @@ const RESIZE_HANDLE: Record<"w" | "e" | "s" | "sw" | "se", string> = {
   se: "bottom-0 right-0 size-3 cursor-nwse-resize",
 };
 
-function WindowButton({ label, onClick, children }: { readonly label: string; readonly onClick: () => void; readonly children: ReactNode }) {
+function WindowButton({
+  label,
+  onClick,
+  children,
+}: {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}) {
   return (
     <button
       type="button"

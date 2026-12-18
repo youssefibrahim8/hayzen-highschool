@@ -55,7 +55,7 @@ function sanitizePortalRelativeOrHttpsUrl(raw: string | undefined): string | nul
   if (!raw) return null;
   const decoded = raw.replace(/&amp;/g, "&").trim();
   if (!decoded) return null;
-  if (/[\u0000-\u001f\u007f]/.test(decoded)) return null;
+  if (/\p{Cc}/u.test(decoded)) return null;
   if (/^(?:\/\/|\/\\|\\)/.test(decoded)) return null;
   if (/p_idm_logout|twbkwbis\.p_logout|wsignout/i.test(decoded)) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(decoded)) {
@@ -203,14 +203,14 @@ function extractTables(html: string): string[] {
   }
   found.sort((a, b) => a.start - b.start);
   // Keep leaf tables plus any outer table that explicitly carries class="datadisplaytable" on its own tag.
-  return found
-    .filter((t) => !t.hasNestedTable || isDataDisplayTable(t.html))
-    .map((t) => t.html);
+  return found.filter((t) => !t.hasNestedTable || isDataDisplayTable(t.html)).map((t) => t.html);
 }
 
 /** Checks only the opening `<table>` tag (quoted or unquoted class) so outer `<table class="plaintable">` wrappers never falsely match. */
 function isDataDisplayTable(tableHtml: string): boolean {
-  return /^<table\b[^>]*\bclass\s*=\s*(?:["'][^"']*\bdatadisplaytable\b|datadisplaytable\b)/i.test(tableHtml);
+  return /^<table\b[^>]*\bclass\s*=\s*(?:["'][^"']*\bdatadisplaytable\b|datadisplaytable\b)/i.test(
+    tableHtml,
+  );
 }
 
 function extractTableCaption(tableHtml: string): string | null {
@@ -232,7 +232,10 @@ function cleanBannerInstructor(raw: string | undefined): string | undefined {
 }
 
 function normMetaKey(raw: string | undefined): string {
-  return (raw ?? "").replace(/\s*:\s*$/, "").trim().toLowerCase();
+  return (raw ?? "")
+    .replace(/\s*:\s*$/, "")
+    .trim()
+    .toLowerCase();
 }
 
 /**
@@ -243,7 +246,9 @@ function normMetaKey(raw: string | undefined): string {
  *   (e.g. Carleton Central `pkg_exam_class_list.p_exam_list`'s `<td align="left">...</th>`).
  * - Tracks nested `<table>` depth so inner tables never split outer rows.
  */
-function extractRows(tableHtml: string): Array<Array<{ tag: "th" | "td"; cls: string; text: string }>> {
+function extractRows(
+  tableHtml: string,
+): Array<Array<{ tag: "th" | "td"; cls: string; text: string }>> {
   const rows: Array<Array<{ tag: "th" | "td"; cls: string; text: string }>> = [];
   const outerOpen = /^<table\b[^>]*>/i.exec(tableHtml);
   const startOffset = outerOpen ? outerOpen[0].length : 0;
@@ -323,7 +328,8 @@ function hasLogoutMetaRefresh(html: string): boolean {
   const tagRe = /<meta\b[^>]*>/gi;
   let m: RegExpExecArray | null;
   while ((m = tagRe.exec(html)) !== null) {
-    if (/http-equiv\s*=\s*["']?refresh/i.test(m[0]) && /twbkwbis\.p_idm_logout/i.test(m[0])) return true;
+    if (/http-equiv\s*=\s*["']?refresh/i.test(m[0]) && /twbkwbis\.p_idm_logout/i.test(m[0]))
+      return true;
   }
   return false;
 }
@@ -347,7 +353,11 @@ export function isBannerSessionExpired(html: string): boolean {
   if (/<title\b[^>]*>\s*User Login\s*<\/title>/i.test(html)) return true;
   if (hasLogoutMetaRefresh(html)) return true;
   if (hasLogoutScriptRedirect(html)) return true;
-  if (html.length < 2500 && /twbkwbis\.p_idm_logout/i.test(html) && !/<table\b[^>]*datadisplaytable/i.test(html)) {
+  if (
+    html.length < 2500 &&
+    /twbkwbis\.p_idm_logout/i.test(html) &&
+    !/<table\b[^>]*datadisplaytable/i.test(html)
+  ) {
     return true;
   }
   return false;
@@ -387,12 +397,19 @@ export function parseBannerTermOptions(html: string): Array<{ code: string; labe
       break;
     }
   }
-  const optRe = /<option\b([^>]*)>([\s\S]*?)<\/option>/gi;
+  // Find each closing tag separately: a lazy `<option>[\s\S]*?</option>` regex is quadratic when closings are missing.
+  const optRe = /<option\b([^<>]*)>/gi;
+  const closeRe = /<\/option>/gi;
   let m: RegExpExecArray | null;
   while ((m = optRe.exec(scope)) !== null) {
+    closeRe.lastIndex = optRe.lastIndex;
+    const close = closeRe.exec(scope);
+    if (!close) break;
+    const body = scope.slice(optRe.lastIndex, close.index);
+    optRe.lastIndex = closeRe.lastIndex;
     const code = /\bvalue\s*=\s*["']?(\d{6})["']?/i.exec(m[1]!)?.[1];
     if (!code) continue;
-    const label = stripHtml(m[2]!);
+    const label = stripHtml(body);
     if (!out.some((x) => x.code === code)) out.push({ code, label });
   }
   return out;
@@ -502,8 +519,10 @@ export interface ParsedBannerCourseDetail {
   readonly meetings: ReadonlyArray<ClassMeeting>;
 }
 
-const COURSE_HEADER_RE = /^(.+?)\s+[-–—]\s+([A-Z]{2,5}\s*\d{3,4}[A-Z]?)\s+[-–—]\s+([A-Z0-9]+)(?:\s|$)/i;
-const COURSE_HEADER_CODE_FIRST_RE = /^([A-Z]{2,5}\s*\d{3,4}[A-Z]?)\s+[-–—]\s+([A-Z0-9]+)\s+[-–—]\s+(.+)$/i;
+const COURSE_HEADER_RE =
+  /^(.+?)\s+[-–—]\s+([A-Z]{2,5}\s*\d{3,4}[A-Z]?)\s+[-–—]\s+([A-Z0-9]+)(?:\s|$)/i;
+const COURSE_HEADER_CODE_FIRST_RE =
+  /^([A-Z]{2,5}\s*\d{3,4}[A-Z]?)\s+[-–—]\s+([A-Z0-9]+)\s+[-–—]\s+(.+)$/i;
 
 function extractCourseHeaderFromTable(
   tbl: string,
@@ -515,7 +534,11 @@ function extractCourseHeaderFromTable(
       const k = normMetaKey(r[0]?.text);
       return k === "crn" || k === "associated term" || k === "assigned instructor";
     });
-    if (COURSE_HEADER_RE.test(caption) || COURSE_HEADER_CODE_FIRST_RE.test(caption) || hasCourseMeta) {
+    if (
+      COURSE_HEADER_RE.test(caption) ||
+      COURSE_HEADER_CODE_FIRST_RE.test(caption) ||
+      hasCourseMeta
+    ) {
       return { headerText: caption, metaStartRow: 0 };
     }
   }
@@ -532,7 +555,11 @@ function isMeetingTimesTable(tbl: string): boolean {
   const rows = extractRows(tbl);
   return rows.some((r) => {
     const hs = r.map((c) => c.text.toLowerCase());
-    return hs.some((h) => h.includes("time")) && hs.some((h) => h.includes("day")) && hs.some((h) => h.includes("where"));
+    return (
+      hs.some((h) => h.includes("time")) &&
+      hs.some((h) => h.includes("day")) &&
+      hs.some((h) => h.includes("where"))
+    );
   });
 }
 
@@ -557,7 +584,9 @@ export function parseBannerDetailSchedule(
 
     // Format: "Programming and Data Management - ECOR 1031 - A" or "ECOR 1031 - A - Programming and Data Management"
     const headerMatch = headerInfo.headerText.match(COURSE_HEADER_RE);
-    const codeFirstMatch = headerMatch ? null : headerInfo.headerText.match(COURSE_HEADER_CODE_FIRST_RE);
+    const codeFirstMatch = headerMatch
+      ? null
+      : headerInfo.headerText.match(COURSE_HEADER_CODE_FIRST_RE);
     const title = headerMatch
       ? headerMatch[1]!.trim()
       : codeFirstMatch
@@ -565,7 +594,10 @@ export function parseBannerDetailSchedule(
         : headerInfo.headerText;
     const rawCodeStr = headerMatch?.[2] ?? codeFirstMatch?.[1];
     const courseCode = rawCodeStr
-      ? rawCodeStr.replace(/^([A-Z]{2,5})\s*(\d)/i, "$1 $2").replace(/\s+/g, " ").toUpperCase()
+      ? rawCodeStr
+          .replace(/^([A-Z]{2,5})\s*(\d)/i, "$1 $2")
+          .replace(/\s+/g, " ")
+          .toUpperCase()
       : headerInfo.headerText.slice(0, 20);
     const section = (headerMatch?.[3] ?? codeFirstMatch?.[2] ?? "").toUpperCase();
 
@@ -597,7 +629,10 @@ export function parseBannerDetailSchedule(
         break;
       }
       // Stop if we hit the next course's header table first
-      if (isDataDisplayTable(candidate) && extractCourseHeaderFromTable(candidate, extractRows(candidate))) {
+      if (
+        isDataDisplayTable(candidate) &&
+        extractCourseHeaderFromTable(candidate, extractRows(candidate))
+      ) {
         break;
       }
     }
@@ -643,7 +678,9 @@ export function parseBannerDetailSchedule(
 
         for (const day of days) {
           const baseId = `mtg_${crn || courseCode.replace(/\s+/g, "")}_${day}_${startTime.replace(":", "")}`;
-          const dupCount = meetings.filter((x) => x.id === baseId || x.id.startsWith(`${baseId}_`)).length;
+          const dupCount = meetings.filter(
+            (x) => x.id === baseId || x.id.startsWith(`${baseId}_`),
+          ).length;
           const id = (dupCount === 0 ? baseId : `${baseId}_${dupCount + 1}`) as MeetingId;
           meetings.push({
             id,
@@ -749,16 +786,14 @@ export function parseCarletonExamSchedule(
       const loc = get(iLoc) || undefined;
       const seatRows = get(iRows) || undefined;
       const delivery: ExamEvent["delivery"] =
-        loc && /on\s*line/i.test(loc)
-          ? "online"
-          : !loc || /^tba$/i.test(loc)
-            ? "tba"
-            : "in_person";
+        loc && /on\s*line/i.test(loc) ? "online" : !loc || /^tba$/i.test(loc) ? "tba" : "in_person";
       const alternate = /^yes$/i.test(get(iAlt));
       const courseId = opts?.courseIdLookup?.(courseCode);
 
       const baseExamId = `exam_${termCode ?? "cur"}_${crn ?? courseCode.replace(/\s+/g, "")}_${date}`;
-      const examDup = exams.filter((x) => x.id === baseExamId || x.id.startsWith(`${baseExamId}_`)).length;
+      const examDup = exams.filter(
+        (x) => x.id === baseExamId || x.id.startsWith(`${baseExamId}_`),
+      ).length;
       const examId = (examDup === 0 ? baseExamId : `${baseExamId}_${examDup + 1}`) as ExamId;
       exams.push({
         id: examId,
@@ -971,7 +1006,8 @@ export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): Degre
   const text = stripHtml(html);
   const program = extractElementTextAfterMarker(html, "auditProgramName").slice(0, 240);
   const catMatch = text.match(/Catalog\s+Year[:\s]+([0-9A-Za-z -]{4,20})/i);
-  const overallGpaMatch = text.match(/Overall\s+CGPA[:\s]+(\d+\.\d{1,3})/i) ?? text.match(/GPA[:\s]+(\d+\.\d{1,3})/i);
+  const overallGpaMatch =
+    text.match(/Overall\s+CGPA[:\s]+(\d+\.\d{1,3})/i) ?? text.match(/GPA[:\s]+(\d+\.\d{1,3})/i);
   const majorGpaMatch = text.match(/Major\s+CGPA[:\s]+(\d+\.\d{1,3})/i);
   const earnedMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:credits?\s+)?earned/i);
   const reqCreditsMatch = text.match(/(\d+(?:\.\d+)?)\s*credits?\s+required/i);
@@ -1012,8 +1048,9 @@ export function parseUAchieveAuditHtml(html: string, sourceId?: SourceId): Degre
     const title = extractElementTextAfterMarker(chunk, "reqTitle").slice(0, 180);
     if (!title) continue;
 
+    const notDone = cls.includes("incomplete") || cls.includes("notcomplete");
     const status: DegreeAuditRequirement["status"] =
-      cls.includes("statusok") || cls.includes("complete")
+      cls.includes("statusok") || (cls.includes("complete") && !notDone)
         ? "complete"
         : cls.includes("statusip") || cls.includes("inprogress")
           ? "in_progress"

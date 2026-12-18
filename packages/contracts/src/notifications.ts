@@ -13,7 +13,16 @@ export const NotificationPrefsSchema = z.object({
    * Minutes before a timed deadline, e.g. [1440, 120] = a day before and 2 h before. Date-only work
    * gets the same number of whole days at 9:00 instead.
    */
-  deadlineLeads: z.array(z.number().int().min(15).max(7 * 1440)).max(3).default([1440, 120]),
+  deadlineLeads: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(15)
+        .max(7 * 1440),
+    )
+    .max(3)
+    .default([1440, 120]),
   /** The evening before an exam, and an hour before it starts. */
   exams: z.boolean().default(true),
   classes: z.boolean().default(true),
@@ -36,7 +45,14 @@ export const NotificationPrefsSchema = z.object({
 });
 export type NotificationPrefs = z.infer<typeof NotificationPrefsSchema>;
 
-export type NotificationKind = "deadline" | "exam" | "class" | "grade" | "feedback" | "summary" | "test";
+export type NotificationKind =
+  | "deadline"
+  | "exam"
+  | "class"
+  | "grade"
+  | "feedback"
+  | "summary"
+  | "test";
 
 /** One notification the desktop shows. Text is lock-screen safe unless `showGrades` is on. */
 export interface DesktopNotice {
@@ -53,4 +69,5 @@ export interface DesktopNotice {
  * Routes a notification may open. The desktop main process, preload and renderer each check this,
  * since a route crosses the IPC boundary.
  */
-export const NOTIFICATION_ROUTE_PATTERN = /^\/(?:today|calendar|inbox|settings|courses(?:\/[A-Za-z0-9_.:%-]{1,200})?)$/;
+export const NOTIFICATION_ROUTE_PATTERN =
+  /^\/(?:today|calendar|inbox|settings|courses(?:\/[A-Za-z0-9_.:%-]{1,200})?)$/;

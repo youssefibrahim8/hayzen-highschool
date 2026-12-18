@@ -16,6 +16,10 @@ Parts of Hayzen are copied or adapted from `pingdotgg/t3code`, licensed under th
   Chrome User-Agent, `Sec-CH-UA` client hints, permission guardrails), the OS secure-storage
   wrapper, the SQLite worker-thread pattern, outbox/receipt job durability, and the ChatGPT
   dynamic-client OAuth protocol.
+- Contributor automation in `.github/`: the release workflow, the PR conflict window and
+  closing notice (`.github/scripts/pr-windows.cjs`), issue label sync, the stale
+  "needs more info" workflow, the Windows test lane, and the agent triage playbook
+  (`.github/triage/PLAYBOOK.md`).
 
 > Copyright (c) 2026 T3 Tools Inc.
 >

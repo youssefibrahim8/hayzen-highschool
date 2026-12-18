@@ -1,3 +1,4 @@
+import { Analytics } from "./analytics.js";
 import type { AiService, BrightspaceBridge, SecretStore, SemesterStore } from "./interfaces.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
 import { createGoogleClassroomAuth, resolveGoogleOAuthClient } from "./classroom/google-oauth.js";
@@ -8,6 +9,7 @@ import { startRpcServer, type StartedRpcServer } from "./rpc/ws-server.js";
 import { createNotificationScheduler, type DesktopNotifier } from "./notifications/scheduler.js";
 
 export interface CreateServerOptions {
+  readonly analyticsVersion?: string | undefined;
   readonly dataDir: string;
   readonly workerScriptPath?: string | undefined;
   readonly secrets?: SecretStore | undefined;
@@ -16,7 +18,10 @@ export interface CreateServerOptions {
   readonly ai?: AiService | undefined;
   readonly openExternal?: ((url: string) => Promise<void>) | undefined;
   /** Google OAuth client for Classroom. Omitted → read from HAYZEN_GOOGLE_CLIENT_ID/SECRET; null → Classroom off. */
-  readonly googleOAuthClient?: { clientId: string; clientSecret?: string | undefined } | null | undefined;
+  readonly googleOAuthClient?:
+    | { clientId: string; clientSecret?: string | undefined }
+    | null
+    | undefined;
   readonly port?: number | undefined;
   readonly token?: string | undefined;
   readonly allowedOrigins?: ReadonlyArray<string> | undefined;
@@ -55,11 +60,19 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     store,
     auth: createGoogleClassroomAuth({
       secrets,
-      client: options.googleOAuthClient === undefined ? resolveGoogleOAuthClient() : options.googleOAuthClient,
+      client:
+        options.googleOAuthClient === undefined
+          ? resolveGoogleOAuthClient()
+          : options.googleOAuthClient,
       openBrowser: options.openExternal,
     }),
     emitProgress: brightspace.emitProgress,
   });
+
+  const analytics = new Analytics(options.dataDir, options.analyticsVersion);
+  if (analytics.available) {
+    analytics.configure((await store.getSettings()).shareUsage);
+  }
 
   let ai: AiService;
   if (options.ai) {
@@ -71,6 +84,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
       loaded ??= import("./ai/index.js")
         .then(({ createAiService }) =>
           createAiService({
+            analytics,
             store,
             secrets,
             researchBrowser: options.researchBrowser,
@@ -96,9 +110,9 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
       chatGptStatus: async () => (await ensure()).chatGptStatus(),
       chatGptSignIn: async () => (await ensure()).chatGptSignIn(),
       chatGptSignOut: async () => (await ensure()).chatGptSignOut(),
-      async *streamChat(input, signal) {
+      async *streamChat(input, signal, options) {
         const svc = await ensure();
-        yield* svc.streamChat(input, signal);
+        yield* svc.streamChat(input, signal, options);
       },
       cancelChat: (threadId) => resolved?.cancelChat(threadId) ?? false,
       close: () => resolved?.close?.(),
@@ -110,6 +124,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     : undefined;
 
   const rpc = await startRpcServer({
+    analytics,
     version: "2.0.0-alpha.3",
     dataDir: options.dataDir,
     store,
@@ -132,6 +147,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     ...rpc,
     store,
     async close() {
+      analytics.close();
       ai.close?.();
       notifications?.close();
       await rpc.close();
