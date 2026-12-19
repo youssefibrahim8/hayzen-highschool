@@ -7,7 +7,14 @@ import {
   type ReactNode,
 } from "react";
 import { cx } from "~/lib/format";
-import { useStudy, type FloatingWindow, type SideTab, type WindowRect } from "~/state/store";
+import {
+  clampSideViewWidth,
+  useStudy,
+  useUi,
+  type FloatingWindow,
+  type SideTab,
+  type WindowRect,
+} from "~/state/store";
 import { TabContent, TabGlyph } from "./SideView";
 import {
   beginWindowDrag,
@@ -47,12 +54,14 @@ function useLayoutTick(sideKey: string) {
 export function FloatingWindows() {
   const { sideView, dockTab, setWindowRect, setWindowMinimized, raiseWindow, closeTab } =
     useStudy();
+  const { sidebarOpen } = useUi();
   const drag = useWindowDrag();
-  useLayoutTick(`${sideView.open}:${sideView.maximized}`);
+  useLayoutTick(`${sideView.open}:${sideView.maximized}:${sidebarOpen}`);
+  const effectiveSideWidth = clampSideViewWidth(sideView.width, { sidebarOpen });
   const { desk, side } = deskRects();
   /** Where a window is drawn: its snapped spot as the layout is now, else its rect kept inside the work area. */
   const placed = (win: FloatingWindow): WindowRect =>
-    win.snapped ? snapRect(win.snapped, desk, side, sideView.width) : clampRect(win.rect, desk);
+    win.snapped ? snapRect(win.snapped, desk, side, effectiveSideWidth) : clampRect(win.rect, desk);
   const floating = sideView.tabs.flatMap((tab) => {
     const win = sideView.windows[tab.id];
     return win ? [{ tab, win }] : [];
@@ -76,14 +85,19 @@ export function FloatingWindows() {
       start: placed(win),
       restore: win.restore,
       snapped: win.snapped,
-      sideWidth: sideView.width,
+      sideWidth: effectiveSideWidth,
       actions: { dockTab, setWindowRect },
     });
   };
   const toggleFill = (tab: SideTab, win: FloatingWindow) => {
     if (win.snapped === "fill") {
       if (win.restoreSnapped === "left") {
-        setWindowRect(tab.id, snapRect("left", desk, side, sideView.width), win.restore, "left");
+        setWindowRect(
+          tab.id,
+          snapRect("left", desk, side, effectiveSideWidth),
+          win.restore,
+          "left",
+        );
       } else if (win.restore) {
         setWindowRect(tab.id, win.restore);
       }
@@ -91,7 +105,7 @@ export function FloatingWindows() {
     }
     setWindowRect(
       tab.id,
-      snapRect("fill", desk, side, sideView.width),
+      snapRect("fill", desk, side, effectiveSideWidth),
       win.restore ?? win.rect,
       "fill",
       win.snapped === "left" ? "left" : undefined,

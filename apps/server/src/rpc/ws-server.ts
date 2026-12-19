@@ -1,6 +1,6 @@
-import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -8,6 +8,8 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
+import { TLSSocket } from "node:tls";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   AiProviderIdSchema,
@@ -25,13 +27,19 @@ import {
   type UniversityId,
 } from "@hayzen/contracts";
 import type { AiService, BrightspaceBridge, SemesterStore, SecretStore } from "../interfaces.js";
-import { listUniversitySummaries, semesterCalendarFile } from "@hayzen/core";
+import {
+  getUniversity,
+  isBrightspaceLms,
+  listUniversitySummaries,
+  semesterCalendarFile,
+} from "@hayzen/core";
 import { syncUniversityAll } from "../connectors/university-sync.js";
 import type { BrightspaceService } from "../brightspace/sync.js";
 import type { ClassroomService } from "../classroom/service.js";
 import { handleMcpHttpRequest } from "../mcp/mcp-http.js";
 import { getMcpToolDescriptors } from "../tools/registry.js";
 import { resolveBlobPath, serveBlobHttpRange } from "../materials/blob-store.js";
+import { searchMaterialsByMeaning } from "../materials/meaning-search.js";
 import {
   createNotebook,
   deleteFolder,
@@ -55,7 +63,13 @@ import {
   type PairingService,
 } from "../sync/pairing.js";
 import { handleCompanionApp } from "../sync/companion-app.js";
+import {
+  COMPANION_TLS_SETUP_ERROR,
+  loadCompanionTls,
+  type CompanionTlsConfig,
+} from "../sync/companion-tls.js";
 import type { NotificationScheduler } from "../notifications/scheduler.js";
+import { createBackgroundSync } from "../sync/background-sync.js";
 
 function safeEquals(a: string, b: string): boolean {
   const ba = Buffer.from(a, "utf8");
@@ -84,6 +98,11 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
   "materials.search",
   "notebooks.create",
   "notebooks.update",
+  "notebooks.offlineBinding",
+  "notebooks.offlineSnapshot",
+  "notebooks.replayOfflineInk",
+  "notebooks.pages.edit",
+  "notebooks.pages.snapshot",
   "notebooks.delete",
   "folders.list",
   "folders.save",
@@ -105,6 +124,9 @@ const PAIRED_DEVICE_RPC_METHODS: ReadonlySet<RpcMethodName> = new Set<RpcMethodN
 
 const MAX_JSON_BODY_BYTES = 16 * 1024;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+const TLS_PAIRING_MARKER = "https\n";
+const TLS_PAIRING_LISTEN_ERROR =
+  "Secure pairing is off. The configured network address or port is not available.";
 
 const HTTP_STATUS_BY_CODE: Record<RpcErrorCode, number> = {
   Invalid: 400,
@@ -166,6 +188,8 @@ export interface RpcServerDeps {
   readonly lanEnabled?: boolean | undefined;
   /** Preferred port for the LAN listener (defaults to 47821, falls back to ephemeral if busy). */
   readonly lanPort?: number | undefined;
+  /** Advanced, explicitly configured direct TLS for the companion-only listener. */
+  readonly companionTls?: CompanionTlsConfig | undefined;
   readonly pairing?: PairingService | undefined;
   /** Built `apps/web` output holding `ipad.html`; served at `/ipad/` for paired tablets. */
   readonly companionAppDir?: string | undefined;
@@ -202,6 +226,23 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
   const pairing = deps.pairing ?? createPairingService({ dataDir: deps.dataDir });
   const listenHost = deps.host ?? "127.0.0.1";
+  const lanMarker = deps.dataDir ? join(deps.dataDir, LAN_MARKER_FILE) : null;
+  let tlsRequired = deps.companionTls !== undefined;
+  if (!tlsRequired && lanMarker) {
+    try {
+      // Existing compatibility opt-ins use an empty file. Unknown content fails closed.
+      tlsRequired = readFileSync(lanMarker, "utf8").length !== 0;
+    } catch (err) {
+      // A missing marker is normal; an unreadable marker must not activate plaintext.
+      tlsRequired = (err as NodeJS.ErrnoException).code !== "ENOENT";
+    }
+  }
+  if (tlsRequired && !LOOPBACK_HOSTS.has(listenHost)) {
+    throw new HayzenRpcError(
+      "Conflict",
+      "Secure pairing requires the primary server to stay loopback-only.",
+    );
+  }
   /** Open sockets per paired device so revocation or disabling LAN disconnects them immediately. */
   const deviceSockets = new Map<string, Set<WebSocket>>();
   /** Sockets whose device was revoked, rotated or cut off: no further frames are dispatched while the close handshake runs. */
@@ -218,7 +259,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
   type ListenerSurface = "loopback" | "lan";
 
   let boundPort = 0;
-  let lanServer: Server | null = null;
+  let lanServer: Server | HttpsServer | null = null;
+  let tlsTarget: Omit<LanTarget, "url"> | null = null;
+  let lanTransportError: string | null = null;
   let lanBoundPort = 0;
   let lanTransition: Promise<void> = Promise.resolve();
 
@@ -250,10 +293,22 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return list;
   };
 
+  const secureLanUrl = () =>
+    tlsTarget && lanBoundPort ? new URL(`https://${tlsTarget.address}:${lanBoundPort}`) : null;
+
+  const matchesSecureAuthority = (req: IncomingMessage): boolean => {
+    const lan = secureLanUrl();
+    return lan !== null && req.headers.host?.toLowerCase() === lan.host;
+  };
+
   const rankedLanTargets = (): LanTarget[] => {
     if (!lanActive()) return [];
     const port = activeLanPort();
     if (!port) return [];
+    if (tlsRequired) {
+      const url = secureLanUrl();
+      return tlsTarget && url ? [{ ...tlsTarget, url: url.origin }] : [];
+    }
     if (lanServer || listenHost === "0.0.0.0" || listenHost === "::") {
       return getLanAddresses().map((entry) => ({
         ...entry,
@@ -306,8 +361,13 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     return lanUrls().some((u) => u === `http://${host}`);
   };
 
-  const isTrustedBrowserOrigin = (origin: string, req: IncomingMessage): boolean =>
-    allowedOrigins.has(origin) || isOwnServerOrigin(origin, req);
+  const isTrustedBrowserOrigin = (origin: string, req: IncomingMessage): boolean => {
+    if (req.socket instanceof TLSSocket) {
+      const lan = secureLanUrl();
+      return matchesSecureAuthority(req) && origin === lan?.origin;
+    }
+    return allowedOrigins.has(origin) || isOwnServerOrigin(origin, req);
+  };
 
   const corsHeadersFor = (req: IncomingMessage): OutgoingHttpHeaders => {
     const origin = req.headers.origin;
@@ -316,7 +376,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       : {};
   };
 
-  const listenOn = (srv: Server, port: number, host: string): Promise<number> =>
+  const listenOn = (srv: Server | HttpsServer, port: number, host: string): Promise<number> =>
     new Promise<number>((resolve, reject) => {
       const onError = (err: Error) => {
         srv.off("listening", onListening);
@@ -334,9 +394,44 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
   const startLanListener = async (): Promise<void> => {
     if (lanServer || !LOOPBACK_HOSTS.has(listenHost)) return;
+    const preferred = deps.lanPort ?? DEFAULT_LAN_PORT;
+    if (tlsRequired) {
+      try {
+        if (!deps.companionTls) throw new Error(COMPANION_TLS_SETUP_ERROR);
+        const tls = loadCompanionTls(deps.companionTls);
+        const srv = createHttpsServer(tls.options, (req, res) => {
+          if (!matchesSecureAuthority(req)) {
+            res.writeHead(421).end();
+            return;
+          }
+          handleHttpRequest(req, res, "lan");
+        });
+        srv.on("upgrade", (req, socket, head) => {
+          if (!matchesSecureAuthority(req)) {
+            socket.destroy();
+            return;
+          }
+          handleUpgrade(req, socket, head, "lan");
+        });
+        try {
+          lanBoundPort = await listenOn(srv, preferred, tls.bindAddress);
+        } catch {
+          throw new Error(TLS_PAIRING_LISTEN_ERROR);
+        }
+        tlsTarget = { address: tls.hostname, label: "Secure Wi-Fi", kind: "other" };
+        lanServer = srv;
+        lanTransportError = null;
+      } catch (err) {
+        lanTransportError =
+          err instanceof Error && err.message === TLS_PAIRING_LISTEN_ERROR
+            ? TLS_PAIRING_LISTEN_ERROR
+            : COMPANION_TLS_SETUP_ERROR;
+        throw new HayzenRpcError("Unavailable", lanTransportError);
+      }
+      return;
+    }
     const srv = createHttpServer((req, res) => handleHttpRequest(req, res, "lan"));
     srv.on("upgrade", (req, socket, head) => handleUpgrade(req, socket, head, "lan"));
-    const preferred = deps.lanPort ?? DEFAULT_LAN_PORT;
     try {
       lanBoundPort = await listenOn(srv, preferred, "0.0.0.0");
       lanServer = srv;
@@ -361,19 +456,43 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     const srv = lanServer;
     lanServer = null;
     lanBoundPort = 0;
+    tlsTarget = null;
     if (!srv) return;
     srv.closeAllConnections?.();
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   };
 
+  const saveLanMarker = (value: string): void => {
+    if (!lanMarker || !deps.dataDir) return;
+    mkdirSync(deps.dataDir, { recursive: true });
+    const temp = `${lanMarker}.${randomBytes(8).toString("hex")}.tmp`;
+    try {
+      writeFileSync(temp, value, { encoding: "utf8", mode: 0o600, flag: "wx" });
+      renameSync(temp, lanMarker);
+    } finally {
+      rmSync(temp, { force: true });
+    }
+  };
+
+  const enableLan = async (): Promise<void> => {
+    if (tlsRequired) {
+      try {
+        // Record HTTPS-only intent before binding, including a failed configuration attempt.
+        saveLanMarker(TLS_PAIRING_MARKER);
+      } catch {
+        lanTransportError =
+          "Secure pairing is off. Hayzen could not save its local pairing preference.";
+        throw new HayzenRpcError("Unavailable", lanTransportError);
+      }
+    }
+    await startLanListener();
+    if (!tlsRequired) saveLanMarker("");
+  };
+
   const setLanEnabled = (enabled: boolean): Promise<void> => {
     const next = lanTransition.then(async () => {
       if (enabled) {
-        await startLanListener();
-        if (deps.dataDir) {
-          mkdirSync(deps.dataDir, { recursive: true });
-          writeFileSync(join(deps.dataDir, LAN_MARKER_FILE), "", { encoding: "utf8", mode: 0o600 });
-        }
+        await enableLan();
       } else {
         if (!LOOPBACK_HOSTS.has(listenHost)) {
           throw new HayzenRpcError(
@@ -382,9 +501,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
           );
         }
         await stopLanListener(true);
-        if (deps.dataDir) {
-          rmSync(join(deps.dataDir, LAN_MARKER_FILE), { force: true });
-        }
+        if (lanMarker) rmSync(lanMarker, { force: true });
+        tlsRequired = deps.companionTls !== undefined;
+        lanTransportError = null;
       }
     });
     lanTransition = next.catch(() => undefined);
@@ -395,6 +514,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     const targets = rankedLanTargets();
     return {
       lanEnabled: lanActive(),
+      lanTransport: tlsRequired ? "https" : "http",
+      lanTransportError,
       lanPort: activeLanPort() || null,
       lanUrls: targets.map((t) => t.url),
       lanTargets: targets,
@@ -477,6 +598,12 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         }
         case "POST /pair/grant": {
           requireDesktop();
+          if (tlsRequired && !tlsTarget) {
+            throw new HayzenRpcError(
+              "Unavailable",
+              lanTransportError ?? "Turn on secure pairing in Settings first.",
+            );
+          }
           const grant = pairing.createPairingGrant();
           const targets = rankedLanTargets();
           const urls = targets.map((t) => t.url);
@@ -608,14 +735,16 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         res.end(JSON.stringify({ error: "Forbidden origin" }));
         return;
       }
-      if (!authenticateFor(surface, presentedTokenOf(req, url))) {
+      const filePrincipal = authenticateFor(surface, presentedTokenOf(req, url));
+      if (!filePrincipal) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
       const sha256 = url.pathname.slice("/files/".length).trim();
       const corsOrigin = trustedOrigin ? origin : undefined;
-      const cached = blobMetaCache.get(sha256);
+      const cacheKey = filePrincipal.kind + ":" + sha256;
+      const cached = blobMetaCache.get(cacheKey);
       if (cached) {
         serveBlobHttpRange(req, res, cached.blobPath, cached.mimeType, corsOrigin, cached.size);
         return;
@@ -629,6 +758,11 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       const reqEpoch = cacheEpoch;
       void deps.store
         .getMaterialBySha256(sha256)
+        .then(
+          (mat) =>
+            mat ??
+            (filePrincipal.kind === "desktop" ? deps.store.archivedBlobReference(sha256) : null),
+        )
         .then((mat) => {
           if (!mat) {
             res.writeHead(404);
@@ -640,7 +774,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
             size = statSync(blobPath).size;
             if (reqEpoch === cacheEpoch) {
               if (blobMetaCache.size >= 128) blobMetaCache.clear();
-              blobMetaCache.set(sha256, { blobPath, mimeType: mat.mimeType, size });
+              blobMetaCache.set(cacheKey, { blobPath, mimeType: mat.mimeType, size });
             }
           } catch {
             // Serve path will return 404 if file disappeared
@@ -669,7 +803,8 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     maxPayload: 28 * 1024 * 1024,
   });
 
-  // One cancellable background PDF prefetch per server instance; stopped on disconnect, demo load, wipe, close, or re-sync.
+  // One cancellable background run (opt-in LMS refresh, then PDF prefetch) per server instance;
+  // stopped on sign-in, disconnect, demo load, wipe, close, or a manual sync.
   let activePrefetch: { controller: AbortController; done: Promise<void> } | null = null;
   const cancelPrefetch = (): Promise<void> => {
     const cur = activePrefetch;
@@ -677,9 +812,9 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     cur.controller.abort();
     return cur.done;
   };
-  const schedulePrefetch = (requested: UniversityId | undefined): void => {
-    const { store, bridge, dataDir } = deps;
-    if (!dataDir) return;
+  const schedulePrefetch = (requested: UniversityId | undefined, refresh = false): void => {
+    const { store, bridge, dataDir, brightspace } = deps;
+    if (!dataDir && !refresh) return;
     const prev = cancelPrefetch();
     const controller = new AbortController();
     const run: { controller: AbortController; done: Promise<void> } = {
@@ -692,7 +827,13 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
       try {
         const universityId = requested ?? (await store.getSettings()).universityId;
         if (controller.signal.aborted) return;
-        await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
+        if (refresh) {
+          const sync = () => brightspace.syncNow(universityId, controller.signal);
+          await (brightspace.runExclusiveOperation?.(sync) ?? sync());
+        }
+        if (dataDir && isBrightspaceLms(getUniversity(universityId))) {
+          await prefetchBrightspacePdfs(dataDir, store, bridge, universityId, controller.signal);
+        }
       } catch {
         // Prefetch is a bonus; any file can still be downloaded on open.
       } finally {
@@ -1059,6 +1200,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
         const started = performance.now();
         const result = await dispatchUnary(methodName, input, {
           deps,
+          principal,
           boundPort,
           getOrCreateMcpToken,
           pairing,
@@ -1106,8 +1248,24 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
 
   boundPort = await listenOn(httpServer, deps.port ?? 0, listenHost);
   if (deps.lanEnabled && LOOPBACK_HOSTS.has(listenHost)) {
-    await startLanListener();
+    if (tlsRequired) {
+      // Keep the desktop and Settings reachable if the configured TLS listener cannot start.
+      await enableLan().catch(() => undefined);
+    } else {
+      await startLanListener();
+    }
   }
+
+  const backgroundSync = deps.bridge
+    ? createBackgroundSync({
+        store: deps.store,
+        reconcile: () => deps.brightspace.reconcileSessionState(),
+        refresh: () => {
+          schedulePrefetch(undefined, true);
+          return activePrefetch?.done ?? Promise.resolve();
+        },
+      })
+    : undefined;
 
   const httpUrl = `http://127.0.0.1:${boundPort}`;
   const wsUrl = `ws://127.0.0.1:${boundPort}/rpc`;
@@ -1121,6 +1279,7 @@ export async function startRpcServer(deps: RpcServerDeps): Promise<StartedRpcSer
     getLanPort: () => activeLanPort() || null,
     isLanEnabled: lanActive,
     async close() {
+      backgroundSync?.close();
       unsubCache();
       blobMetaCache.clear();
       await cancelPrefetch();
@@ -1140,6 +1299,7 @@ async function dispatchUnary(
   input: Record<string, unknown>,
   ctx: {
     readonly deps: RpcServerDeps;
+    readonly principal: Principal;
     readonly boundPort: number;
     readonly getOrCreateMcpToken: () => Promise<string>;
     readonly pairing: PairingService;
@@ -1151,6 +1311,15 @@ async function dispatchUnary(
   },
 ): Promise<unknown> {
   const { store, secrets, brightspace, classroom, bridge, ai, version } = ctx.deps;
+  const offlineBinding = async () => {
+    if (ctx.principal.kind !== "device")
+      throw new HayzenRpcError("Unauthorized", "Pin offline notebooks from a paired companion.");
+    const workspace = await store.offlineWorkspaceGeneration();
+    const binding = createHash("sha256")
+      .update(JSON.stringify([workspace, ctx.principal.device.deviceId]))
+      .digest("hex");
+    return binding;
+  };
 
   switch (method) {
     case "server.hello":
@@ -1165,6 +1334,16 @@ async function dispatchUnary(
         },
       };
 
+    case "terms.list":
+      return store.listArchivedTerms();
+    case "terms.study":
+      return store.getArchivedStudy(input.termId as string);
+    case "terms.page":
+      return store.getArchivedPage(input as never);
+    case "terms.read": {
+      const sem = await store.getArchivedSemester(input.termId as string);
+      return { ...sem, sources: sem.sources.map(({ fullText: _unused, ...rest }) => rest) };
+    }
     case "semester.get": {
       const semester = await store.getSemester();
       ctx.deps.analytics?.campuses(semester.origin, semester.connections);
@@ -1270,6 +1449,7 @@ async function dispatchUnary(
     case "brightspace.status":
       return brightspace.status();
     case "brightspace.connect":
+      await ctx.cancelPrefetch();
       return brightspace.connect(
         input.universityId as never,
         input.platform as ConnectionProvider | undefined,
@@ -1480,12 +1660,14 @@ async function dispatchUnary(
       );
     case "materials.search":
       return store.searchMaterials(input as never);
+    case "materials.searchByMeaning":
+      return searchMaterialsByMeaning(store, input as never);
     case "materials.delete": {
       const existing = await store.getMaterial(input.id as never);
       const deleted = await store.deleteMaterial(input.id as never);
       if (deleted && existing?.sha256 && ctx.deps.dataDir) {
         const stillReferenced = await store.getMaterialBySha256(existing.sha256);
-        if (!stillReferenced) {
+        if (!stillReferenced && !(await store.archivedBlobReference(existing.sha256))) {
           const blobPath = resolveBlobPath(ctx.deps.dataDir, existing.sha256);
           if (blobPath) {
             try {
@@ -1499,10 +1681,35 @@ async function dispatchUnary(
       return { deleted };
     }
 
+    case "lectureAudio.status":
+      return store.getLectureAudioStatus(input.materialId as never);
+    case "lectureAudio.save":
+      return store.saveLectureAudio(input as never);
+    case "lectureAudio.playback":
+      return store.getLectureAudioPlayback(input.materialId as never, input.id as string);
+    case "lectureAudio.delete":
+      return store.deleteLectureAudio(input.materialId as never, input.id as string);
+
     case "notebooks.create":
       return createNotebook(store, input as never);
     case "notebooks.update":
       return updateNotebook(store, input as never);
+    case "notebooks.offlineBinding":
+      return { binding: await offlineBinding() };
+    case "notebooks.offlineSnapshot":
+      return {
+        binding: await offlineBinding(),
+        notebook: await store.offlineNotebookSnapshot(input.id as never),
+      };
+    case "notebooks.replayOfflineInk": {
+      if (input.binding !== (await offlineBinding()))
+        throw new HayzenRpcError("Conflict", "This draft belongs to a different paired workspace.");
+      return store.replayOfflineInk(input as never);
+    }
+    case "notebooks.pages.snapshot":
+      return store.snapshotNotebook(input as never);
+    case "notebooks.pages.edit":
+      return store.editNotebookPage(input as never);
     case "notebooks.delete":
       return { deleted: await deleteNotebook(store, input.id as never) };
     case "folders.list":

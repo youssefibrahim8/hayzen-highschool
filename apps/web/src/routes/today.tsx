@@ -1,4 +1,4 @@
-import type { Assessment, Course, IsoDate } from "@hayzen/contracts";
+import type { Assessment, Course, IsoDate, Task } from "@hayzen/contracts";
 import {
   addCalendarDays,
   buildDayTimeline,
@@ -13,7 +13,14 @@ import {
   type RankedAssessment,
 } from "@hayzen/core";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, CircleCheck, ExternalLink, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  ExternalLink,
+  Sparkles,
+} from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   CourseTag,
@@ -204,8 +211,8 @@ function OpenOnLmsButton({ assessment }: { readonly assessment: Assessment }) {
     <button
       type="button"
       onClick={() => openExternal(assessment.url)}
-      aria-label={`Open “${assessment.title}” on Brightspace`}
-      title="Submit on Brightspace. Hayzen sees it on the next sync."
+      aria-label={`Open “${assessment.title}” in the LMS`}
+      title="Submit in your LMS. Hayzen sees it on the next sync."
       className="grid size-6 flex-none cursor-pointer place-items-center rounded-full text-fg-subtle transition-[opacity,color] hover:bg-hover hover:text-brand-ink focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
     >
       <ExternalLink size={14} />
@@ -262,6 +269,7 @@ function DeadlineRow({ item }: { readonly item: RankedAssessment }) {
         <Link
           to="/courses/$courseId"
           params={{ courseId: a.courseId }}
+          title={a.title}
           className="block truncate text-[0.8125rem] font-medium hover:text-brand-ink"
         >
           {a.title}
@@ -459,24 +467,32 @@ function ComingUpMargin({ after }: { readonly after: string }) {
             <span className="nums w-12 flex-none pt-px text-[0.75rem] text-fg-muted">
               {formatDay(it.date, { month: "short", day: "numeric" })}
             </span>
-            <div className="min-w-0 text-[0.8125rem]">
-              <div className="flex min-w-0 items-center gap-1.5">
+            <div className="min-w-0 flex-1 text-[0.8125rem]">
+              {it.courseId ? (
+                <Link
+                  to="/courses/$courseId"
+                  params={{ courseId: it.courseId }}
+                  title={it.title}
+                  className="line-clamp-2 break-words font-medium leading-snug hover:text-brand-ink"
+                >
+                  {it.title}
+                </Link>
+              ) : (
+                <span
+                  title={it.title}
+                  className="line-clamp-2 break-words font-medium leading-snug"
+                >
+                  {it.title}
+                </span>
+              )}
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <CourseTag course={it.course} code={it.code} className="flex-none" />
-                {it.courseId ? (
-                  <Link
-                    to="/courses/$courseId"
-                    params={{ courseId: it.courseId }}
-                    className="truncate font-medium hover:text-brand-ink"
-                  >
-                    {it.title}
-                  </Link>
-                ) : (
-                  <span className="truncate font-medium">{it.title}</span>
+                {it.detail && (
+                  <span className="nums text-[0.75rem] text-fg-muted" title={it.detail}>
+                    {it.detail}
+                  </span>
                 )}
               </div>
-              {it.detail && (
-                <p className="nums mt-0.5 truncate text-[0.75rem] text-fg-muted">{it.detail}</p>
-              )}
             </div>
           </li>
         ))}
@@ -485,56 +501,133 @@ function ComingUpMargin({ after }: { readonly after: string }) {
   );
 }
 
-/** The student's own to-dos, one line each. Adding goes through the global Add menu. */
-function YourTasks() {
-  const semester = useSemester();
-  const { mutate } = useHayzen();
-  const now = useNow();
-  const open = semester.tasks
+/** Split tasks into open (due soonest first) and completed (most recently completed first). */
+export function partitionTasks(tasks: ReadonlyArray<Task>): {
+  readonly open: Task[];
+  readonly done: Task[];
+} {
+  const open = tasks
     .filter((t) => !t.done)
     .sort(
       (a, b) =>
         (a.due ? dueSortKeyMs(a.due) : Infinity) - (b.due ? dueSortKeyMs(b.due) : Infinity) ||
         Date.parse(a.createdAt) - Date.parse(b.createdAt),
     );
-  if (open.length === 0) return null;
+  const done = tasks
+    .filter((t) => t.done)
+    .sort(
+      (a, b) => Date.parse(b.completedAt ?? b.createdAt) - Date.parse(a.completedAt ?? a.createdAt),
+    );
+  return { open, done };
+}
+
+/** The student's own to-dos, with click-to-edit and a collapsible Completed list. */
+function YourTasks() {
+  const semester = useSemester();
+  const { mutate } = useHayzen();
+  const { setAddDialog } = useUi();
+  const now = useNow();
+  const [showAllOpen, setShowAllOpen] = useState(false);
+  const [showDone, setShowDone] = useState(false);
+  const { open, done } = useMemo(() => partitionTasks(semester.tasks), [semester.tasks]);
+  if (open.length === 0 && done.length === 0) return null;
+
+  const toggle = (t: Task, nextDone: boolean) => {
+    void mutate("task.toggle", { id: t.id, done: nextDone })
+      .then(() =>
+        toast({
+          message: nextDone ? `Done: “${t.title}”` : `Reopened “${t.title}”`,
+          action: {
+            label: "Undo",
+            run: () => mutate("task.toggle", { id: t.id, done: !nextDone }),
+          },
+        }),
+      )
+      .catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }));
+  };
+
+  const visibleOpen = showAllOpen ? open : open.slice(0, 6);
+
   return (
     <section className="mb-7">
       <h2 className={MARGIN_LABEL}>Your tasks</h2>
-      <ul className="space-y-1">
-        {open.slice(0, 6).map((t) => (
-          <li key={t.id} className="flex items-start gap-2 py-0.5 text-[0.8125rem]">
-            <input
-              type="checkbox"
-              aria-label={`Mark “${t.title}” done`}
-              className="mt-[3px] flex-none"
-              onChange={() =>
-                void mutate("task.toggle", { id: t.id, done: true })
-                  .then(() =>
-                    toast({
-                      message: `Done: “${t.title}”`,
-                      action: {
-                        label: "Undo",
-                        run: () => mutate("task.toggle", { id: t.id, done: false }),
-                      },
-                    }),
-                  )
-                  .catch((e: unknown) => toast({ message: errorMessage(e), tone: "error" }))
-              }
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">{t.title}</span>
-              {t.due && (
-                <span className="nums text-[0.75rem] text-fg-muted">
-                  {dueLabel(t.due, now, t.due.tz)}
-                </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {visibleOpen.length > 0 && (
+        <ul className="space-y-1">
+          {visibleOpen.map((t) => (
+            <li key={t.id} className="flex items-start gap-2 py-0.5 text-[0.8125rem]">
+              <input
+                type="checkbox"
+                checked={false}
+                aria-label={`Mark “${t.title}” done`}
+                className="mt-[3px] flex-none"
+                onChange={() => toggle(t, true)}
+              />
+              <button
+                type="button"
+                onClick={() => setAddDialog({ kind: "task", taskId: t.id })}
+                title={t.title}
+                className="min-w-0 flex-1 cursor-pointer rounded-xs text-left hover:text-brand-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="line-clamp-2 break-words leading-snug">{t.title}</span>
+                {t.due && (
+                  <span className="nums block text-[0.75rem] text-fg-muted">
+                    {dueLabel(t.due, now, t.due.tz)}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {open.length > 6 && (
-        <p className="mt-1 text-[0.75rem] text-fg-subtle">and {open.length - 6} more</p>
+        <button
+          type="button"
+          onClick={() => setShowAllOpen((v) => !v)}
+          className="mt-1 cursor-pointer text-[0.75rem] text-fg-subtle hover:text-fg"
+        >
+          {showAllOpen ? "Show fewer" : `Show ${open.length - 6} more`}
+        </button>
+      )}
+      {done.length > 0 && (
+        <div className={cx(visibleOpen.length > 0 && "mt-2")}>
+          <button
+            type="button"
+            aria-expanded={showDone}
+            onClick={() => setShowDone((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1 text-[0.75rem] text-fg-subtle hover:text-fg"
+          >
+            {showDone ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            <span>Completed ({done.length})</span>
+          </button>
+          {showDone && (
+            <ul className="mt-1.5 space-y-1">
+              {done.map((t) => (
+                <li
+                  key={t.id}
+                  className="flex items-start gap-2 py-0.5 text-[0.8125rem] text-fg-muted"
+                >
+                  <input
+                    type="checkbox"
+                    checked
+                    aria-label={`Reopen “${t.title}”`}
+                    className="mt-[3px] flex-none"
+                    onChange={() => toggle(t, false)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setAddDialog({ kind: "task", taskId: t.id })}
+                    title={t.title}
+                    className="min-w-0 flex-1 cursor-pointer rounded-xs text-left hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="line-clamp-2 break-words leading-snug line-through">
+                      {t.title}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </section>
   );
@@ -586,6 +679,7 @@ function AskLine() {
     <div className="sticky bottom-0 -mx-1 mt-4 bg-gradient-to-t xl:col-start-1 from-bg via-bg to-transparent px-1 pb-4 pt-6">
       <button
         type="button"
+        data-focus-fallback
         onClick={() => setPaletteOpen(true)}
         className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left text-[0.875rem] text-fg-subtle shadow-xs/5 transition-colors hover:border-line-strong hover:text-fg-muted"
       >
@@ -931,7 +1025,7 @@ export default function TodayPage() {
     semester.courses.length === 0 &&
     semester.meetings.length === 0 &&
     (semester.exams ?? []).length === 0 &&
-    !semester.tasks.some((t) => !t.done);
+    semester.tasks.length === 0;
 
   if (isEmpty) {
     return (
@@ -960,7 +1054,7 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="enter grid gap-x-12 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="enter grid gap-x-10 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">
         <Lead
           lead={lead}

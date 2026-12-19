@@ -1,0 +1,64 @@
+/* Keep a readable, solid foreground unless both motion and text clipping are available. */
+.ask-activity > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ask-activity[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.ask-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset: 1.125rem auto -0.125rem 0.375rem;
+  border-left: 1px solid var(--line-strong);
+}
+
+@keyframes ask-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  82%,
+  100% {
+    background-position: 0% 0;
+  }
+}
+
+@keyframes ask-breathe {
+  50% {
+    transform: scale(0.8);
+    opacity: 0.65;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) and (prefers-contrast: no-preference) {
+  html:not([data-calm="true"], [data-contrast="more"]) {
+    @supports (background-clip: text) {
+      & .ask-sweep {
+        background: linear-gradient(
+          105deg,
+          var(--fg-muted) 36%,
+          var(--fg) 48%,
+          var(--brand-ink) 52%,
+          var(--fg-muted) 64%
+        );
+        background-size: 270% 100%;
+        background-clip: text;
+        color: transparent;
+        animation: ask-sweep 2.1s linear infinite;
+      }
+    }
+
+    & .ask-activity > summary > svg {
+      transition: transform 160ms ease-out;
+    }
+
+    & .ask-activity[open] .ask-step {
+      animation: hz-fade-up 160ms ease-out both;
+    }
+
+    & .ask-pending {
+      animation: ask-breathe 1.35s ease-in-out infinite;
+    }
+  }
+}

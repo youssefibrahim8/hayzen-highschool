@@ -29,7 +29,10 @@ const rootRoute = createRootRoute({ component: AppShell });
 const todayRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: assistantSearch,
+  validateSearch: (s: Record<string, unknown>) => ({
+    ...assistantSearch(s),
+    ...(s.tour === true || s.tour === "true" ? { tour: true } : {}),
+  }),
   beforeLoad: ({ search }) => {
     if (search.thread || search.q) throw redirect({ to: "/ask", search });
   },

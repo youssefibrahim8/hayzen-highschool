@@ -15,13 +15,14 @@ import {
   evaluateCourseGrades,
   getLocalParts,
   getUniversity,
+  lmsName,
   isSubmittedLate,
   MATERIAL_CATEGORY_ORDER,
   organizeCourseMaterials,
   universityLetterGrade,
   type MaterialCategory,
 } from "@hayzen/core";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Ban,
@@ -45,9 +46,10 @@ import {
   Undo2,
   User,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { isManualAssessment } from "~/components/AddDialogs";
 import { EmptyNote, InlineError, PageHeader, Section, SourceChip } from "~/components/bits";
+import { useAttachToAi } from "~/components/chat/ComposerContextChips";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Slider } from "~/components/controls";
 import { Badge } from "~/components/ui/badge";
@@ -83,9 +85,23 @@ import {
   useGroupOpenState,
   useMaterialGroupMode,
 } from "~/components/sideview/MaterialRow";
-import { courseContextItem, setDragContext } from "~/lib/studyContext";
+import { courseContextItem, MAX_CONTEXT_ITEMS, setDragContext } from "~/lib/studyContext";
 import { toast } from "~/lib/toast";
 import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
+
+/** Validate an inline percentage cell draft against 0..max (blank clears the value). */
+export function validateNumberCell(
+  draft: string,
+  max: number,
+):
+  | { readonly ok: true; readonly value: number | null }
+  | { readonly ok: false; readonly message: string } {
+  const parsed = parseScoreInput(draft);
+  if (parsed === "invalid" || (parsed !== null && parsed > max)) {
+    return { ok: false, message: `Enter 0–${max}%` };
+  }
+  return { ok: true, value: parsed };
+}
 
 // ── Inline numeric cell: commit on Enter/blur, Escape reverts ────────────────
 function NumberCell(props: {
@@ -96,25 +112,26 @@ function NumberCell(props: {
   readonly disabled?: boolean;
   readonly placeholder?: string;
 }) {
+  const errorId = useId();
   const [draft, setDraft] = useState(props.value === null ? "" : String(props.value));
-  const [invalid, setInvalid] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     setDraft(props.value === null ? "" : String(props.value));
-    setInvalid(false);
+    setError(null);
   }, [props.value]);
 
   const commit = async () => {
-    const parsed = parseScoreInput(draft);
-    if (parsed === "invalid" || (parsed !== null && parsed > props.max)) {
-      setInvalid(true);
+    const check = validateNumberCell(draft, props.max);
+    if (!check.ok) {
+      setError(check.message);
       return;
     }
-    setInvalid(false);
-    if (parsed === props.value) return;
+    setError(null);
+    if (check.value === props.value) return;
     setSaving(true);
     try {
-      await props.onCommit(parsed);
+      await props.onCommit(check.value);
     } catch {
       setDraft(props.value === null ? "" : String(props.value));
     } finally {
@@ -130,25 +147,36 @@ function NumberCell(props: {
     );
   }
   return (
-    <span className="relative inline-flex items-center">
-      <input
-        className={cx("cell-input pr-4", saving && "opacity-60")}
-        inputMode="decimal"
-        aria-label={props.label}
-        aria-invalid={invalid}
-        value={draft}
-        placeholder={props.placeholder ?? "—"}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => void commit()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") {
-            setDraft(props.value === null ? "" : String(props.value));
-            setInvalid(false);
-          }
-        }}
-      />
-      <span className="pointer-events-none absolute right-1.5 text-xs text-fg-subtle">%</span>
+    <span className="inline-flex flex-col items-end">
+      <span className="relative inline-flex items-center">
+        <input
+          className={cx("cell-input pr-4", saving && "opacity-60")}
+          inputMode="decimal"
+          aria-label={props.label}
+          aria-invalid={error !== null}
+          aria-describedby={error ? errorId : undefined}
+          value={draft}
+          placeholder={props.placeholder ?? "—"}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (error) setError(null);
+          }}
+          onBlur={() => void commit()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") {
+              setDraft(props.value === null ? "" : String(props.value));
+              setError(null);
+            }
+          }}
+        />
+        <span className="pointer-events-none absolute right-1.5 text-xs text-fg-subtle">%</span>
+      </span>
+      {error && (
+        <span id={errorId} role="alert" className="mt-0.5 text-[0.68rem] leading-tight text-bad">
+          {error}
+        </span>
+      )}
     </span>
   );
 }
@@ -195,8 +223,27 @@ function FilterChips<T extends string>(props: {
   );
 }
 
+/** Payload to recreate a deleted manual assessment on Undo. */
+export function assessmentRestoreInput(a: Assessment) {
+  return {
+    courseId: a.courseId,
+    title: a.title,
+    kind: a.kind,
+    weight: a.weight,
+    ...(a.categoryId ? { categoryId: a.categoryId } : {}),
+    ...(a.due ? { due: a.due } : {}),
+    ...(a.notes ? { notes: a.notes } : {}),
+  };
+}
+
 // ── Row actions: everything a student does to one assessment ──────────────────
-function AssessmentActions({ a }: { readonly a: Assessment }) {
+function AssessmentActions({
+  a,
+  demo = false,
+}: {
+  readonly a: Assessment;
+  readonly demo?: boolean;
+}) {
   const { mutate } = useHayzen();
   const { setAddDialog } = useUi();
   const setState = async (state: AssessmentState, message: string) => {
@@ -222,14 +269,7 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
         action: {
           label: "Undo",
           run: async () => {
-            const restored = await mutate("assessment.create", {
-              courseId: a.courseId,
-              title: a.title,
-              kind: a.kind,
-              weight: a.weight,
-              ...(a.due ? { due: a.due } : {}),
-              ...(a.notes ? { notes: a.notes } : {}),
-            });
+            const restored = await mutate("assessment.create", assessmentRestoreInput(a));
             // Create starts every item fresh; put back the score and status the student had entered.
             if (a.score !== null || a.state !== "upcoming") {
               await mutate("assessment.update", {
@@ -264,7 +304,7 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
         <MenuItem onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}>
           <Pencil /> Edit…
         </MenuItem>
-        {a.url && (
+        {!demo && a.url && (
           <MenuItem onClick={() => openExternal(a.url)}>
             <ExternalLink /> Open on Brightspace
           </MenuItem>
@@ -304,12 +344,19 @@ function AssessmentActions({ a }: { readonly a: Assessment }) {
 }
 
 /** Unread Brightspace feedback, discussion posts, and unattempted quizzes, each opening the right Brightspace page. */
-function LmsUpdates({ course }: { readonly course: Course }) {
+export function LmsUpdates({
+  course,
+  demo = false,
+}: {
+  readonly course: Course;
+  readonly demo?: boolean;
+}) {
   const u = course.lmsUpdates;
   const unattemptedQuizzes = u?.unattemptedQuizzes ?? 0;
   if (!u || (u.unreadFeedback === 0 && u.unreadDiscussions === 0 && unattemptedQuizzes === 0))
     return null;
-  const origin = getUniversity(course.universityId).brightspaceOrigin;
+  const origin = getUniversity(course.universityId).brightspaceOrigin ?? "";
+  const canOpen = !demo && Boolean(origin);
   const org = course.brightspaceOrgId ? encodeURIComponent(course.brightspaceOrgId) : null;
   const feedbackUrl = org
     ? `${origin}/d2l/lms/dropbox/user/folders_list.d2l?ou=${org}`
@@ -319,54 +366,82 @@ function LmsUpdates({ course }: { readonly course: Course }) {
     ? brightspaceQuizzesListUrl(origin, course.brightspaceOrgId)
     : `${origin}/d2l/home`;
   const link = "inline-flex cursor-pointer items-center gap-1 text-brand-ink hover:underline";
+  const staticChip = "inline-flex items-center gap-1 text-fg-muted";
+  const sampleTitle = "Sample data. Connect your university to open Brightspace.";
+  const item = (key: string, url: string, title: string, content: ReactNode) =>
+    canOpen ? (
+      <button
+        key={key}
+        type="button"
+        className={link}
+        onClick={() => openExternal(url)}
+        title={title}
+      >
+        {content}
+      </button>
+    ) : (
+      <span key={key} className={staticChip} title={demo ? sampleTitle : undefined}>
+        {content}
+      </span>
+    );
   return (
     <>
-      {u.unreadFeedback > 0 && (
-        <button
-          type="button"
-          className={link}
-          onClick={() => openExternal(feedbackUrl)}
-          title="Open assignment feedback on Brightspace"
-        >
-          <MessageSquareText size={13} /> {u.unreadFeedback} new feedback
-        </button>
-      )}
-      {u.unreadDiscussions > 0 && (
-        <button
-          type="button"
-          className={link}
-          onClick={() => openExternal(discussionsUrl)}
-          title="Open discussions on Brightspace"
-        >
-          {u.unreadDiscussions} unread {u.unreadDiscussions === 1 ? "post" : "posts"}
-        </button>
-      )}
-      {unattemptedQuizzes > 0 && (
-        <button
-          type="button"
-          className={link}
-          onClick={() => openExternal(quizzesUrl)}
-          title="Open quizzes on Brightspace"
-        >
-          {unattemptedQuizzes} unattempted {unattemptedQuizzes === 1 ? "quiz" : "quizzes"}
-        </button>
-      )}
+      {u.unreadFeedback > 0 &&
+        item(
+          "feedback",
+          feedbackUrl,
+          "Open assignment feedback on Brightspace",
+          <>
+            <MessageSquareText size={13} /> {u.unreadFeedback} new feedback
+          </>,
+        )}
+      {u.unreadDiscussions > 0 &&
+        item(
+          "discussions",
+          discussionsUrl,
+          "Open discussions on Brightspace",
+          <>
+            {u.unreadDiscussions} unread {u.unreadDiscussions === 1 ? "post" : "posts"}
+          </>,
+        )}
+      {unattemptedQuizzes > 0 &&
+        item(
+          "quizzes",
+          quizzesUrl,
+          "Open quizzes on Brightspace",
+          <>
+            {unattemptedQuizzes} unattempted {unattemptedQuizzes === 1 ? "quiz" : "quizzes"}
+          </>,
+        )}
     </>
   );
 }
 
 /** The course's Brightspace home page, when the sync knows its org unit. */
-function BrightspaceHomeLink({ course }: { readonly course: Course }) {
-  if (!course.brightspaceOrgId) return null;
-  const url = `${getUniversity(course.universityId).brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`;
+function LmsHomeLink({
+  course,
+  demo = false,
+}: {
+  readonly course: Course;
+  readonly demo?: boolean;
+}) {
+  const uni = getUniversity(course.universityId);
+  const { brightspaceOrigin } = uni;
+  const url =
+    course.lmsUrl ??
+    (course.brightspaceOrgId && brightspaceOrigin
+      ? `${brightspaceOrigin}/d2l/home/${encodeURIComponent(course.brightspaceOrgId)}`
+      : null);
+  if (demo || !url) return null;
+  const label = lmsName(uni);
   return (
     <button
       type="button"
       className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
       onClick={() => openExternal(url)}
-      title={`Open ${course.code} on Brightspace`}
+      title={`Open ${course.code} on ${label}`}
     >
-      <ExternalLink size={13} /> Brightspace
+      <ExternalLink size={13} /> {label}
     </button>
   );
 }
@@ -460,6 +535,7 @@ function AssessmentTable(props: {
   readonly effectiveWeights: Readonly<Record<string, number>>;
   readonly droppedIds: ReadonlySet<string>;
   readonly categoryMode: boolean;
+  readonly demo: boolean;
   readonly onError: (message: string) => void;
   /** Lets the student fold a long secondary list away behind its header. */
   readonly collapsible?: boolean;
@@ -501,7 +577,13 @@ function AssessmentTable(props: {
 
   const table = (
     <div className="card overflow-x-auto">
-      <table className="w-full min-w-[520px] border-collapse text-[0.8125rem]">
+      <table className="w-full min-w-[420px] table-fixed border-collapse text-[0.8125rem]">
+        <colgroup>
+          <col />
+          <col className="w-[9.25rem]" />
+          <col className={props.categoryMode ? "w-[4.5rem]" : "w-[5.5rem]"} />
+          <col className="w-[6rem]" />
+        </colgroup>
         <thead>
           <tr className="border-b border-line text-left">
             <th className="eyebrow px-4 py-2.5 font-semibold">Assessment</th>
@@ -531,13 +613,13 @@ function AssessmentTable(props: {
                   dropped && "opacity-60",
                 )}
               >
-                <td className="py-2 pl-4 pr-2">
+                <td className="min-w-0 py-2 pl-4 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <AssessmentActions a={a} />
+                    <AssessmentActions a={a} demo={props.demo} />
                     <button
                       type="button"
                       onClick={() => setAddDialog({ kind: "assessment", assessmentId: a.id })}
-                      title="Edit"
+                      title={a.title}
                       className={cx(
                         "min-w-0 cursor-pointer truncate text-left font-medium hover:text-brand-ink",
                         dropped && "line-through decoration-muted-foreground/60",
@@ -581,7 +663,7 @@ function AssessmentTable(props: {
                 </td>
                 <td
                   className={cx(
-                    "nums whitespace-nowrap px-2 py-2",
+                    "nums px-2 py-2 leading-snug",
                     overdue ? "font-medium text-bad" : "text-fg-subtle",
                   )}
                 >
@@ -738,7 +820,9 @@ function Simulator({
     headline = {
       text: pct(sim.requiredOnOpen, 2),
       tone: "ink",
-      sub: `average needed on ${hasWhatIf ? "the rest" : "everything left"}`,
+      sub: result.planInputs
+        ? "needed on each remaining item"
+        : `average needed on ${hasWhatIf ? "the rest" : "everything left"}`,
     };
   }
 
@@ -1027,22 +1111,29 @@ const SOURCE_GROUPS: ReadonlyArray<{
       "uachieve_audit",
     ],
   },
-  { id: "announcements", label: "Announcements", kinds: ["brightspace_announcement"] },
+  {
+    id: "announcements",
+    label: "Announcements",
+    kinds: ["brightspace_announcement", "canvas_announcement"],
+  },
 ];
 const SOURCE_PREVIEW = 4;
 
 /** Recent course announcements from Brightspace, clicking opens the full text in the Evidence drawer. */
 function AnnouncementsSection({
   announcements,
+  demo = false,
 }: {
   readonly announcements: ReadonlyArray<Announcement>;
+  readonly demo?: boolean;
 }) {
   const now = useNow();
   const { openEvidence } = useUi();
   const [showAll, setShowAll] = useState(false);
   if (announcements.length === 0) return null;
   const shown = showAll ? announcements : announcements.slice(0, 3);
-  const boardUrl = announcements.find((a) => a.url)?.url;
+  const boardItem = announcements.find((a) => a.url);
+  const boardUrl = demo ? undefined : boardItem?.url;
 
   return (
     <Section
@@ -1056,10 +1147,11 @@ function AnnouncementsSection({
             <button
               type="button"
               onClick={() => openExternal(boardUrl)}
-              title="Open course announcements on Brightspace"
+              title="Open course announcements in the LMS"
               className="inline-flex cursor-pointer items-center gap-1 text-brand-ink hover:underline"
             >
-              <ExternalLink size={11} /> Brightspace
+              <ExternalLink size={11} />{" "}
+              {boardItem?.sourceId?.startsWith("src_canvas_") ? "Canvas" : "Brightspace"}
             </button>
           )}
         </span>
@@ -1223,6 +1315,38 @@ export default function CourseDetailPage() {
   return <CourseDetail key={courseId} courseId={courseId} />;
 }
 
+/** Click and drag both attach this exact course, never a prewritten message. */
+function AskAboutCourse({ course }: { readonly course: Course }) {
+  const attach = useAttachToAi();
+  const navigate = useNavigate();
+  const { composerContext } = useStudy();
+  const item = courseContextItem(course);
+  const ask = () => {
+    if (!attach(item)) {
+      toast({
+        tone: "error",
+        message: `${course.code} wasn't added. Remove one of the ${MAX_CONTEXT_ITEMS} attachments first.`,
+        action: { label: "Review draft", run: () => navigate({ to: "/ask", search: {} }) },
+      });
+    } else if (composerContext.some((chip) => chip.courseId && chip.courseId !== course.id)) {
+      toast({
+        message: "Your draft includes another course. Check the attachments before sending.",
+      });
+    }
+  };
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={ask}
+      draggable
+      onDragStart={(e) => setDragContext(e, item)}
+    >
+      <Sparkles size={13} /> Ask about {course.code}
+    </Button>
+  );
+}
+
 function CourseDetail({ courseId }: { readonly courseId: string }) {
   const semester = useSemester();
   const now = useNow();
@@ -1326,11 +1450,13 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
     .filter((e) => examCourse(semester, e)?.id === course.id)
     .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
 
+  const isDemo = semester.origin === "demo";
   const tableProps = {
     course,
     effectiveWeights: grades.effectiveWeights,
     droppedIds,
     categoryMode: grades.categoryMode,
+    demo: isDemo,
     onError: setError,
   };
 
@@ -1351,8 +1477,8 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
             </span>
             {course.instructor && <span>{course.instructor}</span>}
             {course.email && <InstructorEmail email={course.email} />}
-            <BrightspaceHomeLink course={course} />
-            <LmsUpdates course={course} />
+            <LmsHomeLink course={course} demo={isDemo} />
+            <LmsUpdates course={course} demo={isDemo} />
           </span>
         }
         actions={
@@ -1374,18 +1500,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
               >
                 <Pencil />
               </Button>
-              <Link
-                to="/ask"
-                search={{
-                  q: `Give me a status report on ${course.code}: where I stand, what's next, and what I need on the rest.`,
-                  send: true,
-                }}
-                className={buttonVariants({ size: "sm", variant: "outline" })}
-                draggable
-                onDragStart={(e) => setDragContext(e, courseContextItem(course))}
-              >
-                <Sparkles size={13} /> Ask about {course.code}
-              </Link>
+              <AskAboutCourse course={course} />
             </div>
             {s.currentPercent !== null ? (
               <div className="text-right">
@@ -1419,7 +1534,7 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
                 </Button>
               }
             >
-              Assessments appear here after a Brightspace sync, or add the ones from your syllabus.
+              Assessments appear here after an LMS sync, or add the ones from your syllabus.
             </EmptyNote>
           )}
           {showKindFilter && (
@@ -1471,7 +1586,9 @@ function CourseDetail({ courseId }: { readonly courseId: string }) {
         <div className="space-y-6">
           <MaterialsSection course={course} />
           {items.length > 0 && <Simulator course={course} items={items} />}
-          {announcements.length > 0 && <AnnouncementsSection announcements={announcements} />}
+          {announcements.length > 0 && (
+            <AnnouncementsSection announcements={announcements} demo={isDemo} />
+          )}
           {exams.length > 0 && (
             <Section title="Exams" icon={<Timer size={13} />} className="!mb-0">
               <ul className="space-y-2">

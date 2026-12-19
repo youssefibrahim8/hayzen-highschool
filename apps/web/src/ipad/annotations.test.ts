@@ -6,7 +6,7 @@ import { AnnotationSync } from "./annotations";
 import { eraserHits } from "./ink";
 
 /** A transport the test switches on and off, recording what reached the "desktop". */
-function fakeTransport() {
+function fakeTransport(rejectOldInk = false) {
   let status: TransportStatus = { kind: "reconnecting", attempt: 1, retryInMs: 1000 };
   const listeners = new Set<(s: TransportStatus) => void>();
   const sent: Array<{ method: string; params: unknown }> = [];
@@ -22,6 +22,12 @@ function fakeTransport() {
     async call(method: string, params: unknown) {
       if (status.kind !== "open") throw new HayzenRpcError("Unavailable", "offline");
       sent.push({ method, params });
+      if (
+        rejectOldInk &&
+        method === "annotations.upsert" &&
+        !(params as { pageId?: string }).pageId
+      )
+        throw new HayzenRpcError("Conflict", "This old ink write has no stable page ID.");
       return method === "annotations.list" ? [] : {};
     },
     subscribe: () => () => undefined,
@@ -61,9 +67,38 @@ beforeEach(() => {
 });
 
 describe("AnnotationSync", () => {
+  it("retains ambiguous legacy ink across reconnects without blocking stable-ID writes", async () => {
+    const fake = fakeTransport(true);
+    const sync = new AnnotationSync(fake.transport);
+    sync.start();
+    const a = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
+    const b = sync.add({
+      materialId: mat,
+      pageId: "legacy_2" as never,
+      pageNumber: 2,
+      kind: "ink",
+      strokes: [stroke],
+    });
+    fake.setOnline(true);
+    await flush();
+    await flush();
+    expect(sync.pending).toBe(0);
+    expect(sync.recoveryCount).toBe(1);
+    expect(JSON.parse(sync.recoveryJson()).ink[0]).toMatchObject({ id: a.id, strokes: [stroke] });
+    expect(fake.sent.map((x) => x.params)).toContainEqual(
+      expect.objectContaining({ id: b.id, pageId: "legacy_2" }),
+    );
+    const reopened = new AnnotationSync(fake.transport);
+    reopened.start();
+    expect(reopened.recoveryCount).toBe(1);
+    reopened.clearRecovery();
+    expect(reopened.recoveryCount).toBe(0);
+    expect(new AnnotationSync(fake.transport).recoveryCount).toBe(0);
+  });
   it("keeps ink written offline on the page and sends it, in order, when the desktop is back", async () => {
     const fake = fakeTransport();
     const sync = new AnnotationSync(fake.transport);
+    sync.start();
     sync.watch(mat, () => undefined);
 
     const a = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
@@ -87,6 +122,7 @@ describe("AnnotationSync", () => {
   it("drops a stroke erased before it was ever sent instead of sending it and then a delete", async () => {
     const fake = fakeTransport();
     const sync = new AnnotationSync(fake.transport);
+    sync.start();
     sync.watch(mat, () => undefined);
     const a = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
     sync.remove(mat, a.id);
@@ -100,6 +136,7 @@ describe("AnnotationSync", () => {
     const fake = fakeTransport();
     fake.setOnline(true);
     const sync = new AnnotationSync(fake.transport);
+    sync.start();
     sync.watch(mat, () => undefined);
     const a = sync.add({ materialId: mat, pageNumber: 1, kind: "ink", strokes: [stroke] });
     // The upsert is on the wire now; erase before it lands.

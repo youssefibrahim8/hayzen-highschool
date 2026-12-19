@@ -1,6 +1,6 @@
 {
   "name": "@hayzen/site",
-  "version": "2.0.0-alpha.8",
+  "version": "2.0.0-alpha.9",
   "private": true,
   "description": "hayzen.ca: the public landing page (download, feedback, contribute)",
   "type": "module",

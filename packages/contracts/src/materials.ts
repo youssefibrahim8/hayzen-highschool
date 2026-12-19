@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { AssessmentIdSchema, CourseIdSchema, ExamIdSchema, HttpUrlSchema } from "./domain.js";
+import { CONTEXT_EXCERPT_MAX_CHARS, MAX_NOTEBOOK_PAGES, NOTEBOOK_MIME_TYPE } from "./protocol.js";
+
+export { MAX_NOTEBOOK_PAGES, NOTEBOOK_MIME_TYPE };
 
 // ── Branded IDs ──────────────────────────────────────────────────────────────
 
@@ -39,19 +42,49 @@ export type MaterialDownloadState = z.infer<typeof MaterialDownloadStateSchema>;
 export const NotebookPaperSchema = z.enum(["blank", "lined", "grid", "dotted"]);
 export type NotebookPaper = z.infer<typeof NotebookPaperSchema>;
 
-export const NotebookPageSchema = z.object({ paper: NotebookPaperSchema });
+export const NotebookPageIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,70}$/)
+  .brand<"NotebookPageId">();
+export type NotebookPageId = z.infer<typeof NotebookPageIdSchema>;
+export const NotebookPageSchema = z.object({
+  paper: NotebookPaperSchema,
+  /** Stable within a notebook. Optional only for existing v7 data and older clients. */
+  id: NotebookPageIdSchema.optional(),
+});
 export type NotebookPage = z.infer<typeof NotebookPageSchema>;
-
-export const MAX_NOTEBOOK_PAGES = 500;
 
 /** Pages of a handwritten notebook. The ink itself lives in annotations, like ink on a PDF. */
 export const NotebookSchema = z.object({
   pages: z.array(NotebookPageSchema).min(1).max(MAX_NOTEBOOK_PAGES),
+  pageRevision: z.number().int().nonnegative().optional(),
+  /** Once positions change, an old bare ordinal is no longer safe to replay. */
+  positionsChanged: z.boolean().optional(),
+  removedPages: z
+    .array(
+      z.object({
+        page: NotebookPageSchema,
+        position: z.number().int().min(1).max(MAX_NOTEBOOK_PAGES),
+      }),
+    )
+    .max(MAX_NOTEBOOK_PAGES)
+    .optional(),
 });
 export type Notebook = z.infer<typeof NotebookSchema>;
-
-import { NOTEBOOK_MIME_TYPE } from "./protocol.js";
-export { NOTEBOOK_MIME_TYPE };
+const pagePosition = z.number().int().min(1).max(MAX_NOTEBOOK_PAGES);
+export const NotebookPageEditSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("insert"), position: pagePosition, paper: NotebookPaperSchema }),
+  z.object({ kind: z.literal("move"), pageId: NotebookPageIdSchema, position: pagePosition }),
+  z.object({ kind: z.literal("remove"), pageId: NotebookPageIdSchema }),
+  z.object({ kind: z.literal("restore"), pageId: NotebookPageIdSchema }),
+]);
+export type NotebookPageEdit = z.infer<typeof NotebookPageEditSchema>;
+export const NotebookPageEditInputSchema = z.object({
+  id: MaterialIdSchema,
+  expectedRevision: z.number().int().nonnegative(),
+  edit: NotebookPageEditSchema,
+});
+export type NotebookPageEditInput = z.infer<typeof NotebookPageEditInputSchema>;
 
 export const CourseMaterialSchema = z.object({
   id: MaterialIdSchema,
@@ -73,6 +106,8 @@ export const CourseMaterialSchema = z.object({
   remoteTopicId: z.string().max(64).optional(),
   remoteUrl: HttpUrlSchema.optional(),
   remoteModifiedAt: z.string().datetime({ offset: true }).optional(),
+  /** Version of the successful page-tree PDF index; missing on legacy or unindexed blobs. */
+  pdfTextVersion: z.number().int().positive().optional(),
   htmlIndexed: z.boolean().optional(),
   error: z.string().max(1000).optional(),
   /** Folder in the notes library (notebooks only for now). */
@@ -133,6 +168,27 @@ export const MaterialSearchHitSchema = z.object({
 });
 export type MaterialSearchHit = z.infer<typeof MaterialSearchHitSchema>;
 
+export const MaterialsSearchInputSchema = z.object({
+  query: z.string().min(1).max(300),
+  courseId: CourseIdSchema.optional(),
+  materialId: MaterialIdSchema.optional(),
+  limit: z.number().int().min(1).max(30).optional(),
+});
+export type MaterialsSearchInput = z.infer<typeof MaterialsSearchInputSchema>;
+export const MaterialsMeaningSearchSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("hybrid"),
+    hits: z.array(MaterialSearchHitSchema),
+    limited: z.boolean(),
+  }),
+  z.object({
+    mode: z.literal("lexical"),
+    hits: z.array(MaterialSearchHitSchema),
+    reason: z.enum(["unavailable", "busy", "empty"]),
+  }),
+]);
+export type MaterialsMeaningSearch = z.infer<typeof MaterialsMeaningSearchSchema>;
+
 // ── Semantic Annotations & Live Ink Op-Log ───────────────────────────────────
 
 export const AnnotationKindSchema = z.enum(["highlight", "note", "ink", "ai_note"]);
@@ -176,6 +232,9 @@ export const MaterialAnnotationSchema = z.object({
   materialId: MaterialIdSchema,
   courseId: CourseIdSchema.optional(),
   pageNumber: z.number().int().min(1).max(100_000),
+  pageId: NotebookPageIdSchema.optional(),
+  /** Kept for restore but hidden from annotation feeds and exports. */
+  pageHidden: z.boolean().optional(),
   kind: AnnotationKindSchema,
   layer: AnnotationLayerSchema.default("student"),
   color: AnnotationColorSchema.default("yellow"),
@@ -199,6 +258,7 @@ export const AnnotationOpSchema = z.object({
   materialId: MaterialIdSchema,
   annotationId: AnnotationIdSchema,
   opType: z.enum(["upsert", "delete"]),
+  pageId: NotebookPageIdSchema.optional(),
   annotation: MaterialAnnotationSchema.optional(),
   createdAt: z.string().datetime({ offset: true }),
 });
@@ -217,6 +277,8 @@ export const FlashcardSchema = z.object({
   courseId: CourseIdSchema.optional(),
   materialId: MaterialIdSchema.optional(),
   pageNumber: z.number().int().min(1).optional(),
+  pageId: NotebookPageIdSchema.optional(),
+  pageHidden: z.boolean().optional(),
   annotationId: AnnotationIdSchema.optional(),
   front: z.string().min(1).max(2000),
   back: z.string().min(1).max(4000),
@@ -264,7 +326,7 @@ export const ChatContextItemSchema = z.object({
   annotationId: AnnotationIdSchema.optional(),
   assessmentId: AssessmentIdSchema.optional(),
   examId: ExamIdSchema.optional(),
-  excerpt: z.string().max(1000).optional(),
+  excerpt: z.string().max(CONTEXT_EXCERPT_MAX_CHARS).optional(),
   /** Only on a "selection": sent to the model with the turn, never stored with the message. */
   image: SelectionImageSchema.optional(),
 });

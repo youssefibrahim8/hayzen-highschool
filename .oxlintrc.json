@@ -1,4 +1,23 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["**/dist/**", "**/dist-electron/**", "**/release/**"]
+  "ignorePatterns": ["**/dist/**", "**/dist-electron/**", "**/release/**"],
+  "overrides": [
+    {
+      "files": ["apps/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@hayzen/contracts",
+                "allowTypeImports": true,
+                "message": "The browser bundle ships zero Zod: use `import type` here, and take runtime values from @hayzen/contracts/protocol."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

@@ -19,20 +19,24 @@ import {
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowRight,
-  Check,
-  ChevronDown,
-  ChevronRight,
   FileText,
   Inbox,
-  Loader2,
   Pencil,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
-  Wrench,
   X,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { InlineError } from "~/components/bits";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -47,7 +51,7 @@ import {
 } from "~/components/chat/ComposerContextChips";
 import { ComposerSlashMenu } from "~/components/chat/ComposerSlashMenu";
 import { DictateButton } from "~/components/chat/DictateButton";
-import { Elapsed } from "~/components/chat/Elapsed";
+import { ToolActivityRow } from "~/components/chat/AskActivity";
 import { citationOrder } from "~/components/chat/markdown";
 import { composerMainSurfaceClassName, ComposerSurface } from "~/components/chat/ComposerSurface";
 import { MessageCopyButton } from "~/components/chat/MessageCopyButton";
@@ -75,8 +79,15 @@ import { cx, formatDay } from "~/lib/format";
 import { recordAnswer } from "~/lib/starPrompt";
 import { upcomingExams } from "~/lib/schedule";
 import { toast } from "~/lib/toast";
-import { errorMessage } from "~/rpc/client";
-import { useHayzen, useNow, useSemester, useStudy, useUi } from "~/state/store";
+import { askStreams, STOPPED } from "~/state/askStreams";
+import {
+  ASK_DRAFT_STORAGE_KEY,
+  useHayzen,
+  useNow,
+  useSemester,
+  useStudy,
+  useUi,
+} from "~/state/store";
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Rendering: small, safe markdown subset + [S:id] citation badges + [M:id:pN] material pills
@@ -188,108 +199,6 @@ function MessageBody({
 // ═════════════════════════════════════════════════════════════════════════════
 // Tool activity, sources, proposals
 // ═════════════════════════════════════════════════════════════════════════════
-interface ToolActivity {
-  readonly id: string;
-  readonly name: string;
-  readonly summary: string | null;
-}
-
-const TOOL_LABELS: Readonly<Record<string, string>> = {
-  get_today: "Checked today",
-  search_semester: "Searched semester",
-  get_course: "Opened course",
-  get_assessment: "Read assessment",
-  get_source: "Read source",
-  simulate_grade: "Ran grade simulator",
-  simulate_cgpa: "Ran CGPA simulator",
-  get_class_schedule: "Read class timetable",
-  get_exam_schedule: "Read exam schedule",
-  get_transcript_and_cgpa: "Read transcript & CGPA",
-  get_degree_audit: "Read degree audit",
-  find_study_slots: "Found free study slots",
-  propose_change: "Drafted Inbox change",
-  material_list: "Listed course materials",
-  material_outline: "Read material outline",
-  material_search: "Searched course materials",
-  material_read_pages: "Read material pages",
-  annotations_list: "Read your highlights",
-  annotation_add_ai_note: "Added AI margin note",
-  flashcard_create_batch: "Created flashcards",
-  flashcard_due_list: "Checked due flashcards",
-  flashcard_review_record: "Recorded flashcard review",
-  optimize_study_roi: "Ranked study priorities",
-  workload_heatmap: "Mapped workload",
-  exam_conflict_check: "Checked exam conflicts",
-  compile_study_sheet: "Compiled study sheet",
-  draft_professor_email: "Drafted email",
-};
-
-function toolLabel(name: string): string {
-  return TOOL_LABELS[name] ?? name.replace(/[_.]/g, " ").replace(/^\w/, (c) => c.toUpperCase());
-}
-
-function ToolActivityRow({
-  tools,
-  running,
-  startedAt,
-}: {
-  readonly tools: ReadonlyArray<ToolActivity>;
-  readonly running: boolean;
-  readonly startedAt?: number | undefined;
-}) {
-  const [open, setOpen] = useState(false);
-  if (tools.length === 0) return null;
-  const pending = tools.filter((t) => t.summary === null && running);
-  const current = pending.at(-1);
-  return (
-    <div className="mb-2.5">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[0.72rem] text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
-      >
-        {current ? (
-          <Loader2 size={12} className="animate-spin text-brand-ink" />
-        ) : (
-          <Wrench size={12} className="text-fg-subtle" />
-        )}
-        {current ? (
-          <span className="shimmer-text font-medium">{toolLabel(current.name)}…</span>
-        ) : (
-          <span>
-            Used {tools.length} tool{tools.length === 1 ? "" : "s"}
-          </span>
-        )}
-        {current && startedAt !== undefined && <Elapsed startedAt={startedAt} />}
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-      </button>
-      {open && (
-        <ul className="enter mt-1.5 space-y-px rounded-md border border-line bg-surface p-1">
-          {tools.map((t) => {
-            const done = t.summary !== null || !running;
-            return (
-              <li key={t.id} className="flex items-start gap-2 rounded px-2 py-1 text-[0.72rem]">
-                {done ? (
-                  <Check size={12} className="mt-0.5 flex-none text-ok" />
-                ) : (
-                  <Loader2 size={12} className="mt-0.5 flex-none animate-spin text-brand-ink" />
-                )}
-                <span className="flex-none font-mono text-fg">{t.name}</span>
-                {t.summary && (
-                  <span className="min-w-0 truncate text-fg-subtle" title={t.summary}>
-                    — {t.summary}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 function SourcesFooter({
   content,
   verifiedIds,
@@ -372,10 +281,10 @@ function AssistantMessage({
   /** Only the latest answer can be regenerated. */
   readonly onRegenerate?: (() => void) | undefined;
 }) {
-  const tools: ToolActivity[] = m.toolCalls.map((t) => ({
+  const tools = m.toolCalls.map((t) => ({
     id: t.id,
     name: t.name,
-    summary: t.outputSummary ?? "",
+    summary: t.outputSummary ?? null,
   }));
   const providerLabel = m.providerId
     ? (PROVIDER_SHORT[m.providerId] ?? providers.find((p) => p.id === m.providerId)?.label)
@@ -387,6 +296,12 @@ function AssistantMessage({
         <ToolActivityRow tools={tools} running={false} />
         <MessageBody lesson={lesson} content={m.content} verifiedIds={m.verifiedSourceIds} />
         <SourcesFooter content={m.content} verifiedIds={m.verifiedSourceIds} />
+        {m.unverifiedClaims && (
+          <p className="mt-2 text-xs text-warn">
+            Some references couldn't be verified. Check the original material before relying on this
+            answer.
+          </p>
+        )}
         <ProposalCards items={m.proposedChangeIds.map((changeId) => ({ changeId }))} />
         <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
           <MessageCopyButton text={m.content} label="Copy answer" />
@@ -547,6 +462,53 @@ function useStarters(): Starter[] {
   }, [semester, now, tz]);
 }
 
+export function EmptyStateView({
+  termLabel,
+  starters,
+  onStarter,
+  blocked,
+}: {
+  readonly termLabel: string;
+  readonly starters: ReadonlyArray<Starter>;
+  readonly onStarter: (prompt: string) => void;
+  readonly blocked: ReactNode | null;
+}) {
+  return (
+    <div className="enter flex min-h-full w-full flex-col px-5 py-4">
+      <div className="mx-auto my-auto flex w-full max-w-[var(--chat-width)] flex-col">
+        <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
+        <h2 className="text-[1.4rem] font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.15rem] folder:leading-tight">
+          What should Hayzen do?
+        </h2>
+        <p className="mt-1 text-[0.8125rem] text-fg-muted">
+          Answers cite your {termLabel || "semester"} data. Edits wait in your Inbox.
+        </p>
+        {blocked}
+        {starters.length > 0 && !blocked && (
+          <ul className="mt-5 divide-y divide-line border-y border-line folder:divide-y-[1.5px] folder:border-y-[1.5px]">
+            {starters.map((s) => (
+              <li key={s.title}>
+                <button
+                  type="button"
+                  title={s.prompt}
+                  onClick={() => onStarter(s.prompt)}
+                  className="group flex w-full items-center gap-2 py-2.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:text-foreground folder:py-3 folder:text-sm"
+                >
+                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  <ArrowRight
+                    size={14}
+                    className="flex-none opacity-0 transition-opacity group-hover:opacity-100 folder:opacity-40"
+                  />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function EmptyState({
   onStarter,
   blocked,
@@ -557,36 +519,12 @@ function EmptyState({
   const starters = useStarters();
   const semester = useSemester();
   return (
-    <div className="enter mx-auto flex w-full max-w-[var(--chat-width)] flex-col px-5 pb-6 pt-[min(16vh,128px)]">
-      <HayzenMark className="mb-4 h-7 w-8 text-foreground" />
-      <h2 className="text-[1.4rem] font-semibold tracking-tight folder:font-display folder:font-bold folder:tracking-normal folder:text-[2.15rem] folder:leading-tight">
-        What should Hayzen do?
-      </h2>
-      <p className="mt-1 text-[0.8125rem] text-fg-muted">
-        Answers cite your {semester.termLabel || "semester"} data. Edits wait in your Inbox.
-      </p>
-      {blocked}
-      {starters.length > 0 && !blocked && (
-        <ul className="mt-6 divide-y divide-line border-y border-line folder:divide-y-[1.5px] folder:border-y-[1.5px]">
-          {starters.map((s) => (
-            <li key={s.title}>
-              <button
-                type="button"
-                title={s.prompt}
-                onClick={() => onStarter(s.prompt)}
-                className="group flex w-full items-center gap-2 py-2.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:text-foreground folder:py-3 folder:text-sm"
-              >
-                <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                <ArrowRight
-                  size={14}
-                  className="flex-none opacity-0 transition-opacity group-hover:opacity-100 folder:opacity-40"
-                />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <EmptyStateView
+      termLabel={semester.termLabel}
+      starters={starters}
+      onStarter={onStarter}
+      blocked={blocked}
+    />
   );
 }
 
@@ -712,37 +650,18 @@ function ThreadSkeleton({ visible }: { readonly visible: boolean }) {
 // ═════════════════════════════════════════════════════════════════════════════
 // Page
 // ═════════════════════════════════════════════════════════════════════════════
-interface Turn {
-  readonly prompt: string;
-  readonly text: string;
-  readonly tools: ReadonlyArray<ToolActivity>;
-  readonly proposed: ReadonlyArray<{ readonly changeId: string; readonly summary: string }>;
-  readonly error: string | null;
-  readonly running: boolean;
-  readonly stopping: boolean;
-  readonly startedAt: number;
-  readonly contextItems: ReadonlyArray<ChatContextItem>;
-}
-
 interface SendOptions {
   /** Regenerate / edit / retry: this user message and everything after it are replaced. */
   readonly replace?: ChatMessage | undefined;
   readonly contextItems?: ReadonlyArray<ChatContextItem> | undefined;
 }
 
-/** How long a stop waits for the server to hand back the partial answer before giving up on it. */
-const STOP_GRACE_MS = 4000;
 /** Wait briefly before painting a skeleton so fast local SQLite reads never flicker. */
 const THREAD_SKELETON_DELAY_MS = 120;
 
-/** A stop the student asked for: said quietly, not as an error. */
-const STOPPED = "Stopped.";
-
-const DRAFT_KEY = "hayzen:ask-draft";
-
 function readSavedDraft(): string {
   try {
-    return sessionStorage.getItem(DRAFT_KEY) ?? "";
+    return sessionStorage.getItem(ASK_DRAFT_STORAGE_KEY) ?? "";
   } catch {
     return "";
   }
@@ -750,8 +669,8 @@ function readSavedDraft(): string {
 
 function saveDraft(text: string): void {
   try {
-    if (text.trim()) sessionStorage.setItem(DRAFT_KEY, text);
-    else sessionStorage.removeItem(DRAFT_KEY);
+    if (text.trim()) sessionStorage.setItem(ASK_DRAFT_STORAGE_KEY, text);
+    else sessionStorage.removeItem(ASK_DRAFT_STORAGE_KEY);
   } catch {
     // Storage can be unavailable (private mode); the draft then lives only while the page is open.
   }
@@ -771,22 +690,28 @@ export default function AssistantPage() {
   const drop = useComposerDrop();
   const search = useSearch({ from: "/ask" });
   const navigate = useNavigate({ from: "/ask" });
-  const threadId = (search.thread ?? null) as ThreadId | null;
+  const routeId = (search.thread ?? null) as ThreadId | null;
   const providerState = useProviders();
 
-  const [messages, setMessages] = useState<ReadonlyArray<ChatMessage>>([]);
+  const streams = askStreams(transport);
+  // A New chat click increments the nonce before navigation clears the previous ID.
+  // Keep the old conversation selected until that URL change actually lands.
+  const blankNonce = routeId ? null : newChatNonce;
+  const conversation = useMemo(
+    () => streams.open(routeId, blankNonce ?? 0, !!search.q),
+    [streams, routeId, blankNonce, search.q],
+  );
+  const { threadId, messages, turn, loadingThread, loadError } = useSyncExternalStore(
+    conversation.subscribe,
+    conversation.snapshot,
+  );
   const saveProgress = useCallback(
     async (input: StudyRecord) => {
-      const updated = await transport.call("study.record", input);
-      setMessages((list) => list.map((msg) => (msg.id === updated.id ? updated : msg)));
+      conversation.updateMessage(await transport.call("study.record", input));
     },
-    [transport],
+    [conversation, transport],
   );
-  const [loadedThreadId, setLoadedThreadId] = useState<ThreadId | null>(null);
   const [showSkeleton, setShowSkeleton] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [turn, setTurn] = useState<Turn | null>(null);
   const [draft, setDraft] = useState(search.send ? "" : (search.q ?? readSavedDraft()));
   /** Set while the composer holds an edit of the latest question. */
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -797,26 +722,16 @@ export default function AssistantPage() {
   const [history, setHistory] = useState<PromptHistoryState>(PROMPT_HISTORY_IDLE);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
-  const cancelRef = useRef<(() => void) | null>(null);
-  const stopTimer = useRef<number | undefined>(undefined);
-  const turnThread = useRef<ThreadId | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const uploadRef = useRef<(() => void) | null>(null);
   const autoSent = useRef(false);
-  const activeThreadRef = useRef(threadId);
-  activeThreadRef.current = threadId;
 
   const waitingForModels =
     providerState.selected?.id === "chatgpt_oauth" && !providerState.chatGpt.catalog;
   const providerReady =
     providerState.providers === null || waitingForModels ? null : !!providerState.model;
   const running = turn?.running ?? false;
-  const loadingThread =
-    threadId !== null &&
-    loadedThreadId !== threadId &&
-    loadError === null &&
-    !(turn?.running && turnThread.current === threadId);
 
   const { showPill, scrollToEnd } = useTimelineFollow(
     scroller,
@@ -837,12 +752,36 @@ export default function AssistantPage() {
     inputRef.current?.focus();
   }, []);
 
-  /** Drops the in-flight stream on this client without waiting for the server. */
-  const detach = useCallback(() => {
-    window.clearTimeout(stopTimer.current);
-    cancelRef.current?.();
-    cancelRef.current = null;
-  }, []);
+  useEffect(() => {
+    streams.select(conversation, newChatNonce);
+    // An active conversation already owns the exact pre-turn history. A fresh
+    // query would return the in-flight prompt and render it a second time.
+    void conversation.load();
+    setEditing(null);
+    setHistory(PROMPT_HISTORY_IDLE);
+    const snap = conversation.snapshot();
+    if (snap.messages.length > 0 || snap.turn) scrollToEnd();
+    else if (scroller.current) scroller.current.scrollTop = 0;
+    // Only select on a change of view, never on a nonce change in the old URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversation, streams, scrollToEnd]);
+
+  // Only the mounted view may navigate or open a figure. No background stream
+  // is allowed to pull a student out of a different course or chat.
+  useEffect(() => {
+    if (threadId && !routeId && !search.q)
+      void navigate({ search: { thread: threadId }, replace: true });
+  }, [navigate, routeId, threadId, search.q]);
+
+  useEffect(() => {
+    conversation.onReply = (message) => {
+      const figure = message.study?.blocks.find((b) => b.type === "figure");
+      if (figure?.type === "figure") openMaterialTab(figure.materialId, figure.page);
+    };
+    return () => {
+      conversation.onReply = undefined;
+    };
+  }, [conversation, openMaterialTab]);
 
   useEffect(() => {
     if (!loadingThread) {
@@ -853,101 +792,25 @@ export default function AssistantPage() {
     return () => window.clearTimeout(timer);
   }, [loadingThread]);
 
-  useEffect(() => {
-    setEditing(null);
-    setHistory(PROMPT_HISTORY_IDLE);
-    scrollToEnd();
-    if (!threadId) {
-      if (!turn?.running) setMessages([]);
-      setLoadedThreadId(null);
-      setLoadError(null);
-      return;
-    }
-    if (turn?.running && turnThread.current === threadId) {
-      setLoadedThreadId(threadId);
-      return;
-    }
-    // Switching away from another thread while it streams: let that answer finish in the background
-    // (its handlers ignore a thread that isn't on screen and refresh the thread list when done),
-    // and drop only its on-screen turn so streams never cross-pollinate.
-    if (turn && turnThread.current !== threadId) {
-      window.clearTimeout(stopTimer.current);
-      cancelRef.current = null;
-      setTurn(null);
-      turnThread.current = null;
-    }
-    let alive = true;
-    setMessages([]);
-    setLoadError(null);
-    transport.call("chat.thread.get", { threadId }).then(
-      (t) => {
-        if (!alive) return;
-        setMessages(t.messages);
-        setLoadedThreadId(threadId);
-      },
-      (e) => {
-        if (!alive) return;
-        setLoadError(errorMessage(e));
-        setLoadedThreadId(null);
-      },
-    );
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threadId, transport, reloadNonce]);
-
   // Focus the composer whenever the student switches threads or opens a fresh chat.
   useEffect(() => {
     const frame = window.requestAnimationFrame(focusComposerIfSafe);
     return () => window.cancelAnimationFrame(frame);
   }, [threadId, focusComposerIfSafe]);
 
-  useEffect(() => detach, [detach]);
-
-  /**
-   * Stop asks the server to end the turn and keeps listening, so the part that already
-   * arrived comes back saved. If the server doesn't answer quickly, the client lets go.
-   */
   const stop = useCallback(() => {
-    const tid = turnThread.current;
-    const giveUp = () => {
-      detach();
-      setTurn((t) =>
-        t?.running ? { ...t, running: false, stopping: false, error: t.text ? null : STOPPED } : t,
-      );
-      if (tid) reloadThreads();
-    };
-    if (!tid || !cancelRef.current) {
-      giveUp();
-      inputRef.current?.focus();
-      return;
-    }
-    setTurn((t) => (t ? { ...t, stopping: true } : t));
-    void transport.call("chat.cancel", { threadId: tid }).then((r) => {
-      if (!r.cancelled) giveUp();
-    }, giveUp);
-    window.clearTimeout(stopTimer.current);
-    stopTimer.current = window.setTimeout(giveUp, STOP_GRACE_MS);
+    conversation.stop();
     inputRef.current?.focus();
-  }, [transport, detach, reloadThreads]);
+  }, [conversation]);
 
-  // "New chat" from the sidebar / palette.
+  // A new chat changes the view, never the lifetime of another reply.
   const firstNonce = useRef(newChatNonce);
   useEffect(() => {
     if (newChatNonce === firstNonce.current) return;
-    if (turn?.running && turnThread.current)
-      void transport.call("chat.cancel", { threadId: turnThread.current }).catch(() => undefined);
-    detach();
-    setTurn(null);
-    setMessages([]);
-    setLoadedThreadId(null);
-    setLoadError(null);
+    firstNonce.current = newChatNonce;
     setDraft("");
     setEditing(null);
-    turnThread.current = null;
     inputRef.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newChatNonce]);
 
   const send = useCallback(
@@ -960,201 +823,43 @@ export default function AssistantPage() {
         });
         return;
       }
-      if (!text || turn?.running || !providerReady) return;
-      const replace = opts.replace;
-      const contextItems = [...(opts.contextItems ?? composerContext)];
-      if (!opts.contextItems) clearContextItems();
-      setDraft("");
-      setEditing(null);
-      setHistory(PROMPT_HISTORY_IDLE);
-      setLoadError(null);
-      if (replace) {
-        // The replaced question and its answer leave the timeline now; the server drops them too.
-        setMessages((ms) => {
-          const at = ms.findIndex((m) => m.id === replace.id);
-          return at < 0 ? ms : ms.slice(0, at);
-        });
-      }
-      let streamThreadId = threadId;
-      const startedOn = threadId;
-      turnThread.current = threadId;
-      setTurn({
-        prompt: text,
-        text: "",
-        tools: [],
-        proposed: [],
-        error: null,
-        running: true,
-        stopping: false,
-        startedAt: Date.now(),
-        contextItems,
-      });
-      scrollToEnd();
+      if (!text || !providerReady) return;
       const selected = providerState.selected;
       const overrideModel = providerState.model;
       const effort =
         selected && EFFORTS[selected.id] ? providerState.prefs.efforts[selected.id] : undefined;
-      let cancel: (() => void) | undefined;
-      const ownsCancel = () => cancel !== undefined && cancelRef.current === cancel;
-      // Coalesce high-frequency token deltas into one React state commit per animation frame (~60fps max).
-      let deltaBuf = "";
-      let deltaRaf = 0;
-      const dropPendingDelta = () => {
-        if (deltaRaf) {
-          cancelAnimationFrame(deltaRaf);
-          deltaRaf = 0;
-        }
-        deltaBuf = "";
-      };
-      const flushDelta = () => {
-        if (deltaRaf) {
-          cancelAnimationFrame(deltaRaf);
-          deltaRaf = 0;
-        }
-        if (!deltaBuf) return;
-        const chunk = deltaBuf;
-        deltaBuf = "";
-        if (!ownsCancel() || (streamThreadId && activeThreadRef.current !== streamThreadId)) return;
-        setTurn((t) => (t ? { ...t, text: t.text + chunk } : t));
-      };
-      const rawCancel = transport.stream(
-        "chat.send",
+      const contextItems = [...(opts.contextItems ?? composerContext)];
+      const sent = conversation.send(
         {
           prompt: text,
-          ...(threadId ? { threadId } : {}),
           ...(selected ? { providerId: selected.id } : {}),
           ...(overrideModel ? { model: overrideModel } : {}),
           ...(effort ? { effort } : {}),
           ...(contextItems.length > 0 ? { contextItems } : {}),
-          ...(replace && threadId ? { replaceFromMessageId: replace.id } : {}),
+          ...(opts.replace && threadId ? { replaceFromMessageId: opts.replace.id } : {}),
         },
-        {
-          onEvent: (evt) => {
-            if (!streamThreadId) {
-              streamThreadId = evt.threadId;
-              // Only follow the new thread if the student is still on the chat that asked it.
-              if (activeThreadRef.current === startedOn) {
-                turnThread.current = evt.threadId;
-                activeThreadRef.current = evt.threadId;
-                setLoadedThreadId(evt.threadId);
-                void navigate({ search: { thread: evt.threadId }, replace: true });
-              }
-            }
-            if (evt.type === "done") recordAnswer();
-            // Ignore late events if the user navigated to a different thread.
-            if (activeThreadRef.current !== streamThreadId) {
-              dropPendingDelta();
-              return;
-            }
-            if (evt.type === "text-delta") {
-              deltaBuf += evt.delta;
-              if (!deltaRaf) {
-                deltaRaf = requestAnimationFrame(flushDelta);
-              }
-              return;
-            }
-            flushDelta();
-            if (evt.type === "done") {
-              setMessages((ms) => [
-                ...ms,
-                {
-                  id: `local_${Date.now()}` as ChatMessage["id"],
-                  threadId: evt.threadId,
-                  role: "user",
-                  content: text,
-                  verifiedSourceIds: [],
-                  unverifiedClaims: false,
-                  toolCalls: [],
-                  proposedChangeIds: [],
-                  contextItems,
-                  createdAt: new Date().toISOString(),
-                },
-                evt.message,
-              ]);
-              const figure = evt.message.study?.blocks.find((b) => b.type === "figure");
-              if (figure?.type === "figure") openMaterialTab(figure.materialId, figure.page);
-            }
-            setTurn((t) => {
-              if (!t) return t;
-              switch (evt.type) {
-                case "tool-call":
-                  return {
-                    ...t,
-                    tools: [...t.tools, { id: evt.toolCallId, name: evt.name, summary: null }],
-                  };
-                case "tool-result":
-                  return {
-                    ...t,
-                    tools: t.tools.map((x) =>
-                      x.id === evt.toolCallId ? { ...x, summary: evt.summary } : x,
-                    ),
-                  };
-                case "change-proposed":
-                  return {
-                    ...t,
-                    proposed: [...t.proposed, { changeId: evt.changeId, summary: evt.summary }],
-                  };
-                case "error":
-                  return { ...t, error: evt.message, running: false, stopping: false };
-                case "done":
-                  return null;
-                default:
-                  return t;
-              }
-            });
-          },
-          onEnd: () => {
-            flushDelta();
-            if (ownsCancel()) {
-              window.clearTimeout(stopTimer.current);
-              cancelRef.current = null;
-            }
-            reloadThreads();
-            if (streamThreadId && activeThreadRef.current === streamThreadId) {
-              setTurn((t) => (t ? { ...t, running: false, stopping: false } : t));
-              const expectedId = streamThreadId;
-              transport.call("chat.thread.get", { threadId: expectedId }).then(
-                (d) => {
-                  if (activeThreadRef.current === expectedId) setMessages(d.messages);
-                },
-                () => undefined,
-              );
-            }
-          },
-          onError: (err) => {
-            flushDelta();
-            if (ownsCancel()) {
-              window.clearTimeout(stopTimer.current);
-              cancelRef.current = null;
-            }
-            if (!streamThreadId || activeThreadRef.current === streamThreadId) {
-              setTurn((t) =>
-                t ? { ...t, error: errorMessage(err), running: false, stopping: false } : t,
-              );
-            }
-          },
-        },
+        reloadThreads,
+        recordAnswer,
       );
-      cancel = () => {
-        dropPendingDelta();
-        rawCancel();
-      };
-      cancelRef.current = cancel;
+      if (!sent) return;
+      if (!opts.contextItems) clearContextItems();
+      setDraft("");
+      setEditing(null);
+      setHistory(PROMPT_HISTORY_IDLE);
+      scrollToEnd();
     },
     [
-      turn?.running,
+      conversation,
       providerReady,
       threadId,
       providerState.selected,
       providerState.model,
       providerState.prefs,
-      transport,
       navigate,
       reloadThreads,
       composerContext,
       clearContextItems,
       scrollToEnd,
-      openMaterialTab,
     ],
   );
 
@@ -1173,14 +878,14 @@ export default function AssistantPage() {
       inputRef.current?.focus();
       return;
     }
-    if (autoSent.current || providerReady === null) return;
+    if (autoSent.current || providerReady === null || loadingThread) return;
     autoSent.current = true;
     const q = search.q;
     void navigate({ search: threadId ? { thread: threadId } : {}, replace: true });
-    if (providerReady) send(q);
+    if (providerReady && !running) send(q);
     else setDraft(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.q, search.send, providerReady]);
+  }, [search.q, search.send, providerReady, loadingThread, running]);
   useEffect(() => {
     if (!search.send) autoSent.current = false;
   }, [search.send]);
@@ -1368,7 +1073,7 @@ export default function AssistantPage() {
           ) : loadError && messages.length === 0 && !turn ? (
             <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col items-start gap-2.5 px-(--workspace-gutter-start) pt-8">
               <InlineError message={loadError} />
-              <Button size="xs" variant="outline" onClick={() => setReloadNonce((n) => n + 1)}>
+              <Button size="xs" variant="outline" onClick={() => void conversation.load()}>
                 <RotateCcw /> Try again
               </Button>
             </div>
@@ -1405,7 +1110,7 @@ export default function AssistantPage() {
                   <li>
                     <UserMessage content={turn.prompt} contextItems={turn.contextItems} />
                   </li>
-                  <li aria-live="polite" aria-busy={turn.running} className="flex gap-3">
+                  <li className="flex gap-3">
                     {turn.running && !turn.stopping && !turn.text && turn.tools.length === 0 ? (
                       <Mascot pose="thinking" className="-mx-2.5 -my-2 size-10 flex-none" />
                     ) : (
@@ -1415,31 +1120,23 @@ export default function AssistantPage() {
                       <ToolActivityRow
                         tools={turn.tools}
                         running={turn.running}
-                        startedAt={turn.text ? undefined : turn.startedAt}
+                        startedAt={turn.startedAt}
+                        hasText={!!turn.text}
+                        stopping={turn.stopping}
+                        error={turn.error}
                       />
-                      {turn.text ? (
-                        <MessageBody
-                          content={turn.text}
-                          verifiedIds={null}
-                          streaming={turn.running}
-                        />
-                      ) : turn.running && turn.tools.every((t) => t.summary !== null) ? (
-                        <p className="flex items-center gap-1.5 text-[0.8125rem]">
-                          <span className="shimmer-text font-medium">
-                            {turn.stopping
-                              ? "Stopping…"
-                              : turn.tools.length === 0
-                                ? "Thinking…"
-                                : "Writing…"}
-                          </span>
-                          <Elapsed startedAt={turn.startedAt} />
-                        </p>
-                      ) : null}
-                      {turn.text && turn.running && (
+                      {turn.text && (
+                        <div aria-live="polite" aria-busy={turn.running}>
+                          <MessageBody
+                            content={turn.text}
+                            verifiedIds={null}
+                            streaming={turn.running}
+                          />
+                        </div>
+                      )}
+                      {turn.text && turn.running && !turn.stopping && (
                         <p className="mt-2 text-[0.68rem] text-fg-subtle">
-                          {turn.stopping
-                            ? "Stopping — keeping what's written so far…"
-                            : "Citations are verified when the answer finishes."}
+                          Citations are verified when the answer finishes.
                         </p>
                       )}
                       <ProposalCards items={turn.proposed} />
@@ -1666,7 +1363,7 @@ export default function AssistantPage() {
                         <StopButton onStop={stop} stopping={turn?.stopping ?? false} />
                       ) : (
                         <SendButton
-                          disabled={!draft.trim() || !providerReady}
+                          disabled={!draft.trim() || !providerReady || loadingThread}
                           label={
                             providerReady === false
                               ? "Choose an AI provider first"

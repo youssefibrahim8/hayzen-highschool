@@ -19,6 +19,7 @@ import {
   selectCurrentTermCourseGroups,
   finalizeInterruptedConnection,
   getUniversity,
+  lmsName,
   getLocalParts,
   auditEntryUrl,
   isBannerSessionExpired,
@@ -37,6 +38,9 @@ import {
   type LmsCompletion,
 } from "@hayzen/core";
 import type { BrightspaceBridge, ProposeChangeInput, SemesterStore } from "../interfaces.js";
+import { syncMoodleLms } from "../connectors/moodle-sync.js";
+import { syncCanvasLms } from "../connectors/canvas-sync.js";
+import { incomingCourseTerm, singleAcademicTerm } from "../db/term-archive.js";
 import { parseBrightspaceContentToc } from "../materials/service.js";
 import {
   enrollmentToCourse,
@@ -175,7 +179,7 @@ export function createBrightspaceService(deps: {
         if (!deps.bridge) {
           throw new HayzenRpcError(
             "Unavailable",
-            "Embedded Brightspace browser is available in the Hayzen Desktop app.",
+            "The embedded university browser is available in the Hayzen Desktop app.",
           );
         }
         const universityId = await resolveUniversity(requestedUniversity);
@@ -196,7 +200,11 @@ export function createBrightspaceService(deps: {
         }
 
         const prevSemester = await deps.store.getSemester();
-        const prevByProvider = new Map(prevSemester.connections.map((c) => [c.provider, c]));
+        const prevByProvider = new Map(
+          prevSemester.connections
+            .filter((c) => c.universityId === universityId)
+            .map((c) => [c.provider, c]),
+        );
         const prevTarget = prevByProvider.get(targetPlatform);
 
         const waiting: Connection = {
@@ -237,7 +245,7 @@ export function createBrightspaceService(deps: {
             bsConn = transitionConnection(prevBs, "brightspace", universityId, {
               kind: "needs_reauth",
               attemptAt: now,
-              error: "Brightspace session still needs sign-in.",
+              error: `${lmsName(uni)} session still needs sign-in.`,
             })!;
           }
           bsConn = await deps.store.saveConnection(bsConn);
@@ -405,12 +413,14 @@ export function createBrightspaceService(deps: {
         if (!deps.bridge) {
           throw new HayzenRpcError(
             "Unavailable",
-            "Embedded Brightspace browser is available in the Hayzen Desktop app.",
+            "The embedded university browser is available in the Hayzen Desktop app.",
           );
         }
         const universityId = await resolveUniversity(requestedUniversity);
         const settings = await deps.store.getSettings();
-        const prevConn = await deps.store.getConnection();
+        const uni = getUniversity(universityId);
+        const previous = await deps.store.getConnection();
+        const prevConn = previous.universityId === universityId ? previous : undefined;
         const attemptAt = new Date().toISOString();
 
         await deps.store.saveConnection(
@@ -420,7 +430,7 @@ export function createBrightspaceService(deps: {
         emit({
           platform: "brightspace",
           phase: "connecting",
-          message: "Checking Brightspace session…",
+          message: `Checking ${lmsName(uni)} session…`,
           done: 0,
           total: 1,
         });
@@ -462,6 +472,28 @@ export function createBrightspaceService(deps: {
 
         try {
           await deps.bridge.beginSync?.(universityId);
+          if (uni.lms?.driver === "canvas_lms" || uni.lms?.driver === "moodle_lms") {
+            const saved =
+              uni.lms.driver === "moodle_lms"
+                ? await syncMoodleLms(uni.lms, universityId, deps.bridge, deps.store, signal)
+                : await syncCanvasLms({
+                    config: uni.lms,
+                    universityId,
+                    bridge: deps.bridge,
+                    store: deps.store,
+                    signal,
+                    emit,
+                  });
+            const connection = await deps.store.getConnection();
+            emit({
+              platform: "brightspace",
+              phase: "done",
+              message: `Synced ${saved.coursesSynced} ${lmsName(uni)} courses (${saved.changesProposed} new changes).`,
+              done: saved.coursesSynced,
+              total: saved.coursesSynced,
+            });
+            return { connection, ...saved };
+          }
           const cachedVer = versionsCache.get(universityId);
           let lp: string | undefined;
           let le: string | undefined;
@@ -530,9 +562,16 @@ export function createBrightspaceService(deps: {
           const courses: Course[] = courseGroups.map((g, idx) =>
             enrollmentToCourse(g.primary, idx, universityId),
           );
-          const existingById = isRealDb
-            ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
-            : new Map<string, Assessment>();
+          // Never carry a prior attempt's user-approved due date into a new term
+          // just because a provider happens to reuse its assessment ID.
+          const priorTerm =
+            singleAcademicTerm(existingSemester.termLabel)?.label ??
+            incomingCourseTerm(existingSemester.courses);
+          const nextTerm = incomingCourseTerm(courses);
+          const existingById =
+            isRealDb && (!priorTerm || !nextTerm || priorTerm === nextTerm)
+              ? new Map(existingSemester.assessments.map((a) => [a.id, a]))
+              : new Map<string, Assessment>();
           const allAssessments: Assessment[] = [];
           const allAnnouncements: Announcement[] = [];
           const allSources: Source[] = [];
@@ -543,7 +582,6 @@ export function createBrightspaceService(deps: {
 
           // One "Work To Do" read covers every shell: it says which dropboxes and quizzes the
           // student already completed, so Hayzen never asks them to mark work submitted by hand.
-          const uni = getUniversity(universityId);
           const shellOrgIds = courseGroups.flatMap((g) => [
             g.primary.orgId,
             ...g.companions.map((c) => c.orgId),
@@ -574,7 +612,9 @@ export function createBrightspaceService(deps: {
                 if (!raw) break;
                 const parsed = parseBrightspaceMyItems(raw);
                 found.push(...parsed.items);
-                path = parsed.next ? sameOriginNextPath(parsed.next, uni.brightspaceOrigin) : null;
+                path = parsed.next
+                  ? sameOriginNextPath(parsed.next, uni.brightspaceOrigin ?? "")
+                  : null;
               }
             }
             completions = createCompletionLookup(found);
@@ -637,7 +677,7 @@ export function createBrightspaceService(deps: {
                 targetCourse.id,
                 shellOrgId,
                 observedAt,
-                uni.brightspaceOrigin,
+                uni.brightspaceOrigin ?? "",
               );
               allMaterials.push(...tocMaterials);
             }
@@ -825,7 +865,10 @@ export function createBrightspaceService(deps: {
             changesProposed: saved.changesProposed,
           };
         } catch (err) {
-          if (err instanceof SsoReauthRequiredError) {
+          if (
+            err instanceof SsoReauthRequiredError ||
+            (err instanceof HayzenRpcError && err.code === "Unauthorized")
+          ) {
             const reauthConn = transitionConnection(prevConn, "brightspace", universityId, {
               kind: "needs_reauth",
               attemptAt,
@@ -841,7 +884,7 @@ export function createBrightspaceService(deps: {
             });
             throw new HayzenRpcError("Unauthorized", err.message);
           }
-          const msg = err instanceof Error ? err.message : "Brightspace sync failed.";
+          const msg = err instanceof Error ? err.message : `${lmsName(uni)} sync failed.`;
           await deps.store.saveConnection(
             transitionConnection(prevConn, "brightspace", universityId, {
               kind: "error",
@@ -862,8 +905,8 @@ export function createBrightspaceService(deps: {
                   current,
                   new Date().toISOString(),
                   signal?.aborted
-                    ? "Brightspace sync cancelled."
-                    : "Brightspace sync did not complete.",
+                    ? `${lmsName(uni)} sync cancelled.`
+                    : `${lmsName(uni)} sync did not complete.`,
                 ),
               )
               .catch(() => undefined);

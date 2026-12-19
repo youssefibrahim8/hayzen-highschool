@@ -5,21 +5,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { pipeline } from "node:stream";
 import { promisify } from "node:util";
-import { crc32, inflate, inflateRaw } from "node:zlib";
-import {
-  segmentHtmlDocument,
-  extractTextFromPdfStream,
-  segmentTextDocument,
-  type ExtractedPageDraft,
-} from "@hayzen/core";
+import { crc32, inflateRaw } from "node:zlib";
+import { segmentHtmlDocument, segmentTextDocument, type ExtractedPageDraft } from "@hayzen/core";
+import { extractPdfPages, isPdfDocument } from "./pdf-pages.js";
 
-const inflateAsync = promisify(inflate);
 const inflateRawAsync = promisify(inflateRaw);
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
-const PDF_MAX_STREAM_BYTES = 4 * 1024 * 1024;
-const PDF_MAX_TOTAL_INFLATE_BYTES = 24 * 1024 * 1024;
-const PDF_MAX_SCANNED_STREAMS = 600;
 
 /** Only safe non-scripting MIME types may be rendered inline on the server's own origin. */
 const SAFE_INLINE_MIMES = new Set([
@@ -86,121 +78,6 @@ export async function writeBlob(
     }
   }
   return { sha256, byteSize: bytes.byteLength, path: filePath };
-}
-
-function groupPdfStreamTexts(
-  detectedPages: number,
-  streamTexts: ReadonlyArray<string>,
-): { pageCount: number; pages: ExtractedPageDraft[] } {
-  const pageCount = Math.max(1, detectedPages, streamTexts.length);
-  if (streamTexts.length === 0) {
-    return {
-      pageCount,
-      pages: [
-        {
-          pageNumber: 1,
-          heading: "Page 1",
-          textContent:
-            "(PDF cached — scanned or font-encoded pages can be viewed and annotated visually.)",
-        },
-      ],
-    };
-  }
-
-  // Group streams evenly across detected page count when a PDF splits a page across multiple content streams
-  const targetPages =
-    detectedPages > 0 && detectedPages < streamTexts.length ? detectedPages : streamTexts.length;
-  const pages: ExtractedPageDraft[] = [];
-  const perPage = Math.ceil(streamTexts.length / targetPages);
-  for (let p = 0; p < targetPages; p++) {
-    const joined = streamTexts
-      .slice(p * perPage, (p + 1) * perPage)
-      .join("\n")
-      .trim();
-    const firstLine = joined.split(/\r?\n/)[0]?.trim().slice(0, 90);
-    pages.push({
-      pageNumber: p + 1,
-      heading: firstLine || `Page ${p + 1}`,
-      textContent: joined,
-    });
-  }
-  return { pageCount: Math.max(pageCount, pages.length), pages };
-}
-
-/**
- * Lightweight zero-native-dependency PDF text & page extractor using Node's built-in `zlib`.
- * FlateDecode inflation runs on libuv's worker pool and the scan yields every few milliseconds,
- * so a large PDF never freezes Electron's main thread (the server runs there).
- */
-async function extractPdfPages(
-  bytes: Buffer,
-  signal?: AbortSignal,
-): Promise<{ pageCount: number; pages: ExtractedPageDraft[] }> {
-  const latin1 = bytes.toString("latin1");
-  const pageMarkers = latin1.match(/\/Type\s*\/Page\b(?!s)/g);
-  const detectedPages = pageMarkers?.length ?? 0;
-
-  const streamTexts: string[] = [];
-  let cursor = 0;
-  const maxStreams = 240;
-  let scannedStreams = 0;
-  let inflateBudget = PDF_MAX_TOTAL_INFLATE_BYTES;
-  let sliceStart = Date.now();
-
-  while (streamTexts.length < maxStreams && scannedStreams < PDF_MAX_SCANNED_STREAMS) {
-    if (signal?.aborted) break;
-    const startIdx = latin1.indexOf("stream", cursor);
-    if (startIdx === -1) break;
-    scannedStreams += 1;
-    let bodyStart = startIdx + 6;
-    if (latin1[bodyStart] === "\r" && latin1[bodyStart + 1] === "\n") bodyStart += 2;
-    else if (latin1[bodyStart] === "\n" || latin1[bodyStart] === "\r") bodyStart += 1;
-
-    const endIdx = latin1.indexOf("endstream", bodyStart);
-    if (endIdx === -1) break;
-    cursor = endIdx + 9;
-
-    const headerLookback = latin1.slice(Math.max(0, startIdx - 400), startIdx);
-    const isFlate = /\/FlateDecode\b/.test(headerLookback);
-    const isImage = /\/Subtype\s*\/Image\b/.test(headerLookback);
-    if (isImage) continue;
-
-    const rawSlice = bytes.subarray(bodyStart, endIdx);
-    let decodedText = "";
-    if (isFlate) {
-      if (inflateBudget <= 0) break;
-      const cap = Math.min(PDF_MAX_STREAM_BYTES, inflateBudget);
-      let inflated: Buffer;
-      try {
-        inflated = await inflateAsync(rawSlice, { maxOutputLength: cap });
-      } catch {
-        try {
-          inflated = await inflateRawAsync(rawSlice, { maxOutputLength: cap });
-        } catch {
-          continue;
-        }
-      }
-      if (signal?.aborted) break;
-      inflateBudget -= inflated.byteLength;
-      decodedText = inflated.toString("latin1");
-      sliceStart = Date.now();
-    } else {
-      if (rawSlice.byteLength > PDF_MAX_STREAM_BYTES) continue;
-      decodedText = rawSlice.toString("latin1");
-    }
-
-    if (decodedText.includes("Tj") || decodedText.includes("TJ")) {
-      const extracted = extractTextFromPdfStream(decodedText);
-      if (extracted.length >= 2) streamTexts.push(extracted);
-    }
-
-    if (Date.now() - sliceStart >= 8) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      sliceStart = Date.now();
-    }
-  }
-
-  return groupPdfStreamTexts(detectedPages, streamTexts);
 }
 
 // ── Zero-dependency ZIP reader (OOXML .pptx / .docx) ─────────────────────────
@@ -549,7 +426,7 @@ export async function extractDocumentPages(
     return { pageCount: pages.length, pages };
   }
 
-  if (lowerMime.includes("pdf") || lowerName.endsWith(".pdf")) {
+  if (isPdfDocument(lowerMime, lowerName)) {
     return extractPdfPages(bytes, signal);
   }
 

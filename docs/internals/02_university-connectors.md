@@ -12,6 +12,10 @@ Hayzen gives each university one isolated persistent Electron session partition 
 2. During background sync (`university.syncAll`), Hayzen opens a **single hidden `BrowserWindow`** in that same partition, performs same-origin `fetch(..., { credentials: "include" })` calls so `SameSite=Lax/Strict` session cookies are always sent honestly, and destroys the hidden window in `endSync()` (`0 MB` idle RAM).
 3. **Staying signed in across restarts (2026-12-07):** Brightspace (`d2lSessionVal`) and the IdP (e.g. `cufed.carleton.ca`) use expiry-less session cookies, and Chromium never writes those to the partition's on-disk store, even with `persist:`. So the bridge saves an OS-encrypted snapshot of the partition's session cookies a second after any of them change, and puts them back before the first request of the next launch (every cookie-touching call awaits `getReadySession`). Snapshots older than 12 hours are dropped; the university still decides whether the session is alive.
 
+### Opt-in background LMS refresh (2026-12-17)
+
+`settings.backgroundSync` (desktop-only, default off) runs the normal `brightspace.syncNow` (Brightspace only) from [`apps/server/src/sync/background-sync.ts`](../../apps/server/src/sync/background-sync.ts) about every 30 minutes, outside notification quiet hours, for a real desk whose LMS connection already synced once. It is not a second fetch path: an Electron `Session.fetch` from main drops Brightspace's `SameSite` cookies (HTTP 403), so it uses the same hidden window, torn down in `endSync()`. A zero-window cookie check (`reconcileSessionState`) runs first, so a lost session becomes `needs_reauth` without opening a window, and refresh stays off until the student signs in again. Errors retry after 2 hours. The run shares the cancellable PDF-prefetch slot in `ws-server.ts`, so sign-in, manual sync, disconnect, demo load, wipe and shutdown abort it. Notifications come from the existing scheduler.
+
 ## Platform Drivers & Hard-Won Implementation Traps
 
 ### Brightspace (D2L) — `brightspace_d2l`

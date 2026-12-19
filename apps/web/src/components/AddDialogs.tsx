@@ -6,6 +6,7 @@ import type {
   CourseColor,
   CourseId,
   DueAt,
+  GradeCategory,
   IsoDate,
 } from "@hayzen/contracts";
 import { getLocalParts } from "@hayzen/core";
@@ -31,7 +32,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Textarea } from "~/components/ui/textarea";
-import { COURSE_COLOR, cx, makeDueAt, parseScoreInput, submittedLabel } from "~/lib/format";
+import { COURSE_COLOR, cx, makeDueAt, parseScoreInput, pct, submittedLabel } from "~/lib/format";
 import { openExternal } from "~/lib/external";
 import { useRestoreFocusOnUnmount } from "~/lib/focus";
 import { errorMessage } from "~/rpc/client";
@@ -68,6 +69,22 @@ function trackedStatus(a: Assessment, tz: string | undefined): string {
 /** Synced assessments come back on the next sync, so only hand-added ones can be deleted. */
 export function isManualAssessment(a: Assessment): boolean {
   return !a.brightspaceKey && a.sourceIds.length === 0;
+}
+
+/** Explains how a category-graded course weights an item inside `category`. */
+export function describeCategoryShare(category: GradeCategory, totalActiveItems: number): string {
+  if (category.itemWeighting === "weighted") {
+    return `Weighted inside ${category.name} (${pct(category.weight)} of course).`;
+  }
+  const dropCount = Math.min(category.dropLowest, Math.max(0, totalActiveItems - 1));
+  const kept = Math.max(1, totalActiveItems - dropCount);
+  const each = category.weight / kept;
+  const dropNote =
+    dropCount === 1 ? ", lowest dropped" : dropCount > 1 ? `, lowest ${dropCount} dropped` : "";
+  if (kept === 1 && dropCount === 0) {
+    return `Counts ${pct(each)} (${category.name} is ${pct(category.weight)} of course).`;
+  }
+  return `Counts ${pct(each)} (${pct(category.weight)} split equally across ${kept} counted ${kept === 1 ? "item" : "items"}${dropNote}).`;
 }
 
 function splitDue(
@@ -228,6 +245,19 @@ function ItemEditor({
       : []),
     ...categories.map((c) => ({ value: c.id as string, label: `${c.name} · ${c.weight}%` })),
   ];
+  const selectedCategory =
+    categoryId && categoryId !== "none" ? categories.find((c) => c.id === categoryId) : undefined;
+  const categoryManaged = Boolean(selectedCategory);
+  const otherInCategory = selectedCategory
+    ? (semester?.assessments ?? []).filter(
+        (a) =>
+          a.courseId === courseId &&
+          a.categoryId === selectedCategory.id &&
+          a.state !== "excused" &&
+          a.id !== assessment?.id,
+      ).length
+    : 0;
+  const categoryTotalActive = otherInCategory + (state === "excused" ? 0 : 1);
   const [notes, setNotes] = useState(assessment?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -271,10 +301,16 @@ function ItemEditor({
       );
       return;
     }
-    const w = parseScoreInput(weight);
-    if (w === "invalid" || (w !== null && w > 100)) {
-      setError("Weight must be a number between 0 and 100.");
-      return;
+    let w: number | null;
+    if (categoryManaged) {
+      w = assessment?.weight ?? null;
+    } else {
+      const parsed = parseScoreInput(weight);
+      if (parsed === "invalid" || (parsed !== null && parsed > 100)) {
+        setError("Weight must be a number between 0 and 100.");
+        return;
+      }
+      w = parsed;
     }
     if (courseId === "none") {
       setError("Pick the course it belongs to.");
@@ -346,7 +382,10 @@ function ItemEditor({
             <Input
               autoFocus
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder={isTask ? "Review lecture 9 notes" : "Assignment 4: Transactions"}
               maxLength={240}
             />
@@ -358,34 +397,45 @@ function ItemEditor({
                 label="Course"
                 value={courseId}
                 options={courseOptions}
-                onChange={setCourseId}
+                onChange={(v) => {
+                  setCourseId(v);
+                  if (error) setError(null);
+                }}
               />
             </Field>
           )}
 
-          {!isTask && (
-            <div className="grid grid-cols-[1fr_7rem] gap-3">
+          {!isTask &&
+            (categoryManaged ? (
               <Field label="Kind">
                 <Choice label="Kind" value={kind} options={KINDS} onChange={setKind} />
               </Field>
-              <Field label="Weight">
-                <div className="relative">
-                  <Input
-                    className="pr-6"
-                    font="mono"
-                    inputMode="decimal"
-                    value={weight}
-                    onChange={(e) => setWeight(e.target.value)}
-                    placeholder="—"
-                    aria-label="Weight"
-                  />
-                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                    %
-                  </span>
-                </div>
-              </Field>
-            </div>
-          )}
+            ) : (
+              <div className="grid grid-cols-[1fr_7rem] gap-3">
+                <Field label="Kind">
+                  <Choice label="Kind" value={kind} options={KINDS} onChange={setKind} />
+                </Field>
+                <Field label="Weight">
+                  <div className="relative">
+                    <Input
+                      className="pr-6"
+                      font="mono"
+                      inputMode="decimal"
+                      value={weight}
+                      onChange={(e) => {
+                        setWeight(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      placeholder="—"
+                      aria-label="Weight"
+                    />
+                    <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                      %
+                    </span>
+                  </div>
+                </Field>
+              </div>
+            ))}
 
           {!isTask && categoryId && (
             <Field label="Counts toward">
@@ -395,6 +445,11 @@ function ItemEditor({
                 options={categoryOptions}
                 onChange={setCategoryChoice}
               />
+              {selectedCategory && (
+                <p className="nums text-xs text-muted-foreground">
+                  {describeCategoryShare(selectedCategory, categoryTotalActive)}
+                </p>
+              )}
             </Field>
           )}
 
@@ -418,7 +473,7 @@ function ItemEditor({
                 <p className="text-[0.8125rem] text-fg-muted">
                   {trackedStatus(assessment, settings?.timezone)}
                   <span className="block text-xs text-fg-subtle">
-                    Brightspace reports this one, so it updates on each sync.
+                    Your LMS reports this one, so it updates on each sync.
                   </span>
                 </p>
                 {assessment.url && (
@@ -429,7 +484,7 @@ function ItemEditor({
                     className="flex-none"
                     onClick={() => openExternal(assessment.url)}
                   >
-                    <ExternalLink /> Open on Brightspace
+                    <ExternalLink /> Open in the LMS
                   </Button>
                 )}
               </div>
@@ -553,7 +608,10 @@ function CourseEditor({
             <Input
               autoFocus
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (error) setError(null);
+              }}
               maxLength={180}
             />
           </Field>

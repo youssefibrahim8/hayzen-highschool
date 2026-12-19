@@ -1,4 +1,5 @@
 import type { CourseMaterial, MaterialAnnotation } from "@hayzen/contracts";
+import { pageIdentityAt } from "@hayzen/core";
 import { useCallback, useRef, useState } from "react";
 import type { AnnotationSync } from "./annotations";
 import { eraserHits, HIGHLIGHTERS, type Point } from "./ink";
@@ -20,7 +21,11 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
   const erased = useRef(new Set<string>());
 
   const stroke = useCallback(
-    (doc: Pick<CourseMaterial, "id" | "courseId">, pageNumber: number, s: FinishedStroke) => {
+    (
+      doc: Pick<CourseMaterial, "id" | "courseId" | "notebook">,
+      pageNumber: number,
+      s: FinishedStroke,
+    ) => {
       if (s.tool.kind !== "pen" && s.tool.kind !== "highlighter") return;
       const hl =
         s.tool.kind === "highlighter" ? (HIGHLIGHTERS[s.tool.index] ?? HIGHLIGHTERS[0]!) : null;
@@ -28,6 +33,7 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
         materialId: doc.id,
         ...(doc.courseId ? { courseId: doc.courseId } : {}),
         pageNumber,
+        pageId: pageIdentityAt(doc, pageNumber),
         kind: hl ? "highlight" : "ink",
         color: hl ? hl.color : "purple",
         tag: hl ? hl.tag : "note",
@@ -75,6 +81,7 @@ export function useInkActions(sync: AnnotationSync, onStep?: () => void) {
         materialId: a.materialId,
         ...(a.courseId ? { courseId: a.courseId } : {}),
         pageNumber: a.pageNumber,
+        pageId: a.pageId,
         kind: a.kind,
         color: a.color,
         tag: a.tag,

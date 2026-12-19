@@ -5,6 +5,8 @@ import type {
   MaterialAnnotation,
 } from "@hayzen/contracts";
 
+import { pageStrokeWidth, projectPageRect } from "../lib/page-annotation-geometry";
+
 /** Pen inks: dark enough to read on white paper in any lighting. */
 export const PEN_COLORS = ["#1f2328", "#1d4ed8", "#c2410c", "#15803d", "#7e22ce"] as const;
 
@@ -65,7 +67,7 @@ export function drawStroke(
   ctx.lineCap = highlighter ? "butt" : "round";
   ctx.lineJoin = "round";
   ctx.strokeStyle = stroke.color;
-  ctx.lineWidth = Math.max(1, stroke.width * w);
+  ctx.lineWidth = pageStrokeWidth(stroke.width, w);
   // Multiply keeps the printed text under a highlighter crisp instead of washed out.
   if (highlighter) ctx.globalCompositeOperation = "multiply";
   tracePath(ctx, stroke.points, w, h);
@@ -85,11 +87,13 @@ export function drawAnnotations(
       if ((a.kind === "highlight") !== pass) continue;
       for (const s of a.strokes) drawStroke(ctx, s, pass, w, h);
       if (pass && a.strokes.length === 0) {
-        for (const r of a.rects) {
+        for (const rect of a.rects) {
+          const r = projectPageRect(rect, w, h);
+          if (!r) continue;
           ctx.save();
           ctx.globalCompositeOperation = "multiply";
           ctx.fillStyle = HIGHLIGHTERS.find((x) => x.color === a.color)?.ink ?? "#facc1580";
-          ctx.fillRect(r.x * w, r.y * h, r.w * w, r.h * h);
+          ctx.fillRect(r.x, r.y, r.w, r.h);
           ctx.restore();
         }
       }

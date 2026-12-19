@@ -68,6 +68,8 @@ export function createStudyBrowser(
   async function create(id: string, universityId?: UniversityId, owner?: string) {
     const win = window();
     if (!win || tabs.size >= 16) throw new Error("Close a browser tab before opening another.");
+    const campus = universityId ? getUniversity(universityId).brightspaceOrigin : undefined;
+    if (universityId && !campus) throw new Error("No embedded study browser for this LMS.");
     const ses = universityId
       ? await universitySession(universityId)
       : session.fromPartition(owner ? "research-" + id : "persist:hayzen-web");
@@ -96,9 +98,7 @@ export function createStudyBrowser(
       visible: false,
       error: "",
       ...(owner ? { owner } : {}),
-      ...(universityId
-        ? { campus: new URL(getUniversity(universityId).brightspaceOrigin).origin }
-        : {}),
+      ...(campus ? { campus: new URL(campus).origin } : {}),
     };
     tabs.set(id, tab);
     view.setVisible(false);

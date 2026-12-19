@@ -66,6 +66,7 @@ export function rankStudyRoi(
       const u = classifyUrgency(a, now, tz);
       if (u.missed) continue;
 
+      const marginal = grades.marginalPoints?.[a.id];
       const rawEffective = grades.effectiveWeights[a.id];
       let weight = rawEffective !== undefined && rawEffective > 0 ? rawEffective : (a.weight ?? 0);
       // In drop-lowest categories where K items are already graded, an open item can still replace
@@ -81,6 +82,7 @@ export function rankStudyRoi(
       if (weight === 0 && a.weight === null) {
         weight = 5;
       }
+      if (marginal !== undefined) weight = marginal;
       const days = u.daysUntil;
       const urgencyFactor =
         u.status === "overdue" || u.status === "due_today"
@@ -98,7 +100,11 @@ export function rankStudyRoi(
         Math.round(weight * urgencyFactor * riskMultiplier * examBoost * 10) / 10;
 
       const parts: string[] = [];
-      parts.push(`${Math.round(weight * 10) / 10}% course weight`);
+      parts.push(
+        marginal === undefined
+          ? `${Math.round(weight * 10) / 10}% course weight`
+          : `${Math.round(weight * 10) / 10} course-point swing with other open scores at zero`,
+      );
       if (days === 0) parts.push("due today");
       else if (days !== null && days < 0) parts.push(`${Math.abs(days)}d overdue`);
       else if (days !== null) parts.push(`due in ${days}d`);

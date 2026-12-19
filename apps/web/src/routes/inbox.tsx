@@ -4,6 +4,7 @@ import {
   CheckCheck,
   History as HistoryIcon,
   Inbox as InboxIcon,
+  RotateCcw,
   Search,
   Undo2,
 } from "lucide-react";
@@ -114,14 +115,22 @@ function History({ changes }: { readonly changes: ReadonlyArray<Change> }) {
                 <span className="nums text-[0.68rem] text-muted-foreground">
                   {relativeTime(c.resolvedAt ?? c.createdAt, now)}
                 </span>
-                {(c.status === "approved" || c.status === "dismissed") && (
+                {(c.status === "approved" || c.status === "dismissed" || c.status === "undone") && (
                   <Button
                     size="xs"
                     variant="ghost"
                     disabled={busy !== null}
                     onClick={() => void run(c.id, "change.undo")}
                   >
-                    <Undo2 /> Undo
+                    {c.status === "undone" ? (
+                      <>
+                        <RotateCcw /> Review again
+                      </>
+                    ) : (
+                      <>
+                        <Undo2 /> Undo
+                      </>
+                    )}
                   </Button>
                 )}
               </li>

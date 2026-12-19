@@ -1,0 +1,7 @@
+# Local outline review
+
+Pure syllabus detection and draft extraction live in `@hayzen/core/syllabus-draft`. A course-linked local import, a Brightspace sync prefetch download, or a legacy PDF reindexed to `PDF_TEXT_VERSION` can produce one pending **Course outline** proposal in Inbox. Candidates require an outline filename/title (`syllabus`, `course outline`, `course information sheet`) or a matching page-1 heading; quiz/template filenames and unlinked files are skipped, and legacy PDFs wait until reindexing upgrades them. There is no model call, second sign-in, cloud upload, or automatic course mutation.
+
+Extracted facts keep verbatim page quotes linked to `[M:materialId:pN]`. An executable flat `GradePlan` is proposed only when one unambiguous set of rows totals 100% and each row uniquely matches a distinct assessment in that course by normalized title. Partial, ambiguous, or conditional rules stay quoted evidence without guessing a plan, and an incomplete revision never overwrites an already-approved `GradePlan`.
+
+SQLite rechecks current term, material hash/version, verbatim page quotes, and live linked assessments on proposal and approval. Dismissed or undone revisions are never revived in the same term, pending manual or other-document reviews are never silently dismissed, and term rollovers archive prior proposals cleanly so a new term starts fresh. Extraction caps at 30 pages, 120,000 characters, and 60 quotes; partial scans never create a grade plan.

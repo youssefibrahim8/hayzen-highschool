@@ -30,9 +30,9 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { ClassroomConnect } from "~/components/ClassroomConnect";
-import { lmsName, schoolGroup, sortSchools } from "~/lib/schools";
+import { schoolGroup, sortSchools } from "~/lib/schools";
 import { Spinner } from "~/components/ui/spinner";
-import { PROVIDER_LABEL } from "~/lib/connections";
+import { providerName } from "~/lib/connections";
 import { cx, relativeTime } from "~/lib/format";
 import { hasOwnSemester } from "~/lib/onboarding";
 import { errorMessage } from "~/rpc/client";
@@ -41,63 +41,116 @@ import { useHayzen, useNow, useSyncProgress } from "~/state/store";
 const ADD_UNIVERSITY_URL =
   "https://github.com/omaribrahim6/hayzen/blob/main/CONTRIBUTING-UNIVERSITIES.md";
 
-/**
- * First-run setup, shaped after t3code's WelcomePage (MIT): one quiet page, one band per thing to
- * set up, and a single Start that unlocks once the one required part is done. Everything shown is
- * read back from the server, so quitting halfway and reopening resumes where the student left off.
- */
+/** Keep setup optional. Only the explicit sample-data action may switch semester databases. */
 export default function WelcomeRoute() {
   const { semester, settings, updateSettings, mutate, mode, syncing } = useHayzen();
   const navigate = useNavigate();
-  const [finishing, setFinishing] = useState<"open" | "demo" | null>(null);
+  const [finishing, setFinishing] = useState<"skip" | "tour" | "demo" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const own = semester ? hasOwnSemester(semester) : false;
   const offline = mode === "offline";
-  // Reopened from Settings after setup: the student can always go back to where they were.
-  const reopened = Boolean(settings?.onboardingCompletedAt);
+  // updateSettings is optimistic; keep the heading and actions stable while saving.
+  const [reopened] = useState(() => Boolean(settings?.onboardingCompletedAt));
+  const saving = finishing !== null;
 
-  const finish = async (how: "open" | "demo") => {
-    setFinishing(how);
-    setError(null);
-    try {
-      // "Wipe all data" leaves an empty real semester behind; the sample has to be loaded back.
-      if (how === "demo" && semester?.origin !== "demo") await mutate("demo.load");
-      await updateSettings({ onboardingCompletedAt: new Date().toISOString() });
-      await navigate({ to: "/", replace: true });
-    } catch (e) {
-      setError(errorMessage(e));
-      setFinishing(null);
-    }
-  };
+  const finish = useCallback(
+    async (how: "skip" | "tour" | "demo") => {
+      if (saving) return;
+      setFinishing(how);
+      setError(null);
+      try {
+        if (how === "demo" && !own && semester?.origin !== "demo") await mutate("demo.load");
+        if (!reopened && !offline)
+          await updateSettings({ onboardingCompletedAt: new Date().toISOString() });
+        await navigate({ to: "/", search: how === "tour" ? { tour: true } : {}, replace: true });
+      } catch (e) {
+        setError(errorMessage(e));
+        setFinishing(null);
+      }
+    },
+    [saving, own, semester?.origin, mutate, reopened, offline, updateSettings, navigate],
+  );
 
-  const busy = finishing !== null || syncing;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      // Let an open select or API-key editor handle its own Escape first.
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
+      if (document.querySelector('[role="listbox"], [role="dialog"], input[type="password"]'))
+        return;
+      event.preventDefault();
+      void finish("skip");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [finish]);
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-10 sm:pt-16">
-      {reopened && (
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pb-8 pt-6 sm:pt-10">
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
+        {reopened ? (
+          <Button
+            variant="ghost-muted"
+            size="sm"
+            className="-ml-2"
+            onClick={() =>
+              window.history.length > 1 ? window.history.back() : void navigate({ to: "/" })
+            }
+          >
+            <ArrowLeft /> Back
+          </Button>
+        ) : (
+          <HayzenMark className="h-7 w-8 text-foreground" />
+        )}
         <Button
           variant="ghost-muted"
           size="sm"
-          className="-ml-2 mb-6 self-start"
-          onClick={() =>
-            window.history.length > 1 ? window.history.back() : void navigate({ to: "/" })
-          }
+          disabled={saving}
+          onClick={() => void finish("skip")}
         >
-          <ArrowLeft /> Back
+          {finishing === "skip" && <Spinner />}
+          {reopened ? "Go to Today" : "Skip setup"}
         </Button>
-      )}
-      <HayzenMark className="mb-5 h-7 w-8 text-foreground" />
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground folder:font-display folder:font-bold folder:tracking-normal folder:text-[2rem]">
-        Welcome to Hayzen
+      </div>
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground folder:font-display folder:text-[2rem] folder:font-bold folder:tracking-normal">
+        {reopened ? "Set up Hayzen" : "Welcome to Hayzen"}
       </h1>
-      <p className="mt-1.5 text-sm text-muted-foreground">
-        Connect your school once, and Hayzen keeps your courses, deadlines and grades in one place.
+      <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+        Connect your school to bring in your semester, or take a quick tour first. No Hayzen account
+        needed.
       </p>
 
-      <div className="mt-10 border-t border-border/60">
-        <Privacy notice />
+      <div className="mt-8 border-t border-border/60">
         <UniversityBand offline={offline} />
-        <AssistantBand offline={offline} />
+        <Collapsible>
+          <CollapsibleTrigger className="group flex w-full items-center gap-3 rounded-md py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">
+                Connect an AI provider{" "}
+                <span className="font-normal text-muted-foreground">(optional)</span>
+              </span>
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                For Ask, use a separate AI account or a local model. You can decide later.
+              </span>
+            </span>
+            <ChevronDown className="size-4 flex-none text-muted-foreground motion-safe:transition-transform group-data-[panel-open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <AssistantBand offline={offline} />
+          </CollapsiblePanel>
+        </Collapsible>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-y border-border/60 py-5">
+        <div className="min-w-44 flex-1">
+          <h2 className="text-sm font-medium">Find your way around</h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            See where to plan, study and ask questions.{" "}
+            {semester?.origin === "demo" && "You’ll see sample data until you connect."}
+          </p>
+        </div>
+        <Button disabled={saving} onClick={() => void finish("tour")}>
+          {finishing === "tour" && <Spinner />} Take the tour
+        </Button>
       </div>
 
       {error && (
@@ -106,29 +159,31 @@ export default function WelcomeRoute() {
           {error}
         </p>
       )}
-
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-        {own ? (
-          <span />
-        ) : (
-          <Button variant="ghost-muted" disabled={busy} onClick={() => void finish("demo")}>
-            {finishing === "demo" && <Spinner />}
-            Explore sample data first
-          </Button>
-        )}
-        <div className="flex items-center gap-3">
-          {!own && (
-            <span className="text-xs text-muted-foreground">Connect your school to start.</span>
-          )}
-          <Button disabled={!own || busy} onClick={() => void finish("open")}>
-            {finishing === "open" && <Spinner />}
-            Open my semester
-          </Button>
-        </div>
+      {own && (
+        <Button
+          variant="outline"
+          className="mt-5 self-end"
+          disabled={saving}
+          onClick={() => void finish("skip")}
+        >
+          Open my semester
+        </Button>
+      )}
+      {!own && semester?.origin !== "demo" && (
+        <Button
+          variant="outline"
+          className="mt-5 self-start"
+          disabled={saving || syncing}
+          onClick={() => void finish("demo")}
+        >
+          {finishing === "demo" && <Spinner />} Explore sample data
+        </Button>
+      )}
+      <div className="mt-6">
+        <Privacy notice />
       </div>
-
-      <p className="mt-auto pt-12 text-[0.6875rem] leading-relaxed text-muted-foreground/70">
-        Your semester is stored only on this computer. There's no Hayzen account to create.
+      <p className="mt-auto pt-8 text-xs leading-relaxed text-muted-foreground">
+        Your semester is stored on this computer. Return here from Settings → University.
       </p>
     </div>
   );
@@ -186,7 +241,7 @@ function whatSyncs(summary: UniversityManifestSummary | undefined): string | nul
   if (!summary) return null;
   const c = summary.capabilities;
   const parts: string[] = [];
-  if (c.lms) parts.push(`courses and grades from ${lmsName(summary)}`);
+  if (c.lms) parts.push(`courses and grades from ${providerName("brightspace", summary)}`);
   if (c.timetable)
     parts.push(`your timetable${c.exams ? " and exams" : ""} from ${summary.portalName}`);
   if (c.degreeAudit) parts.push("your degree audit");
@@ -252,11 +307,11 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
   let status: ReactNode;
   if (syncing) {
     status = (
-      <div role="status" aria-live="polite" className="py-1.5">
+      <div role="status" className="py-1.5">
         <Row
           icon={<Spinner size="sm" className="text-primary" />}
           title={syncProgress?.message ?? `Syncing ${profile.shortName}…`}
-          detail={syncProgress?.platform ? PROVIDER_LABEL[syncProgress.platform].name : undefined}
+          detail={syncProgress?.platform ? providerName(syncProgress.platform, summary) : undefined}
           action={
             syncProgress && syncProgress.total > 0 ? (
               <span className="text-xs tabular-nums text-muted-foreground">
@@ -357,8 +412,8 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
         <p className="ml-8 mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
           {whatSyncs(summary)}{" "}
           {(summary?.capabilities.lms ?? true)
-            ? `You sign in on ${profile.shortName}'s own page; Hayzen never sees your password.`
-            : "You sign in on Google's own page; Hayzen never sees your password."}
+            ? `Sign in once on ${profile.shortName}’s own page. Hayzen reuses that session until it expires and never sees your password.`
+            : "You sign in on Google’s own page; Hayzen never sees your password."}
         </p>
       )}
 
@@ -366,14 +421,18 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
         <ClassroomConnect className="ml-8 mt-2" />
       )}
 
-      {status && <div className="mt-1">{status}</div>}
+      {status && (
+        <div className="mt-1" aria-live={syncing ? undefined : "polite"}>
+          {status}
+        </div>
+      )}
 
       {!busy &&
         problems.map((c) => (
           <Row
             key={c.provider}
             icon={<AlertCircle className="size-4 text-warning-foreground" />}
-            title={`${PROVIDER_LABEL[c.provider].name} didn't finish`}
+            title={`${providerName(c.provider, summary)} didn't finish`}
             detail={c.error ?? "Sign in again to sync it."}
             action={
               <Button size="xs" variant="outline" onClick={() => void connect()}>
@@ -386,7 +445,11 @@ function UniversityBand({ offline }: { readonly offline: boolean }) {
       {error && !busy && (
         <Row
           icon={<AlertCircle className="size-4 text-destructive-foreground" />}
-          title={<span className="text-destructive-foreground">{error}</span>}
+          title={
+            <span role="alert" className="text-destructive-foreground">
+              {error}
+            </span>
+          }
         />
       )}
 

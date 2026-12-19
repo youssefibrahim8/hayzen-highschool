@@ -62,11 +62,11 @@ export const NAV: ReadonlyArray<{
 
 // Row styling from t3code apps/web/src/components/ui/sidebar.tsx sidebarMenuButtonVariants (MIT).
 const ROW =
-  "group relative flex h-8 w-full cursor-pointer items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left text-sm font-medium text-sidebar-muted-foreground/80 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground folder:text-[0.9rem] folder:font-semibold folder:text-sidebar-foreground/80";
+  "group relative flex h-8 w-full cursor-pointer items-center gap-(--sidebar-control-gap) overflow-hidden rounded-(--control-radius) px-(--sidebar-row-content-inset) py-1.5 text-left text-sm font-medium text-sidebar-muted-foreground outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-(--sidebar-icon-color) hover:[&>svg]:text-sidebar-foreground folder:text-[0.9rem] folder:font-semibold folder:text-sidebar-foreground/85";
 const ROW_ACTIVE =
-  "bg-sidebar-row-selected font-medium text-sidebar-foreground [&>svg]:text-sidebar-foreground";
+  "bg-sidebar-row-selected font-medium text-sidebar-foreground folder:text-sidebar-foreground aria-[current=page]:text-sidebar-foreground [&>svg]:text-sidebar-foreground";
 const GROUP_LABEL =
-  "px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground/70 folder:text-[0.6875rem] folder:font-bold folder:uppercase folder:tracking-[0.08em]";
+  "px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground folder:text-[0.6875rem] folder:font-bold folder:uppercase folder:tracking-[0.08em]";
 
 function closeOnNarrow(setSidebarOpen: (o: boolean) => void) {
   if (typeof window !== "undefined" && window.innerWidth < 768) setSidebarOpen(false);
@@ -87,7 +87,7 @@ function InboxBadge() {
 }
 
 const BUCKET_LABEL =
-  "px-(--sidebar-row-content-inset) pb-0.5 text-2xs font-medium text-sidebar-muted-foreground/60";
+  "px-(--sidebar-row-content-inset) pb-0.5 text-2xs font-medium text-sidebar-muted-foreground";
 const FILTER_MIN_THREADS = 6;
 const DAY_MS = 86_400_000;
 
@@ -254,7 +254,7 @@ function ThreadList() {
           </span>
           <span
             className={cx(
-              "flex-none text-2xs tabular-nums text-sidebar-muted-foreground/60 group-hover/thread:opacity-0 group-focus-within/thread:opacity-0",
+              "flex-none text-2xs tabular-nums text-sidebar-muted-foreground group-hover/thread:opacity-0 group-focus-within/thread:opacity-0",
               armed && "opacity-0",
             )}
           >
@@ -317,7 +317,7 @@ function ThreadList() {
       <div className="flex items-center justify-between pb-1 pt-4 pr-(--sidebar-row-content-inset)">
         <span className={GROUP_LABEL}>Threads</span>
         {threads.length > 0 && (
-          <span className="text-2xs tabular-nums text-sidebar-muted-foreground/70">
+          <span className="text-2xs tabular-nums text-sidebar-muted-foreground">
             {filtering ? `${visible.length}/${threads.length}` : threads.length}
           </span>
         )}
@@ -326,7 +326,7 @@ function ThreadList() {
         <div className="relative mb-1 flex-none">
           <Search
             aria-hidden
-            className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-sidebar-muted-foreground/60"
+            className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-sidebar-muted-foreground"
           />
           <input
             type="search"
@@ -344,7 +344,7 @@ function ThreadList() {
             }}
             placeholder="Filter chats…"
             aria-label="Filter chats"
-            className="h-7 w-full rounded-md bg-sidebar-control-surface pl-6.5 pr-6 text-xs text-sidebar-foreground outline-none ring-1 ring-sidebar-border transition-shadow placeholder:text-sidebar-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+            className="h-7 w-full rounded-md bg-sidebar-control-surface pl-6.5 pr-6 text-xs text-sidebar-foreground outline-none ring-1 ring-sidebar-border transition-shadow placeholder:text-sidebar-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button
@@ -360,12 +360,12 @@ function ThreadList() {
       )}
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
         {threads.length === 0 && (
-          <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground/70">
+          <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground">
             Conversations with Hayzen appear here.
           </p>
         )}
         {filtering && visible.length === 0 && (
-          <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground/70">
+          <p className="px-(--sidebar-row-content-inset) py-1.5 text-xs text-sidebar-muted-foreground">
             No chats match “{query.trim()}”.
           </p>
         )}
@@ -577,6 +577,7 @@ function SidebarFooter() {
       )}
       <Link
         to="/settings"
+        data-tour="settings"
         onClick={() => closeOnNarrow(setSidebarOpen)}
         className={ROW}
         activeProps={{ className: ROW_ACTIVE, "aria-current": "page" }}
@@ -644,6 +645,7 @@ function PlanNav() {
 
       <Link
         to="/courses"
+        data-tour="courses"
         activeOptions={{ exact: true }}
         onClick={() => closeOnNarrow(setSidebarOpen)}
         className={cx(
@@ -659,7 +661,7 @@ function PlanNav() {
         </span>
       </Link>
       {courses.length === 0 ? (
-        <p className="px-(--sidebar-row-content-inset) py-1 text-xs text-sidebar-muted-foreground/70">
+        <p className="px-(--sidebar-row-content-inset) py-1 text-xs text-sidebar-muted-foreground">
           Courses appear here after your first sync.
         </p>
       ) : (
@@ -717,7 +719,7 @@ function PlanNav() {
           >
             <GraduationCap />
             Record
-            <span className="ml-auto text-2xs font-normal text-sidebar-muted-foreground/70">
+            <span className="ml-auto text-2xs font-normal text-sidebar-muted-foreground">
               Degree, CGPA
             </span>
           </Link>

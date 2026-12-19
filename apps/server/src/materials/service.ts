@@ -8,8 +8,11 @@ import {
   type UniversityId,
 } from "@hayzen/contracts";
 import { mapWithConcurrency } from "@hayzen/core";
+import { isNamedSyllabus } from "@hayzen/core/syllabus-draft";
 import type { BrightspaceBridge, SemesterStore } from "../interfaces.js";
+import { isPdfDocument, PDF_TEXT_VERSION } from "./pdf-pages.js";
 import { extractDocumentPages, writeBlob } from "./blob-store.js";
+import { proposeSyllabusFromMaterial } from "./syllabus-ingestion.js";
 
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MiB per dropped or downloaded file
 const MAX_BASE64_CHARS = Math.ceil((MAX_IMPORT_BYTES * 4) / 3) + 1024;
@@ -78,8 +81,8 @@ function materialWriteGate(store: SemesterStore): MaterialWriteGate {
   return gate;
 }
 
-/** Runs a blob-writing material job that a wipe can cancel and wait for. Refused while a wipe is running. */
-function startMaterialWrite<T>(
+/** Runs a material job that a wipe can cancel and wait for. Refused while a wipe is running. */
+export function startMaterialWrite<T>(
   store: SemesterStore,
   controller: AbortController,
   run: (signal: AbortSignal) => Promise<T>,
@@ -186,8 +189,9 @@ async function runImportLocalMaterial(
   if (
     existingByHash &&
     existingByHash.courseId === input.courseId &&
-    existingByHash.downloadState === "indexed"
+    (existingByHash.downloadState === "indexed" || existingByHash.downloadState === "cached")
   ) {
+    await proposeSyllabusFromMaterial(store, existingByHash, undefined, signal);
     return existingByHash;
   }
 
@@ -198,6 +202,7 @@ async function runImportLocalMaterial(
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Import cancelled.");
   const cleanTitle = (input.title?.trim() || safeFileName.replace(/\.[^.]+$/, "")).slice(0, 300);
 
+  const isPdf = isPdfDocument(mimeType, safeFileName);
   const material: CourseMaterial = {
     id: `mat_${randomUUID().slice(0, 12)}` as MaterialId,
     ...(input.courseId ? { courseId: input.courseId } : {}),
@@ -206,16 +211,19 @@ async function runImportLocalMaterial(
     title: cleanTitle || safeFileName,
     fileName: safeFileName.slice(0, 300),
     mimeType,
+    ...(isPdf && pageCount > 0 ? { pdfTextVersion: PDF_TEXT_VERSION } : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: "indexed",
+    downloadState: isPdf && !pageCount ? "cached" : "indexed",
     createdAt: now,
     updatedAt: now,
   };
 
-  return store.upsertMaterial(material, pages);
+  const saved = await store.upsertMaterial(material, pages);
+  await proposeSyllabusFromMaterial(store, saved, pages, signal);
+  return saved;
 }
 
 interface D2lTocTopic {
@@ -350,7 +358,7 @@ async function runDownloadBrightspaceMaterial(
   if (!mat) throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
   if (
     mat.mimeType === "application/vnd.hayzen.link" ||
-    (mat.downloadState === "indexed" && mat.sha256)
+    ((mat.downloadState === "indexed" || mat.downloadState === "cached") && mat.sha256)
   )
     return mat;
   if (mat.sourceKind !== "brightspace_content" || !mat.remoteOrgUnitId || !mat.remoteTopicId) {
@@ -391,7 +399,8 @@ async function runDownloadBrightspaceMaterial(
   if (!latest) {
     throw new HayzenRpcError("NotFound", `Material ${id} not found.`);
   }
-  if (latest.downloadState === "indexed" && latest.sha256) return latest;
+  if ((latest.downloadState === "indexed" || latest.downloadState === "cached") && latest.sha256)
+    return latest;
 
   if (res.bytes.byteLength > MAX_IMPORT_BYTES) {
     const failed: CourseMaterial = {
@@ -432,18 +441,22 @@ async function runDownloadBrightspaceMaterial(
 
   const { sha256, byteSize } = await writeBlob(dataDir, res.bytes);
   if (signal.aborted) throw new HayzenRpcError("Unavailable", "Download cancelled.");
+  const isPdf = isPdfDocument(mimeType, current.fileName);
   const indexed: CourseMaterial = {
     ...current,
     mimeType,
+    ...(isPdf && pageCount > 0 ? { pdfTextVersion: PDF_TEXT_VERSION } : {}),
     ...(mimeType === "text/html" ? { htmlIndexed: true } : {}),
     sha256,
     byteSize,
     pageCount,
-    downloadState: "indexed",
+    downloadState: isPdf && !pageCount ? "cached" : "indexed",
     updatedAt: now,
   };
   delete (indexed as { error?: string }).error;
-  return store.upsertMaterial(indexed, pages, { notify: shouldNotify() });
+  const saved = await store.upsertMaterial(indexed, pages, { notify: shouldNotify() });
+  await proposeSyllabusFromMaterial(store, saved, pages, signal);
+  return saved;
 }
 
 export async function downloadBrightspaceMaterial(
@@ -559,12 +572,53 @@ export async function prefetchBrightspacePdfs(
   try {
     // Demo materials point at made-up Brightspace ids.
     if ((await store.getOrigin()) !== "real") return 0;
-    const pending = (await store.listMaterials()).filter(
-      (m) =>
-        m.sourceKind === "brightspace_content" &&
-        m.downloadState === "metadata" &&
-        (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
+    const listed = (await store.listMaterials()).filter(
+      (m) => m.sourceKind === "brightspace_content",
     );
+    const outlines = listed
+      .filter((m) => m.courseId && isNamedSyllabus(m))
+      .sort(
+        (a, b) =>
+          (b.remoteModifiedAt ?? b.updatedAt).localeCompare(a.remoteModifiedAt ?? a.updatedAt) ||
+          a.id.localeCompare(b.id),
+      );
+    const cachedOutlines = outlines.filter((m) => m.downloadState === "indexed").slice(0, 30);
+    if (cachedOutlines.length > 0) {
+      const scanController = new AbortController();
+      const onCallerAbort = () => scanController.abort();
+      signal?.addEventListener("abort", onCallerAbort, { once: true });
+      try {
+        await startMaterialWrite(store, scanController, async (scanSignal) => {
+          for (const m of cachedOutlines) {
+            if (scanSignal.aborted) return;
+            await proposeSyllabusFromMaterial(store, m, undefined, scanSignal);
+          }
+        });
+      } catch (err) {
+        if (err instanceof HayzenRpcError && err.code === "Unavailable") return 0;
+        throw err;
+      } finally {
+        signal?.removeEventListener("abort", onCallerAbort);
+      }
+    }
+    // Prioritize clearly named documents on the existing authenticated sync path. Other PDFs/HTML retain normal prefetch.
+    const supportedOutline = (m: CourseMaterial) =>
+      /^text\/(?:plain|markdown|html)$/.test(m.mimeType) ||
+      m.mimeType === "application/pdf" ||
+      m.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const first = outlines
+      .filter((m) => m.downloadState === "metadata" && supportedOutline(m))
+      .slice(0, 30);
+    const prioritized = new Set(first.map((m) => m.id));
+    const pending = [
+      ...first,
+      ...listed.filter(
+        (m) =>
+          m.downloadState === "metadata" &&
+          !prioritized.has(m.id) &&
+          (m.mimeType === "application/pdf" || m.mimeType === "text/html"),
+      ),
+    ];
     let downloaded = 0;
     let stop = false;
     await mapWithConcurrency(pending, 2, async (m) => {
@@ -574,7 +628,7 @@ export async function prefetchBrightspacePdfs(
           signal,
           notify: false,
         });
-        if (res.downloadState === "indexed") downloaded += 1;
+        if (res.downloadState === "indexed" || res.downloadState === "cached") downloaded += 1;
       } catch (err) {
         if (
           err instanceof HayzenRpcError &&

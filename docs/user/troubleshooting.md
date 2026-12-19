@@ -10,6 +10,8 @@ If sign-in works but sync still fails, your university's portal may have changed
 
 Hayzen looks for `claude`, `codex`, and `agy` on your computer. Check that the CLI runs in a new terminal and that you are signed in to it, then restart Hayzen. You can always pick another provider in **Settings → AI providers**.
 
+If Codex receives the printed text but not the picture from a lasso selection, update the official Codex CLI and choose a model that accepts images. Older Codex installations, and Claude Code and Antigravity through their current Hayzen integrations, are text-only. Using Codex this way still uses your existing Codex login and allowance. It does not use a separate Hayzen account.
+
 ## My iPad can't connect
 
 Your computer and iPad must be on the same Wi-Fi (or Tailscale) network. If your computer's firewall asked about Hayzen, allow it on private networks. Then click **Show QR code** again in **Settings → iPad & Tablets**: each code works once and expires after 5 minutes.

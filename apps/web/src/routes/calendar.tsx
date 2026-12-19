@@ -8,7 +8,7 @@ import {
 } from "@hayzen/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Timer } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   CourseTag,
   EmptyNote,
@@ -37,6 +37,7 @@ import { workloadNote } from "~/lib/workload";
 import { examCourse } from "~/lib/schedule";
 import { useHayzen, useNow, useSemester } from "~/state/store";
 import {
+  agendaEntries,
   hasWeekendItems,
   isDone,
   MonthGrid,
@@ -80,68 +81,105 @@ function Agenda({
             </div>
           </div>
           <ul className="card divided overflow-hidden">
-            {day.exams.map((e) => (
-              <li key={e.id} className="flex items-center gap-3 bg-warn-soft/60 px-3.5 py-2">
-                <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">
-                  {e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
-                  {e.examType}
-                  {e.deferral?.status === "submitted" && " (tentative)"} exam{" "}
-                  <span className="text-fg-subtle">
-                    · {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
-                    {e.rows ? ` · Rows ${e.rows}` : ""}
-                  </span>
-                </span>
-                <CourseTag course={examCourse(semester, e)} code={e.courseCode} />
-              </li>
-            ))}
-            {day.due.map((a) => {
-              const u = classifyUrgency(a, now, tz);
-              return (
-                <li
-                  key={a.id}
-                  className={cx(
-                    "group flex items-center gap-3 px-3.5 py-2",
-                    (isDone(a) || u.missed || a.state === "missed") && "opacity-55",
-                  )}
-                >
-                  <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-medium">
-                    {a.due && !a.due.dateOnly
-                      ? dueLabel(a.due, now, a.due.tz).split(" · ")[1]
-                      : "Due"}
-                  </span>
-                  <Link
-                    to="/courses/$courseId"
-                    params={{ courseId: a.courseId }}
-                    className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium hover:text-brand-ink"
+            {agendaEntries(day, tz).map((entry) => {
+              if (entry.kind === "exam") {
+                const e = entry.exam;
+                const course = examCourse(semester, e);
+                const label = (
+                  <>
+                    {e.examType}
+                    {e.deferral?.status === "submitted" && " (tentative)"} exam{" "}
+                    <span className="text-fg-subtle">
+                      · {e.delivery === "online" ? "Online" : (e.location ?? "Room TBA")}
+                      {e.rows ? ` · Rows ${e.rows}` : ""}
+                    </span>
+                  </>
+                );
+                return (
+                  <li key={e.id} className="flex items-center gap-3 bg-warn-soft/60 px-3.5 py-2">
+                    <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-semibold text-warn">
+                      {e.deferral?.timeTba ? "TBA" : clockLabel(e.startTime)}
+                    </span>
+                    {course ? (
+                      <Link
+                        to="/courses/$courseId"
+                        params={{ courseId: course.id }}
+                        className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium hover:text-brand-ink"
+                      >
+                        {label}
+                      </Link>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
+                        {label}
+                      </span>
+                    )}
+                    <CourseTag course={course} code={e.courseCode} />
+                  </li>
+                );
+              }
+              if (entry.kind === "due") {
+                const a = entry.assessment;
+                const u = classifyUrgency(a, now, tz);
+                return (
+                  <li
+                    key={a.id}
+                    className={cx(
+                      "group flex items-center gap-3 px-3.5 py-2",
+                      (isDone(a) || u.missed || a.state === "missed") && "opacity-55",
+                    )}
                   >
-                    {a.title}
-                  </Link>
-                  <CourseTag course={courses.get(a.courseId)} />
-                  {isDone(a) ? (
-                    <HandInTag assessment={a} />
+                    <span className="nums w-[4.4rem] flex-none text-[0.75rem] font-medium">
+                      {a.due && !a.due.dateOnly
+                        ? dueLabel(a.due, now, a.due.tz).split(" · ")[1]
+                        : "Due"}
+                    </span>
+                    <Link
+                      to="/courses/$courseId"
+                      params={{ courseId: a.courseId }}
+                      className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium hover:text-brand-ink"
+                    >
+                      {a.title}
+                    </Link>
+                    <CourseTag course={courses.get(a.courseId)} />
+                    {isDone(a) ? (
+                      <HandInTag assessment={a} />
+                    ) : (
+                      <UrgencyTag urgency={u.status} daysUntil={u.daysUntil} />
+                    )}
+                    {!isDone(a) && !u.missed && a.state !== "missed" && a.submittable !== false && (
+                      <SubmitButton assessment={a} />
+                    )}
+                  </li>
+                );
+              }
+              const m = entry.meeting;
+              const course = courses.get(m.courseId);
+              const meetingLabel = (
+                <>
+                  <span className="font-mono text-[0.68rem]">{MEETING_KIND_SHORT[m.kind]}</span>
+                  {m.location && <span className="text-fg-subtle"> · {m.location}</span>}
+                </>
+              );
+              return (
+                <li key={m.id} className="flex items-center gap-3 px-3.5 py-2 text-[0.8125rem]">
+                  <span className="nums w-[4.4rem] flex-none text-[0.75rem] text-fg-subtle">
+                    {clockLabel(m.startTime)}
+                  </span>
+                  {course ? (
+                    <Link
+                      to="/courses/$courseId"
+                      params={{ courseId: course.id }}
+                      className="min-w-0 flex-1 truncate text-fg-muted hover:text-brand-ink"
+                    >
+                      {meetingLabel}
+                    </Link>
                   ) : (
-                    <UrgencyTag urgency={u.status} daysUntil={u.daysUntil} />
+                    <span className="min-w-0 flex-1 truncate text-fg-muted">{meetingLabel}</span>
                   )}
-                  {!isDone(a) && !u.missed && a.state !== "missed" && a.submittable !== false && (
-                    <SubmitButton assessment={a} />
-                  )}
+                  <CourseTag course={course} code={m.courseCode} />
                 </li>
               );
             })}
-            {day.meetings.map((m) => (
-              <li key={m.id} className="flex items-center gap-3 px-3.5 py-2 text-[0.8125rem]">
-                <span className="nums w-[4.4rem] flex-none text-[0.75rem] text-fg-subtle">
-                  {clockLabel(m.startTime)}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-fg-muted">
-                  <span className="font-mono text-[0.68rem]">{MEETING_KIND_SHORT[m.kind]}</span>
-                  {m.location && <span className="text-fg-subtle"> · {m.location}</span>}
-                </span>
-                <CourseTag course={courses.get(m.courseId)} code={m.courseCode} />
-              </li>
-            ))}
           </ul>
         </li>
       ))}
@@ -321,16 +359,86 @@ function ExamSchedule({ today }: { readonly today: IsoDate }) {
   );
 }
 
+export type CalendarView = "week" | "month" | "agenda";
+
+const CALENDAR_VIEWS: ReadonlyArray<readonly [CalendarView, string]> = [
+  ["week", "Week"],
+  ["month", "Month"],
+  ["agenda", "Agenda"],
+];
+
+/** WAI-ARIA tablist arrow/Home/End navigation for the Week / Month / Agenda switch. */
+export function nextCalendarTabView(current: CalendarView, key: string): CalendarView | null {
+  const index = CALENDAR_VIEWS.findIndex(([v]) => v === current);
+  if (index === -1) return null;
+  if (key === "ArrowRight") return CALENDAR_VIEWS[(index + 1) % CALENDAR_VIEWS.length]![0];
+  if (key === "ArrowLeft")
+    return CALENDAR_VIEWS[(index - 1 + CALENDAR_VIEWS.length) % CALENDAR_VIEWS.length]![0];
+  if (key === "Home") return CALENDAR_VIEWS[0]![0];
+  if (key === "End") return CALENDAR_VIEWS[CALENDAR_VIEWS.length - 1]![0];
+  return null;
+}
+
+const OFFSET_STORAGE_PREFIX = "hayzen.calendar.offset.";
+const MAX_STORED_OFFSET = 520;
+
+export function readCalendarOffset(
+  view: CalendarView,
+  storage: Pick<Storage, "getItem"> | undefined = typeof sessionStorage === "undefined"
+    ? undefined
+    : sessionStorage,
+): number {
+  if (!storage) return 0;
+  try {
+    const raw = storage.getItem(`${OFFSET_STORAGE_PREFIX}${view}`);
+    if (raw === null) return 0;
+    const n = Number(raw);
+    return Number.isInteger(n) && Math.abs(n) <= MAX_STORED_OFFSET ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeCalendarOffset(
+  view: CalendarView,
+  offset: number,
+  storage: Pick<Storage, "setItem" | "removeItem"> | undefined = typeof sessionStorage ===
+  "undefined"
+    ? undefined
+    : sessionStorage,
+): void {
+  if (!storage) return;
+  try {
+    const key = `${OFFSET_STORAGE_PREFIX}${view}`;
+    if (offset === 0) storage.removeItem(key);
+    else storage.setItem(key, String(offset));
+  } catch {
+    // Private mode or full storage; navigation still works in memory.
+  }
+}
+
 export default function CalendarPage() {
   const semester = useSemester();
   const now = useNow();
   const { settings } = useHayzen();
   const search = useSearch({ from: "/calendar" });
   const navigate = useNavigate({ from: "/calendar" });
-  const view = search.view ?? "week";
+  const view: CalendarView = search.view ?? "week";
   const today = getLocalParts(now, settings?.timezone ?? "America/Toronto").date;
   const monday = addCalendarDays(today, -WEEK_ORDER.indexOf(weekdayOf(today)));
-  const [offset, setOffset] = useState(0);
+  const [offsets, setOffsets] = useState<Record<CalendarView, number>>(() => ({
+    week: readCalendarOffset("week"),
+    month: readCalendarOffset("month"),
+    agenda: readCalendarOffset("agenda"),
+  }));
+  const offset = offsets[view];
+  const updateOffset = (targetView: CalendarView, next: number | ((prev: number) => number)) => {
+    setOffsets((prev) => {
+      const value = typeof next === "function" ? next(prev[targetView]) : next;
+      writeCalendarOffset(targetView, value);
+      return prev[targetView] === value ? prev : { ...prev, [targetView]: value };
+    });
+  };
   const first = monthStart(today, offset);
   const start =
     view === "week"
@@ -350,13 +458,14 @@ export default function CalendarPage() {
     [semester.courses],
   );
   const { exportCalendar, exporting } = useCalendarExport();
+  const tabRefs = useRef<Partial<Record<CalendarView, HTMLButtonElement | null>>>({});
 
-  const setView = (v: "week" | "month" | "agenda") => {
-    setOffset(0);
+  const setView = (v: CalendarView) => {
+    updateOffset(v, 0);
     void navigate({ search: { view: v } });
   };
   const pickWeek = (date: IsoDate) => {
-    setOffset(Math.floor(daysBetween(monday, date) / 7));
+    updateOffset("week", Math.floor(daysBetween(monday, date) / 7));
     void navigate({ search: { view: "week" } });
   };
 
@@ -378,19 +487,24 @@ export default function CalendarPage() {
               aria-label="Schedule view"
               className="flex rounded-md border border-line bg-surface p-0.5"
             >
-              {(
-                [
-                  ["week", "Week"],
-                  ["month", "Month"],
-                  ["agenda", "Agenda"],
-                ] as const
-              ).map(([v, label]) => (
+              {CALENDAR_VIEWS.map(([v, label]) => (
                 <button
                   key={v}
+                  ref={(el) => {
+                    tabRefs.current[v] = el;
+                  }}
                   role="tab"
                   type="button"
                   aria-selected={view === v}
+                  tabIndex={view === v ? 0 : -1}
                   onClick={() => setView(v)}
+                  onKeyDown={(e) => {
+                    const next = nextCalendarTabView(v, e.key);
+                    if (!next) return;
+                    e.preventDefault();
+                    setView(next);
+                    tabRefs.current[next]?.focus();
+                  }}
                   className={cx(
                     "rounded px-2.5 py-1 text-[0.75rem] font-medium transition-colors",
                     view === v ? "bg-surface-3 text-fg" : "text-fg-subtle hover:text-fg",
@@ -405,7 +519,7 @@ export default function CalendarPage() {
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Earlier"
-                onClick={() => setOffset((o) => o - 1)}
+                onClick={() => updateOffset(view, (o) => o - 1)}
               >
                 <ChevronLeft />
               </Button>
@@ -413,7 +527,7 @@ export default function CalendarPage() {
                 size="xs"
                 variant="ghost"
                 disabled={offset === 0}
-                onClick={() => setOffset(0)}
+                onClick={() => updateOffset(view, 0)}
               >
                 <CalendarDays />{" "}
                 {view === "week" ? "This week" : view === "month" ? "This month" : "Today"}
@@ -422,7 +536,7 @@ export default function CalendarPage() {
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Later"
-                onClick={() => setOffset((o) => o + 1)}
+                onClick={() => updateOffset(view, (o) => o + 1)}
               >
                 <ChevronRight />
               </Button>
@@ -470,6 +584,9 @@ export default function CalendarPage() {
             today={today}
             courses={courses}
             onPickWeek={pickWeek}
+            onOpenCourse={(courseId) =>
+              void navigate({ to: "/courses/$courseId", params: { courseId } })
+            }
           />
         ) : (
           <Agenda start={start} today={today} courses={courses} />

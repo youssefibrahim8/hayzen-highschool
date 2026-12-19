@@ -1,3 +1,4 @@
+import { watchPdfIndexes } from "./materials/pdf-reindex.js";
 import { Analytics } from "./analytics.js";
 import type { AiService, BrightspaceBridge, SecretStore, SemesterStore } from "./interfaces.js";
 import { createBrightspaceService } from "./brightspace/sync.js";
@@ -5,6 +6,7 @@ import { createGoogleClassroomAuth, resolveGoogleOAuthClient } from "./classroom
 import { createClassroomService } from "./classroom/service.js";
 import { createDevFileSecretStore } from "./secrets/file-secret-store.js";
 import { createSqliteSemesterStore } from "./store/sqlite-store.js";
+import type { CompanionTlsConfig } from "./sync/companion-tls.js";
 import { startRpcServer, type StartedRpcServer } from "./rpc/ws-server.js";
 import { createNotificationScheduler, type DesktopNotifier } from "./notifications/scheduler.js";
 
@@ -31,6 +33,7 @@ export interface CreateServerOptions {
   readonly lanEnabled?: boolean | undefined;
   /** Preferred port for the LAN listener (defaults to 47821, falls back to ephemeral if busy). */
   readonly lanPort?: number | undefined;
+  readonly companionTls?: CompanionTlsConfig | undefined;
   /** Desktop notifications (Electron main). Without one, nothing is scheduled. */
   readonly notifier?: DesktopNotifier | undefined;
   /** Built `apps/web` folder (holds `ipad.html`), served to paired tablets at `/ipad/`. */
@@ -139,10 +142,12 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
     host: options.host,
     lanEnabled: options.lanEnabled,
     lanPort: options.lanPort,
+    companionTls: options.companionTls,
     companionAppDir: options.companionAppDir,
     notifications,
   });
 
+  const stopPdfReindex = watchPdfIndexes(options.dataDir, store);
   return {
     ...rpc,
     store,
@@ -150,6 +155,7 @@ export async function createServer(options: CreateServerOptions): Promise<Hayzen
       analytics.close();
       ai.close?.();
       notifications?.close();
+      await stopPdfReindex();
       await rpc.close();
       await store.close();
     },

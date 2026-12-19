@@ -1,3 +1,4 @@
+import { OfflineInkReplaySchema, OfflineNotebookSnapshotSchema } from "./offline-notebook.js";
 import { StudyRecordSchema } from "./study.js";
 import { AnalyticsPreview } from "./telemetry.js";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import {
   SaveProviderInputSchema,
 } from "./ai.js";
 import {
+  ArchivedTermSchema,
   AssessmentIdSchema,
   AssessmentKindSchema,
   AssessmentSchema,
@@ -57,6 +59,8 @@ import {
   FolderIdSchema,
   NoteFolderSchema,
   NotebookPageSchema,
+  NotebookPageIdSchema,
+  NotebookPageEditInputSchema,
   NotebookPaperSchema,
   FsrsRatingSchema,
   InkStrokeSchema,
@@ -64,8 +68,16 @@ import {
   MaterialIdSchema,
   MaterialPageSchema,
   MaterialSearchHitSchema,
+  MaterialsMeaningSearchSchema,
+  MaterialsSearchInputSchema,
+  MAX_NOTEBOOK_PAGES,
   NormalizedRectSchema,
 } from "./materials.js";
+import {
+  LectureAudioDetailsSchema,
+  LectureAudioInfoSchema,
+  LectureAudioSaveSchema,
+} from "./lecture-audio.js";
 import { AppSettingsPatchSchema, AppSettingsSchema, McpStatusSchema } from "./settings.js";
 import { HayzenRpcError, PROTOCOL_VERSION, type RpcError, type RpcErrorCode } from "./protocol.js";
 
@@ -139,6 +151,38 @@ export const RPC_METHODS = {
     kind: "unary",
     input: EmptyInput,
     output: SemesterViewSchema,
+  }),
+  "terms.list": defineMethod({
+    name: "terms.list",
+    kind: "unary",
+    input: EmptyInput,
+    output: z.array(ArchivedTermSchema),
+  }),
+  "terms.read": defineMethod({
+    name: "terms.read",
+    kind: "unary",
+    input: z.object({ termId: z.string().uuid() }),
+    output: SemesterViewSchema,
+  }),
+  "terms.study": defineMethod({
+    name: "terms.study",
+    kind: "unary",
+    input: z.object({ termId: z.string().uuid() }),
+    output: z.object({
+      materials: z.array(CourseMaterialSchema),
+      flashcards: z.array(FlashcardSchema),
+      folders: z.array(NoteFolderSchema),
+    }),
+  }),
+  "terms.page": defineMethod({
+    name: "terms.page",
+    kind: "unary",
+    input: z.object({
+      termId: z.string().uuid(),
+      materialId: MaterialIdSchema,
+      pageNumber: z.number().int().min(1),
+    }),
+    output: z.object({ text: z.string(), annotations: z.array(MaterialAnnotationSchema) }),
   }),
   "semester.subscribe": defineMethod({
     name: "semester.subscribe",
@@ -637,18 +681,45 @@ export const RPC_METHODS = {
   "materials.search": defineMethod({
     name: "materials.search",
     kind: "unary",
-    input: z.object({
-      query: z.string().min(1).max(300),
-      courseId: CourseIdSchema.optional(),
-      materialId: MaterialIdSchema.optional(),
-      limit: z.number().int().min(1).max(30).default(10),
-    }),
+    input: MaterialsSearchInputSchema,
     output: z.array(MaterialSearchHitSchema),
+  }),
+  "materials.searchByMeaning": defineMethod({
+    name: "materials.searchByMeaning",
+    kind: "unary",
+    input: MaterialsSearchInputSchema,
+    output: MaterialsMeaningSearchSchema,
   }),
   "materials.delete": defineMethod({
     name: "materials.delete",
     kind: "unary",
     input: z.object({ id: MaterialIdSchema }),
+    output: z.object({ deleted: z.boolean() }),
+  }),
+
+  // Private recordings are intentionally separate from the material/companion/AI APIs.
+  "lectureAudio.status": defineMethod({
+    name: "lectureAudio.status",
+    kind: "unary",
+    input: z.object({ materialId: MaterialIdSchema }),
+    output: z.object({ generation: z.uuid(), clip: LectureAudioInfoSchema.nullable() }),
+  }),
+  "lectureAudio.save": defineMethod({
+    name: "lectureAudio.save",
+    kind: "unary",
+    input: LectureAudioSaveSchema,
+    output: LectureAudioInfoSchema,
+  }),
+  "lectureAudio.playback": defineMethod({
+    name: "lectureAudio.playback",
+    kind: "unary",
+    input: z.object({ materialId: MaterialIdSchema, id: z.uuid() }),
+    output: LectureAudioDetailsSchema,
+  }),
+  "lectureAudio.delete": defineMethod({
+    name: "lectureAudio.delete",
+    kind: "unary",
+    input: z.object({ materialId: MaterialIdSchema, id: z.uuid() }),
     output: z.object({ deleted: z.boolean() }),
   }),
 
@@ -674,9 +745,45 @@ export const RPC_METHODS = {
       courseId: CourseIdSchema.nullable().optional(),
       folderId: FolderIdSchema.nullable().optional(),
       /** Pages can be added or restyled, never removed, so ink stays on its page. */
-      pages: z.array(NotebookPageSchema).min(1).max(500).optional(),
+      pages: z.array(NotebookPageSchema).min(1).max(MAX_NOTEBOOK_PAGES).optional(),
     }),
     output: CourseMaterialSchema,
+  }),
+  "notebooks.offlineBinding": defineMethod({
+    name: "notebooks.offlineBinding",
+    kind: "unary",
+    input: EmptyInput,
+    output: z.object({ binding: z.string().regex(/^[0-9a-f]{64}$/) }),
+  }),
+  "notebooks.offlineSnapshot": defineMethod({
+    name: "notebooks.offlineSnapshot",
+    kind: "unary",
+    input: z.object({ id: MaterialIdSchema }),
+    output: z.object({
+      notebook: OfflineNotebookSnapshotSchema,
+      binding: z.string().regex(/^[0-9a-f]{64}$/),
+    }),
+  }),
+  "notebooks.replayOfflineInk": defineMethod({
+    name: "notebooks.replayOfflineInk",
+    kind: "unary",
+    input: OfflineInkReplaySchema.extend({ binding: z.string().regex(/^[0-9a-f]{64}$/) }),
+    output: z.object({ result: z.enum(["applied", "already_applied"]) }),
+  }),
+  "notebooks.pages.edit": defineMethod({
+    name: "notebooks.pages.edit",
+    kind: "unary",
+    input: NotebookPageEditInputSchema,
+    output: CourseMaterialSchema,
+  }),
+  "notebooks.pages.snapshot": defineMethod({
+    name: "notebooks.pages.snapshot",
+    kind: "unary",
+    input: z.object({ id: MaterialIdSchema, expectedRevision: z.number().int().nonnegative() }),
+    output: z.object({
+      material: CourseMaterialSchema,
+      annotations: z.array(MaterialAnnotationSchema),
+    }),
   }),
   "notebooks.delete": defineMethod({
     name: "notebooks.delete",
@@ -741,6 +848,7 @@ export const RPC_METHODS = {
       id: AnnotationIdSchema.optional(),
       materialId: MaterialIdSchema,
       courseId: CourseIdSchema.optional(),
+      pageId: NotebookPageIdSchema.optional(),
       pageNumber: z.number().int().min(1).max(100_000),
       kind: AnnotationKindSchema,
       layer: AnnotationLayerSchema.optional(),

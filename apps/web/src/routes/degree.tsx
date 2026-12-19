@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { EmptyNote, PageHeader, Progress, Section, SourceChip, Stat } from "~/components/bits";
+import { GraduationPlanner } from "~/components/GraduationPlanner";
 import { Select } from "~/components/controls";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { connectionOf } from "~/lib/connections";
@@ -842,6 +843,12 @@ export default function DegreePage() {
           </div>
         </div>
       </div>
+      <GraduationPlanner
+        key={`${semester.origin}:${semester.universityId}`}
+        audit={semester.degreeAudit}
+        transcript={semester.transcript}
+        currentTerm={semester.termLabel}
+      />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { OfflineNotebookDesk } from "./OfflineNotebookDesk";
 import type {
   ChatContextItem,
   Course,
@@ -10,8 +11,14 @@ import type {
   NotebookPaper,
   SemesterView,
 } from "@hayzen/contracts";
-import { buildDayTimeline, getLocalParts, selectToday } from "@hayzen/core";
 import {
+  buildDayTimeline,
+  getLocalParts,
+  selectToday,
+  visibleNotebookAnnotations,
+} from "@hayzen/core";
+import {
+  BookOpen,
   CalendarDays,
   Columns2,
   LassoSelect,
@@ -19,11 +26,11 @@ import {
   PanelLeft,
   Sparkles,
 } from "lucide-react";
+import type { PDFPageProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { COURSE_COLOR, cx } from "~/lib/format";
 import {
   isLassoSelection,
-  lassoBounds,
   renderLassoImage,
   selectionContextItem,
   textInLasso,
@@ -31,7 +38,13 @@ import {
 } from "~/lib/lasso";
 import { acquirePdf, pageTextRuns } from "~/pdf/pdfjs";
 import { errorMessage, type LiveRpcClient, type TransportStatus } from "~/rpc/client";
-import { AnnotationSync, useAnnotations, usePendingCount } from "./annotations";
+import {
+  AnnotationSync,
+  useAnnotations,
+  useInkRecoveryCount,
+  usePendingCount,
+} from "./annotations";
+import { NotebookPageControls, saveLocalNotebookFile } from "~/components/NotebookPageControls";
 import { HayzenMark } from "~/components/HayzenMark";
 import { AskPanel } from "./AskPanel";
 import { CalendarSheet } from "./CalendarSheet";
@@ -48,6 +61,7 @@ import { useSystemUndo } from "./systemUndo";
 import { DEFAULT_TOOL, type Tool } from "./InkSurface";
 import { PEN_COLORS, PEN_WIDTHS } from "./ink";
 import { isWritable, Library, needsDownload } from "./Library";
+import { AiMarginNotes } from "./AiMarginNotes";
 import { MaterialDocument, NotebookDocument, Notice, type WritingProps } from "./MaterialDocument";
 import { NoteSheet, type NoteDraft } from "./NoteSheet";
 import type { PageStackHandle } from "./PageStack";
@@ -99,12 +113,24 @@ function useStatus(transport: LiveRpcClient): TransportStatus {
 
 const SIDES: ReadonlyArray<Side> = ["left", "right"];
 
-export function Workspace({ transport }: { readonly transport: LiveRpcClient }) {
+export function Workspace({
+  transport,
+  onForgetDevice,
+}: {
+  readonly transport: LiveRpcClient;
+  readonly onForgetDevice: () => Promise<void>;
+}) {
   const status = useStatus(transport);
   const statusRef = useRef(status);
   statusRef.current = status;
   const sync = useMemo(() => new AnnotationSync(transport), [transport]);
+  useEffect(() => {
+    sync.start();
+    return () => sync.close();
+  }, [sync]);
   const pending = usePendingCount(sync);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const inkRecovery = useInkRecoveryCount(sync);
 
   // ── Semester + files ──
   const [semester, setSemester] = useState<SemesterView | null>(null);
@@ -127,10 +153,15 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       setLoadError(errorMessage(err));
     }
   }, [transport]);
+  // The initial child effect can run before the parent connects. Fetch once the
+  // socket is really open, including reconnects; the subscription only delivers later edits.
   useEffect(() => {
-    void reload();
-    return transport.subscribe("semester.subscribe", {}, () => void reload());
-  }, [transport, reload]);
+    if (status.kind === "open") void reload();
+  }, [status.kind, reload]);
+  useEffect(
+    () => transport.subscribe("semester.subscribe", {}, () => void reload()),
+    [transport, reload],
+  );
   const replaceMaterial = (fresh: CourseMaterial) =>
     setMaterials((list) =>
       list.some((x) => x.id === fresh.id)
@@ -156,9 +187,11 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     left: materials.find((m) => m.id === ids.left) ?? null,
     right: split ? (materials.find((m) => m.id === ids.right) ?? null) : null,
   };
+  const leftInk = useAnnotations(sync, docs.left?.id ?? null);
+  const rightInk = useAnnotations(sync, docs.right?.id ?? null);
   const annotations: Readonly<Record<Side, ReadonlyArray<MaterialAnnotation>>> = {
-    left: useAnnotations(sync, docs.left?.id ?? null),
-    right: useAnnotations(sync, docs.right?.id ?? null),
+    left: docs.left?.notebook ? visibleNotebookAnnotations(docs.left, leftInk) : leftInk,
+    right: docs.right?.notebook ? visibleNotebookAnnotations(docs.right, rightInk) : rightInk,
   };
   const activeSide: Side = split ? focus : "left";
   const courseOf = (m: CourseMaterial | null) => courses.find((c) => c.id === m?.courseId);
@@ -343,12 +376,17 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   };
   const addPage = async (side: Side, notebook: CourseMaterial, paper: NotebookPaper) => {
     setActionError(null);
-    const notebookPages = [...(notebook.notebook?.pages ?? []), { paper }];
+    if (!notebook.notebook) return;
+    const position = notebook.notebook.pages.length + 1;
     try {
       replaceMaterial(
-        await transport.call("notebooks.update", { id: notebook.id, pages: notebookPages }),
+        await transport.call("notebooks.pages.edit", {
+          id: notebook.id,
+          expectedRevision: notebook.notebook.pageRevision ?? 0,
+          edit: { kind: "insert", position, paper },
+        }),
       );
-      requestAnimationFrame(() => stacks.current[side]?.scrollToPage(notebookPages.length));
+      requestAnimationFrame(() => stacks.current[side]?.scrollToPage(position));
     } catch (err) {
       setActionError(`Couldn't add a page: ${errorMessage(err)}`);
     }
@@ -424,7 +462,13 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
   // The ink's undo is mirrored into iPadOS's, so the system gestures and the Pencil palette work.
   const systemUndo = useRef<{ record: () => void } | null>(null);
   const ink = useInkActions(sync, () => systemUndo.current?.record());
-  systemUndo.current = useSystemUndo(ink.undo, ink.redo);
+  const liveOnlyUndo = () => {
+    if (statusRef.current.kind === "open") ink.undo();
+  };
+  const liveOnlyRedo = () => {
+    if (statusRef.current.kind === "open") ink.redo();
+  };
+  systemUndo.current = useSystemUndo(liveOnlyUndo, liveOnlyRedo);
 
   // ── Lasso → Ask Hayzen ──
   const [askOpen, setAskOpen] = useState(false);
@@ -440,28 +484,28 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     const pageEl = scope?.querySelector<HTMLElement>(`[data-stack-page="${page}"]`);
     const aspect = pageEl ? pageEl.offsetHeight / Math.max(1, pageEl.offsetWidth) : 11 / 8.5;
     if (!isLassoSelection(points, aspect)) return;
-    const box = lassoBounds(points);
-    const source =
-      pageEl?.querySelector<HTMLCanvasElement>("canvas[data-pdf-canvas]") ??
-      pageEl?.querySelector("img") ??
-      null;
-    const image = renderLassoImage({
-      source,
-      annotations: annotations[side].filter((a) => a.pageNumber === page),
-      box,
-      aspect,
-    });
+    const render = (source: PDFPageProxy | HTMLImageElement | null) =>
+      renderLassoImage({
+        page: source,
+        annotations: annotations[side].filter((a) => a.pageNumber === page),
+        polygon: points,
+        aspect,
+      });
     let text = "";
+    let image: string | undefined;
     if (m.mimeType === "application/pdf" && m.sha256) {
       const pdf = acquirePdf(transport.fileUrl(m.sha256) ?? "");
       try {
-        text = textInLasso(await pageTextRuns(await (await pdf.promise).getPage(page)), points);
+        const pdfPage = await (await pdf.promise).getPage(page);
+        image = await render(pdfPage);
+        text = textInLasso(await pageTextRuns(pdfPage), points);
       } catch {
         // The picture still carries it.
       } finally {
         pdf.release();
       }
     }
+    image ??= await render(pageEl?.querySelector("img") ?? null);
     setSelection(
       selectionContextItem({ material: m, course: courseOf(m), pageNumber: page, text, image }),
     );
@@ -475,9 +519,16 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
       annotations: annotations[side],
       tool,
       fingerDraws,
-      onStroke: (n, s) =>
-        s.tool.kind === "lasso" ? void lasso(side, m, n, s.points) : ink.stroke(m, n, s),
-      onErase: ink.erase,
+      onStroke: (n, s) => {
+        if (statusRef.current.kind !== "open") {
+          setActionError("Open Offline notebook to draft ink without a connection.");
+          return;
+        }
+        return s.tool.kind === "lasso" ? void lasso(side, m, n, s.points) : ink.stroke(m, n, s);
+      },
+      onErase: (...args) => {
+        if (statusRef.current.kind === "open") ink.erase(...args);
+      },
       ...track[side],
       // Read once on mount, so a pane that remounts (split toggled) comes back where you were.
       initialPage: positions.current[side].page,
@@ -504,6 +555,19 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
     return <MaterialDocument key={m.id} material={m} fileUrl={fileUrl} {...writing} />;
   };
 
+  const renderMarginNotes = (side: Side) => {
+    const id = docs[side]?.id;
+    return id ? (
+      <AiMarginNotes
+        key={`${id}:${pages[side]}`}
+        materialId={id}
+        page={pages[side]}
+        annotations={annotations[side]}
+      />
+    ) : null;
+  };
+
+  const currentBook = docs[activeSide];
   let body: ReactNode;
   if (split) {
     const rightCourse = courseOf(docs.left);
@@ -522,6 +586,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
             focused={focus === "left"}
             onClose={() => closeSide("left")}
           />
+          {renderMarginNotes("left")}
           {docs.left ? (
             renderDoc("left")
           ) : (
@@ -550,6 +615,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
             focused={focus === "right"}
             onClose={() => closeSide("right")}
           />
+          {renderMarginNotes("right")}
           {docs.right ? (
             renderDoc("right")
           ) : (
@@ -588,6 +654,7 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
           focused
           onClose={() => show("left", null)}
         />
+        {renderMarginNotes("left")}
         {renderDoc("left")}
       </div>
     );
@@ -659,10 +726,10 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
                   setFingerDraws(on);
                   writePref(FINGER_KEY, on ? "1" : "0");
                 }}
-                canUndo={ink.canUndo}
-                canRedo={ink.canRedo}
-                onUndo={ink.undo}
-                onRedo={ink.redo}
+                canUndo={status.kind === "open" && ink.canUndo}
+                canRedo={status.kind === "open" && ink.canRedo}
+                onUndo={liveOnlyUndo}
+                onRedo={liveOnlyRedo}
                 extraTools={
                   <ToolButton
                     icon={LassoSelect}
@@ -703,6 +770,12 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
             active={askOpen}
             onClick={() => setAskOpen(!askOpen)}
           />
+          <ToolButton
+            icon={BookOpen}
+            label="Offline notebook"
+            active={offlineOpen}
+            onClick={() => setOfflineOpen(true)}
+          />
           <ConnectionDot status={status} pending={pending} />
         </div>
         {actionError && (
@@ -715,7 +788,53 @@ export function Workspace({ transport }: { readonly transport: LiveRpcClient }) 
         )}
       </header>
 
+      {inkRecovery > 0 && (
+        <p className="border-b border-border bg-error-surface px-4 py-2 text-xs" role="status">
+          {inkRecovery} ink {inkRecovery === 1 ? "change needs" : "changes need"} review. Saved on
+          this device instead of sending to the wrong page.
+          <button
+            className="ml-2 cursor-pointer underline"
+            type="button"
+            onClick={() =>
+              saveLocalNotebookFile(
+                new Blob([sync.recoveryJson()], { type: "application/json" }),
+                "hayzen-ink-recovery.json",
+              )
+            }
+          >
+            Save recovery copy
+          </button>
+          <button
+            className="ml-2 cursor-pointer text-muted-foreground underline"
+            type="button"
+            onClick={() => sync.clearRecovery()}
+          >
+            Dismiss
+          </button>
+        </p>
+      )}
+      {currentBook?.notebook && (
+        <NotebookPageControls
+          key={currentBook.id}
+          material={currentBook}
+          page={pages[activeSide]}
+          transport={transport}
+          onLayout={(layout, page) => {
+            replaceMaterial(layout);
+            requestAnimationFrame(() => stacks.current[activeSide]?.scrollToPage(page));
+          }}
+        />
+      )}
       {body}
+      {offlineOpen && (
+        <OfflineNotebookDesk
+          transport={transport}
+          online={status.kind === "open"}
+          currentNotebook={docs[activeSide]?.notebook ? docs[activeSide]!.id : null}
+          onClose={() => setOfflineOpen(false)}
+          onForgetDevice={onForgetDevice}
+        />
+      )}
 
       {libraryOpen && (
         <div className="absolute inset-0 z-40 flex">

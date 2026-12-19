@@ -3,6 +3,12 @@
  * Splits Markdown, plain text, or extracted PDF pages into clean searchable page entries.
  */
 
+export const PDF_TEXT_VERSION = 1;
+
+export function isPdfDocument(mime: string, fileName: string): boolean {
+  return mime.toLowerCase().includes("pdf") || fileName.toLowerCase().endsWith(".pdf");
+}
+
 export interface ExtractedPageDraft {
   readonly pageNumber: number;
   readonly heading?: string | undefined;

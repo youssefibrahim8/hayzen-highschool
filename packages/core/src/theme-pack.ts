@@ -176,12 +176,17 @@ const FIXED: Record<
   ThemeMode,
   {
     readonly soft: number;
+    readonly surfaceAlpha: number;
     readonly course: Record<string, string>;
     readonly urgency: Record<string, string>;
+    readonly diff: Readonly<
+      Record<"positive" | "negative", { readonly fg: string; readonly tint: string }>
+    >;
   }
 > = {
   light: {
     soft: 0.1,
+    surfaceAlpha: 0.08,
     course: {
       moss: "#3f7a2a",
       plum: "#8a3aa0",
@@ -190,9 +195,14 @@ const FIXED: Record<
       rose: "#b8304f",
     },
     urgency: { overdue: "oklch(0.505 0.213 27.518)", soon: "oklch(0.555 0.163 48.998)" },
+    diff: {
+      positive: { fg: "oklch(0.508 0.118 165.612)", tint: "oklch(0.696 0.17 162.48)" },
+      negative: { fg: "oklch(0.505 0.213 27.518)", tint: "oklch(0.637 0.237 25.331)" },
+    },
   },
   dark: {
     soft: 0.15,
+    surfaceAlpha: 0.16,
     course: {
       moss: "#95cc72",
       plum: "#d49ce6",
@@ -201,6 +211,10 @@ const FIXED: Record<
       rose: "#f29aab",
     },
     urgency: { overdue: "oklch(0.704 0.191 22.216)", soon: "oklch(0.828 0.189 84.429)" },
+    diff: {
+      positive: { fg: "oklch(0.765 0.177 163.223)", tint: "oklch(0.696 0.17 162.48)" },
+      negative: { fg: "oklch(0.704 0.191 22.216)", tint: "oklch(0.637 0.237 25.331)" },
+    },
   },
 };
 
@@ -263,7 +277,7 @@ export function derivedMuted(tokens: ThemePackTokens, mode: ThemeMode): Rgb | nu
   if (tokens.muted) return parseThemeColor(tokens.muted);
   const ink = parseThemeColor(tokens.ink);
   const canvas = parseThemeColor(tokens.canvas);
-  return ink && canvas ? mixOklab(ink, canvas, mode === "dark" ? 0.64 : 0.62) : null;
+  return ink && canvas ? mixOklab(ink, canvas, mode === "dark" ? 0.64 : 0.68) : null;
 }
 
 /** Every text/surface pair a theme has to keep legible, with its ratio. */
@@ -326,6 +340,17 @@ export function themeContrastChecks(
         THEME_CHIP_CONTRAST,
       );
     }
+  }
+  const fixedDiff = FIXED[mode];
+  for (const [kind, spec] of Object.entries(fixedDiff.diff)) {
+    const fg = parseThemeColor(spec.fg)!;
+    const tint = parseThemeColor(spec.tint)!;
+    add(
+      `${kind} diff on card`,
+      fg,
+      overSurface(tint, fixedDiff.surfaceAlpha, card),
+      THEME_TEXT_CONTRAST,
+    );
   }
   add("button label on accent", onAccent, accent, THEME_TEXT_CONTRAST);
   add("focus ring on canvas", accent, canvas, THEME_UI_CONTRAST);

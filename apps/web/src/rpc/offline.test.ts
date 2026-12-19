@@ -37,4 +37,37 @@ describe("OfflinePreviewTransport notifications & calendar export", () => {
     expect(file.ics).toContain("BEGIN:VEVENT\r\n");
     expect(file.ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
   });
+
+  it("supports notebook page lifecycle edits and snapshots in offline preview", async () => {
+    const transport = new OfflinePreviewTransport();
+    const book = await transport.call("notebooks.create", { title: "Demo notes", paper: "lined" });
+    const firstId = book.notebook!.pages[0]!.id!;
+    await transport.call("annotations.upsert", {
+      materialId: book.id,
+      pageNumber: 1,
+      pageId: firstId,
+      kind: "note",
+      comment: "Page one note",
+    });
+    const inserted = await transport.call("notebooks.pages.edit", {
+      id: book.id,
+      expectedRevision: 0,
+      edit: { kind: "insert", position: 1, paper: "grid" },
+    });
+    expect(inserted.pageCount).toBe(2);
+    const snap = await transport.call("notebooks.pages.snapshot", {
+      id: book.id,
+      expectedRevision: 1,
+    });
+    expect(snap.annotations[0]).toMatchObject({ pageId: firstId, pageNumber: 2 });
+    await transport.call("notebooks.pages.edit", {
+      id: book.id,
+      expectedRevision: 1,
+      edit: { kind: "remove", pageId: firstId },
+    });
+    expect(
+      (await transport.call("notebooks.pages.snapshot", { id: book.id, expectedRevision: 2 }))
+        .annotations,
+    ).toEqual([]);
+  });
 });

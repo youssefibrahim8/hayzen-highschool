@@ -36,6 +36,7 @@ import {
   CONNECTION_WORD,
   connectionOf,
   PROVIDER_LABEL,
+  providerName,
   PROVIDER_ORDER,
   stateDot,
 } from "~/lib/connections";
@@ -72,7 +73,7 @@ const CAPABILITIES: ReadonlyArray<{
   readonly label: string;
 }> = [
   { key: "singleSso", label: "Single sign-on" },
-  { key: "lms", label: "Brightspace LMS" },
+  { key: "lms", label: "LMS" },
   { key: "timetable", label: "SIS timetable" },
   { key: "exams", label: "Official exams" },
   { key: "officialGrades", label: "Official grades" },
@@ -100,7 +101,7 @@ export function CapabilityChips({
           <li key={key}>
             <Badge variant={on ? "success" : "secondary"} size="sm">
               {on ? <Check className="size-3" /> : <Minus className="size-3" />}
-              {label}
+              {key === "lms" && on ? `${providerName("brightspace", summary)} LMS` : label}
             </Badge>
           </li>
         );
@@ -112,13 +113,23 @@ export function CapabilityChips({
 function PlatformRow(props: {
   readonly conn: Connection | undefined;
   readonly provider: ConnectionProvider;
+  readonly providerLabel: string;
   readonly supported: boolean;
   readonly isActivelySyncing: boolean;
   readonly isSigningIn: boolean;
   readonly disabled: boolean;
   readonly onSignIn: (provider: ConnectionProvider) => void;
 }) {
-  const { conn, provider, supported, isActivelySyncing, isSigningIn, disabled, onSignIn } = props;
+  const {
+    conn,
+    provider,
+    providerLabel,
+    supported,
+    isActivelySyncing,
+    isSigningIn,
+    disabled,
+    onSignIn,
+  } = props;
   const now = useNow();
   const meta = PROVIDER_LABEL[provider];
   const rawState = conn?.state ?? "disconnected";
@@ -158,7 +169,7 @@ function PlatformRow(props: {
       />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-sm font-medium text-foreground">{meta.name}</p>
+          <p className="text-sm font-medium text-foreground">{providerLabel}</p>
           {supported && (
             <span className={cx("text-xs font-medium", statusTone)}>
               {isSigningIn ? "Waiting for sign-in…" : CONNECTION_WORD[effectiveState]}
@@ -349,14 +360,14 @@ export function ConnectSheet() {
           title: `${countLine}${inboxNote}.`,
           detail:
             okPlatforms.length > 0
-              ? `Connected: ${okPlatforms.map((x) => PROVIDER_LABEL[x.p].name).join(", ")}.`
+              ? `Connected: ${okPlatforms.map((x) => providerName(x.p, summary)).join(", ")}.`
               : "Everything is up to date.",
         });
       } else if (okPlatforms.length > 0) {
         setOutcome({
           variant: "warning",
           title: `${countLine} (partial sync)`,
-          detail: `${problemPlatforms.map((x) => PROVIDER_LABEL[x.p].name).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
+          detail: `${problemPlatforms.map((x) => providerName(x.p, summary)).join(" and ")} couldn't finish — click Sign in on the row above to refresh.`,
         });
       } else {
         setError(
@@ -409,8 +420,9 @@ export function ConnectSheet() {
               <KeyRound />
               <AlertTitle>One sign-in, every platform</AlertTitle>
               <AlertDescription>
-                {profile.shortName}'s SSO session unlocks Brightspace, {summary.portalName}, and
-                degree audit together inside an isolated, encrypted browser profile.
+                {profile.shortName}'s SSO session can unlock {providerName("brightspace", summary)},{" "}
+                {summary.portalName}, and degree audit together inside an isolated, encrypted
+                browser profile.
               </AlertDescription>
             </Alert>
           )}
@@ -437,6 +449,7 @@ export function ConnectSheet() {
                 <PlatformRow
                   key={p}
                   provider={p}
+                  providerLabel={providerName(p, summary)}
                   conn={connFor(p)}
                   supported={supported[p]}
                   isActivelySyncing={syncing && activeProgress?.platform === p}
@@ -499,7 +512,7 @@ export function ConnectSheet() {
                         )}
                         {entry.platform && (
                           <span className="flex-none rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">
-                            {PROVIDER_LABEL[entry.platform].name}
+                            {providerName(entry.platform, summary)}
                           </span>
                         )}
                         <span
@@ -530,7 +543,7 @@ export function ConnectSheet() {
                 Finish signing in to{" "}
                 {signingInPlatform === "all"
                   ? profile.shortName
-                  : PROVIDER_LABEL[signingInPlatform].name}{" "}
+                  : providerName(signingInPlatform, summary)}{" "}
                 in the browser window that opened.
               </AlertDescription>
             </Alert>

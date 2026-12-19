@@ -33,18 +33,17 @@ export function resolveFirstRun(input: FirstRunInput): {
 }
 
 /**
- * Fresh means no university connection was ever tried and no real semester exists.
- * Demo data and chats alone don't count: they say nothing about the student's own semester.
- * After "Wipe all data" the workspace is fresh again, and settings are reset with it.
+ * Closing the first SSO window leaves a disconnected row with only lastAttemptAt.
+ * That is not a completed setup. Keep returning students out of setup if there is
+ * actual course data, a prior successful connection, or an established session state.
  */
 export function isFreshWorkspace(
   semester: Pick<SemesterView, "origin" | "courses" | "connections">,
 ): boolean {
-  const triedToConnect = semester.connections.some(
-    (c) =>
-      c.state !== "disconnected" || c.lastAttemptAt !== undefined || c.lastSuccessAt !== undefined,
+  const established = semester.connections.some(
+    (c) => c.state !== "disconnected" || c.lastSuccessAt !== undefined || c.courseCount > 0,
   );
-  if (triedToConnect) return false;
+  if (established) return false;
   return !(semester.origin === "real" && semester.courses.length > 0);
 }
 
@@ -54,4 +53,43 @@ export function hasOwnSemester(
 ): boolean {
   if (semester.origin !== "real") return false;
   return semester.courses.length > 0 || semester.connections.some((c) => c.state === "connected");
+}
+
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Place the coach card beside, below or above its target. Fall back to a readable centered card. */
+export function tourPosition(
+  target: (Size & { left: number; top: number }) | null,
+  card: Size,
+  viewport: Size,
+) {
+  const margin = 16;
+  const maxLeft = viewport.width - card.width - margin;
+  const maxTop = viewport.height - card.height - margin;
+  const clamp = (n: number, max: number) => Math.max(margin, Math.min(n, max));
+  const centered = {
+    panel: {
+      left: clamp((viewport.width - card.width) / 2, maxLeft),
+      top: clamp((viewport.height - card.height) / 2, maxTop),
+    },
+    focus: null,
+  };
+  if (!target) return centered;
+  const { left, top, width, height } = target;
+  const right = left + width;
+  const bottom = top + height;
+  if (left < 0 || top < 0 || right > viewport.width || bottom > viewport.height) return centered;
+
+  const focus = { left: left - 4, top: top - 4, width: width + 8, height: height + 8 };
+  const side = { left: right + margin, top: clamp(top + (height - card.height) / 2, maxTop) };
+  const x = clamp(left + (width - card.width) / 2, maxLeft);
+  if (left < margin * 2 && side.left <= maxLeft) return { focus, panel: side };
+  if (bottom + margin <= maxTop) return { focus, panel: { left: x, top: bottom + margin } };
+  if (top - margin - card.height >= margin)
+    return { focus, panel: { left: x, top: top - margin - card.height } };
+  if (side.left <= maxLeft) return { focus, panel: side };
+  return centered;
 }

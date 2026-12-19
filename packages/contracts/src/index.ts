@@ -1,6 +1,7 @@
 export * from "./browser.js";
 export * from "./domain.js";
 export * from "./materials.js";
+export * from "./lecture-audio.js";
 export * from "./ai.js";
 export * from "./study.js";
 export * from "./settings.js";
@@ -8,3 +9,5 @@ export * from "./telemetry.js";
 export * from "./notifications.js";
 export * from "./rpc.js";
 export * from "./theme-pack.js";
+export * from "./offline-notebook.js";
+export * from "./degree-plan.js";

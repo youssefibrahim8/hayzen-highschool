@@ -1,6 +1,7 @@
 import { build } from "esbuild";
-import { rmSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { resolve, dirname } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -11,6 +12,21 @@ const serverAiEntry = resolve(desktopDir, "../server/src/ai/index.ts");
 const updaterEntry = resolve(desktopDir, "src/updates/engine.ts");
 
 rmSync(outDir, { recursive: true, force: true });
+
+// PDF.js is used for text only, in a bounded worker, never parsed at desktop startup.
+const pdfRoot = dirname(
+  createRequire(resolve(desktopDir, "../server/package.json")).resolve("pdfjs-dist/package.json"),
+);
+const pdfRuntime = resolve(outDir, "pdf-runtime");
+mkdirSync(pdfRuntime, { recursive: true });
+cpSync(
+  resolve(desktopDir, "../server/src/materials/pdf-runtime/extract.mjs"),
+  resolve(pdfRuntime, "extract.mjs"),
+);
+for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs"])
+  cpSync(resolve(pdfRoot, "legacy/build", file), resolve(pdfRuntime, file));
+for (const file of ["cmaps", "standard_fonts", "LICENSE"])
+  cpSync(resolve(pdfRoot, file), resolve(pdfRuntime, file), { recursive: true });
 
 const external = ["electron", "node:sqlite", "bufferutil", "utf-8-validate"];
 
@@ -114,9 +130,11 @@ await Promise.all([
       sharedZodExternalPlugin,
       englishOnlyZodLocalesPlugin,
     ],
-    // Google Classroom's OAuth client is baked in at build time (a Desktop-app client id is public by
-    // design). Empty when unset, and the app then reports Classroom as unavailable.
+    // Give the Node ESM worker URL its corresponding bundled CJS directory. Google Classroom's OAuth
+    // client is baked in at build time (a Desktop-app client id is public by design); empty when
+    // unset, and the app then reports Classroom as unavailable.
     define: {
+      "import.meta.dirname": "__dirname",
       __HAYZEN_GOOGLE_CLIENT_ID__: JSON.stringify(process.env.HAYZEN_GOOGLE_CLIENT_ID ?? ""),
       __HAYZEN_GOOGLE_CLIENT_SECRET__: JSON.stringify(
         process.env.HAYZEN_GOOGLE_CLIENT_SECRET ?? "",

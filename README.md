@@ -56,7 +56,7 @@ Then:
 
 1. **Connect your university.** Open **Settings → University**, pick your school and click **Sign in & sync**.
 2. **Ask something.** Connect an AI provider in **Settings → AI providers**, then try "What's due this week?"
-3. **Pair an iPad (optional).** Open **Settings → iPad & Tablets**, click **Show QR code**, scan it with the iPad's Camera, and tap **Share → Add to Home Screen** in Safari. The link isn't encrypted, so pair on a network you trust.
+3. **Pair an iPad (optional).** Open **Settings → iPad & Tablets**, click **Show QR code**, scan it with the iPad's Camera, and tap **Share → Add to Home Screen** in Safari. The default link isn't encrypted, so pair on a network you trust. Advanced setups can [configure verified HTTPS](docs/operations/02_companion-tls.md).
 
 The [User guide](./docs/user/README.md) walks through each step.
 

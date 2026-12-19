@@ -86,7 +86,7 @@ export async function updateNotebook(
     title: input.title ?? current.title,
     fileName: input.title ?? current.fileName,
     pageCount: pages.length,
-    notebook: { pages },
+    notebook: { ...current.notebook, pages },
     updatedAt: new Date().toISOString(),
   });
 }

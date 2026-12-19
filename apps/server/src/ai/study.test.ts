@@ -23,6 +23,102 @@ it("counts completed CLI events once, including separate cache usage", () => {
   expect(reportedUsage({ type: "result", result: "unstructured text" })).toBeUndefined();
 });
 const fence = (data: unknown) => "```study\n" + JSON.stringify(data) + "\n```";
+function quizMessage(title: string, prompt: string) {
+  return ChatMessageSchema.parse({
+    id: "msg_quiz",
+    threadId: "thread",
+    role: "assistant",
+    createdAt: new Date().toISOString(),
+    verifiedSourceIds: [],
+    ...parseLesson(
+      fence({
+        type: "quiz",
+        title,
+        questions: [{ skill: "rates", prompt, answer: "hidden-key", why: "solution-spoiler" }],
+      }),
+      new Set(),
+    ),
+  });
+}
+
+it("grounds hints in the selected quiz and keeps keys and rationales out of both context paths", () => {
+  const first = quizMessage("Algebra", "Find the slope");
+  const second = quizMessage("Finance", "Find the yield");
+  const history = [first, second];
+  const now = new Date();
+  for (const prompt of [
+    "Hint only for Q1 of the first quiz",
+    "Algebra question #1",
+    "تلميح للسؤال ١ Algebra",
+  ]) {
+    const lesson = lessonContext(history, prompt, now)!;
+    expect(JSON.parse(lesson.memory).question).toMatchObject({
+      quiz: "Algebra",
+      number: 1,
+      prompt: "Find the slope",
+    });
+    expect(lesson.memory).not.toMatch(/hidden-key|solution-spoiler/);
+  }
+  expect(JSON.stringify(conversationHistory(history))).not.toMatch(/hidden-key|solution-spoiler/);
+  const ambiguous = JSON.parse(lessonContext(history, "Q1?", now)!.memory);
+  expect(ambiguous.question).toBeUndefined();
+  expect(ambiguous.quizChoices.map((q: { title: string }) => q.title)).toEqual([
+    "Algebra",
+    "Finance",
+  ]);
+  expect(JSON.parse(lessonContext(history, "Q1 and Q2", now)!.memory).question).toBeUndefined();
+});
+
+it("retains the specific attempt on a short follow-up, even with a later answer in the same skill", () => {
+  const first = quizMessage("Algebra", "Find the slope");
+  const second = quizMessage("Finance", "Find the yield");
+  const now = new Date();
+  const attempt = {
+    block: 0,
+    item: 0,
+    attempts: 1,
+    correct: false,
+    value: "2",
+    at: now.toISOString(),
+  };
+  first.study!.records.push({ ...attempt, hint: true });
+  second.study!.records.push({ ...attempt, value: "12%" });
+  const text = { ...first, study: undefined };
+  const history = [
+    first,
+    second,
+    { ...text, role: "user" as const, content: "Explain Algebra Q1" },
+    { ...text, content: "Compare the rise and run." },
+  ];
+  for (const prompt of ["another hint", "why?", "ليه؟"]) {
+    const lesson = JSON.parse(lessonContext(history, prompt, now)!.memory);
+    expect(lesson.question.attempt).toEqual({ response: "2", correct: false, usedHint: true });
+  }
+  expect(JSON.parse(lessonContext(history, "What's due?", now)!.memory).question).toBeUndefined();
+  expect(
+    JSON.parse(lessonContext([...history.slice(0, -1), second], "why?", now)!.memory).question,
+  ).toBeUndefined();
+});
+
+it("recognizes tutoring requests without turning ordinary questions into lessons", () => {
+  const now = new Date();
+  for (const prompt of [
+    "give me a hint",
+    "اختبرني سؤال بسؤال",
+    "Interroge-moi sur les fractions",
+  ]) {
+    expect(lessonContext([], prompt, now)?.instructions).toContain("stop before the answer");
+  }
+  for (const prompt of [
+    "Why?",
+    "Q1 earnings",
+    "What's due this week?",
+    "No spoilers for this movie",
+  ]) {
+    expect(lessonContext([], prompt, now)).toBeNull();
+  }
+});
+
 it("limits figures to material evidence from the same turn", () => {
   const pages = new Set<string>();
   const body = fence({ type: "figure", materialId: "m", page: 4 });

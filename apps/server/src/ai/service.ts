@@ -1,4 +1,5 @@
 import { conversationHistory } from "./history.js";
+import { validateMaterialCitations } from "./material-citations.js";
 import { lessonContext, parseLesson, rememberPages } from "./study.js";
 import { randomUUID } from "node:crypto";
 import type {
@@ -20,6 +21,7 @@ import { z } from "zod";
 import type { AiService, SecretStore, SemesterStore } from "../interfaces.js";
 import {
   EAGER_HAYZEN_TOOLS,
+  HAYZEN_TOOLS,
   type HayzenToolDef,
   type ToolExecutionResult,
 } from "../tools/registry.js";
@@ -27,10 +29,13 @@ import { compactToolSchema } from "../tools/exposure.js";
 import { createChatGptOAuth, type ChatGptOAuth } from "./chatgpt-oauth.js";
 import {
   parseCliToolCall,
-  buildSemesterContext,
   isLocalCliProvider,
   streamLocalCliChat,
+  streamNativeCodex,
+  codexNativeAvailable,
+  type CliUsage,
 } from "./local-cli.js";
+import { codexImages } from "./local-cli-mcp.js";
 import {
   PROVIDER_CATALOG,
   PROVIDER_IDS,
@@ -55,6 +60,28 @@ export interface AiServiceDeps {
 export const providerKeySecret = (id: AiProviderId): string => `ai:key:${id}`;
 
 const MAX_STEPS = 20;
+
+// Explicit native Codex surface: concrete read-only tools plus Inbox proposal-only tools
+// (never tool_search/tool_call, research browser, or direct study-state mutations).
+const CODEX_PROPOSAL_TOOLS = new Set([
+  "propose_change",
+  "consolidate_course",
+  "propose_exam_deferral",
+]);
+const CODEX_ASK_TOOLS = HAYZEN_TOOLS.filter((def) =>
+  def.readOnly ? def.name !== "tool_search" : CODEX_PROPOSAL_TOOLS.has(def.name),
+);
+const CODEX_ASK_TOOL_MAP = new Map(CODEX_ASK_TOOLS.map((def) => [def.name, def]));
+const CODEX_TOOL_DESCRIPTORS = CODEX_ASK_TOOLS.map((def) => ({
+  name: def.name,
+  description: def.description,
+  inputSchema: compactToolSchema(def.inputSchema),
+  annotations: {
+    readOnlyHint: def.readOnly,
+    destructiveHint: false as const,
+    openWorldHint: false as const,
+  },
+}));
 
 type ProviderMeta = {
   enabled: boolean;
@@ -211,6 +238,7 @@ function toolJsonSchema(schema: z.ZodType): Record<string, unknown> {
 async function buildAttachedContextBlock(
   items: ReadonlyArray<ChatContextItem> | undefined,
   store: SemesterStore,
+  evidencePages: Set<string>,
 ): Promise<string> {
   if (!items || items.length === 0) return "";
   const rendered = await Promise.all(
@@ -232,6 +260,7 @@ async function buildAttachedContextBlock(
           `- Material ${item.label} (materialId=${item.materialId}, page=${page})`,
         ];
         for (const p of pages) {
+          if (p.textContent.trim()) evidencePages.add(item.materialId + ":" + p.pageNumber);
           lines.push(
             `  [M:${item.materialId}:p${p.pageNumber}] ${p.heading ? p.heading + ": " : ""}${p.textContent.slice(0, 1400)}`,
           );
@@ -252,11 +281,16 @@ async function buildAttachedContextBlock(
         const lines: string[] = [
           `- Area the student circled on ${item.label}${item.materialId ? ` [M:${item.materialId}:p${page}]` : ""}${item.image ? " (a picture of it is attached: read any handwriting in it)" : ""}`,
         ];
-        if (item.excerpt) lines.push(`  Printed text inside it: "${item.excerpt}"`);
+        if (item.excerpt) {
+          if (item.materialId) evidencePages.add(item.materialId + ":" + page);
+          lines.push(`  Printed text inside it: "${item.excerpt}"`);
+        }
         if (item.materialId && typeof store.readMaterialPages === "function") {
           const [rest] = await store.readMaterialPages(item.materialId, page, page).catch(() => []);
-          if (rest?.textContent)
+          if (rest?.textContent.trim()) {
+            evidencePages.add(item.materialId + ":" + rest.pageNumber);
             lines.push(`  The rest of that page, for context: ${rest.textContent.slice(0, 1200)}`);
+          }
         }
         return lines;
       }
@@ -274,8 +308,10 @@ async function buildAttachedContextBlock(
 }
 
 /** The circled areas' pictures, as image parts for a model that can see. */
-function selectionImages(items: ReadonlyArray<ChatContextItem> | undefined): ImagePart[] {
-  const images: ImagePart[] = [];
+function selectionImages(
+  items: ReadonlyArray<ChatContextItem> | undefined,
+): Array<ImagePart & { readonly image: string; readonly mediaType: string }> {
+  const images: Array<ImagePart & { readonly image: string; readonly mediaType: string }> = [];
   for (const item of items ?? []) {
     const match = item.image ? /^data:(image\/[a-z]+);base64,(.+)$/s.exec(item.image) : null;
     if (match) images.push({ type: "image", image: match[2]!, mediaType: match[1]! });
@@ -405,7 +441,12 @@ export function createAiService(deps: AiServiceDeps): AiService {
 
   async function resolveSpec(id: AiProviderId, modelOverride?: string): Promise<ModelSpec> {
     const meta = await readMeta(id);
-    const model = modelOverride?.trim() || meta.model;
+    const requested = modelOverride?.trim() || meta.model;
+    // Older composer preferences can outlast a provider's documented migration.
+    const model =
+      id === "gemini" && requested === "gemini-2.5-flash"
+        ? PROVIDER_CATALOG.gemini.defaultModel
+        : requested;
     if (id === "chatgpt_oauth") {
       const session = account;
       const catalog = session.last?.ok ? session.last : await chatGptModels(session);
@@ -667,6 +708,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
     let firstMs: number | undefined;
     let status: "ok" | "failed" | "limit" = "ok";
     const pages = new Set<string>();
+    const annotations = new Set<string>();
     const usage: NonNullable<ChatMessage["usage"]> = {
       images: 0,
       toolErrors: 0,
@@ -684,6 +726,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             invalid.has(id) ? "" : m,
           )
         : text;
+      const checkedPages = validateMaterialCitations(content, pages, annotations);
       for (const sourceId of verifiedSourceIds) {
         yield { type: "citation", threadId, sourceId };
       }
@@ -691,10 +734,10 @@ export function createAiService(deps: AiServiceDeps): AiService {
         id: assistantId,
         threadId,
         role: "assistant",
-        ...parseLesson(content, pages, history),
+        ...parseLesson(checkedPages.content, pages, history),
         usage,
         verifiedSourceIds: [...verifiedSourceIds],
-        unverifiedClaims: invalid.size > 0,
+        unverifiedClaims: invalid.size > 0 || checkedPages.hasUnverified,
         toolCalls,
         proposedChangeIds,
         contextItems: [],
@@ -717,20 +760,19 @@ export function createAiService(deps: AiServiceDeps): AiService {
       const [spec, settings, attachedContext] = await Promise.all([
         resolveSpec(providerId, input.model),
         turnStore.getSettings(),
-        buildAttachedContextBlock(input.contextItems, turnStore),
+        buildAttachedContextBlock(input.contextItems, turnStore, pages),
       ]);
       model = spec.model;
-      for (const item of input.contextItems?.slice(0, 8) ?? []) {
-        if (
-          item.materialId &&
-          (item.kind === "material" || item.kind === "material_page" || item.kind === "selection")
-        )
-          pages.add(item.materialId + ":" + (item.pageNumber ?? 1));
-      }
       const images = selectionImages(input.contextItems);
-      const canSee =
+      const nativeCodex = providerId === "codex_cli" && (await codexNativeAvailable());
+      const cliImages = nativeCodex
+        ? codexImages(images.map(({ image, mediaType }) => ({ data: image, mediaType })))
+        : [];
+      const apiVision =
         PROVIDER_CATALOG[providerId].capabilities.vision && !isLocalCliProvider(providerId);
-      if (canSee) usage.images = images.length;
+      const seenImages = nativeCodex ? cliImages.length : apiVision ? images.length : 0;
+      const canSee = apiVision || nativeCodex;
+      usage.images = seenImages;
       const now = new Date();
       const localNow = getLocalParts(now, settings.timezone);
       const system =
@@ -755,14 +797,20 @@ export function createAiService(deps: AiServiceDeps): AiService {
             : "")
         : "";
       const timeTag = `[Local time: ${localNow.time}] `;
+      const imageNote =
+        images.length <= seenImages
+          ? ""
+          : canSee
+            ? "\n(Some selection pictures could not be attached. Do not infer their visual content.)"
+            : UNSEEN_IMAGE_NOTE;
       const turnPrompt =
         timeTag +
         session +
         (session ? "\nStudent: " : "") +
-        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${images.length > 0 && !canSee ? UNSEEN_IMAGE_NOTE : ""}`;
+        `${attachedContext ? `${input.prompt}\n${attachedContext}` : input.prompt}${imageNote}`;
 
       const available: HayzenToolDef[] = [...EAGER_HAYZEN_TOOLS];
-      const browser = allowBrowser ? deps.researchBrowser : undefined;
+      const browser = allowBrowser && !nativeCodex ? deps.researchBrowser : undefined;
       if (browser)
         available.push({
           name: "browser",
@@ -797,6 +845,16 @@ export function createAiService(deps: AiServiceDeps): AiService {
               summary: "Invalid tool input",
             };
         rememberPages(pages, def.name, args, result.data);
+        const notes = (result.data as { annotations?: unknown } | null)?.annotations;
+        // Bare ink says nothing in text; only returned quotes, comments and OCR can be cited.
+        if (Array.isArray(notes))
+          for (const a of notes as {
+            id: string;
+            quote?: string;
+            comment?: string;
+            ocrText?: string;
+          }[])
+            if (a.quote || a.comment || a.ocrText) annotations.add(a.id);
         if (result.data && typeof result.data === "object" && "error" in result.data)
           usage.toolErrors++;
         if (def.name === "browser" && (result.data as { image?: string })?.image) usage.images++;
@@ -804,12 +862,72 @@ export function createAiService(deps: AiServiceDeps): AiService {
         toolResults.set(toolCallId, result);
         return result;
       };
-      if (isLocalCliProvider(providerId)) {
-        const { contextText, sourceIds } =
-          lesson || history.length
-            ? { contextText: "Use Hayzen tools for current course data.", sourceIds: [] }
-            : await buildSemesterContext(turnStore);
-        for (const sid of sourceIds) allowedSourceIds.add(sid);
+      const addCliUsage = (counts: CliUsage) => {
+        usage.input = (usage.input ?? 0) + counts.input;
+        usage.output = (usage.output ?? 0) + counts.output;
+        if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
+        if (counts.reasoning !== undefined)
+          usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
+        if (counts.imageTokens !== undefined)
+          usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
+      };
+      if (nativeCodex) {
+        for await (const event of streamNativeCodex({
+          model,
+          effort: input.effort,
+          systemPrompt: system,
+          history: recent,
+          prompt: turnPrompt,
+          tools: CODEX_TOOL_DESCRIPTORS,
+          images: cliImages,
+          signal: controller.signal,
+          limit: MAX_STEPS,
+          execute: (name, args, id) => {
+            const def = CODEX_ASK_TOOL_MAP.get(name);
+            if (!def) throw new Error(`Unavailable tool: ${name}`);
+            return runTool(def, args, id);
+          },
+          onUsage: addCliUsage,
+        })) {
+          if (event.type === "text-delta") {
+            firstMs ??= performance.now() - started;
+            text += event.delta;
+            yield { type: "text-delta", threadId, messageId: assistantId, delta: event.delta };
+          } else if (event.type === "tool-call") {
+            yield {
+              type: "tool-call",
+              threadId,
+              toolCallId: event.id,
+              name: event.name,
+              input: event.args,
+            };
+          } else {
+            const { id, name, args, result } = event;
+            if (!toolResults.has(id)) usage.toolErrors++;
+            toolCalls.push({ id, name, input: args, outputSummary: result.summary });
+            yield {
+              type: "tool-result",
+              threadId,
+              toolCallId: id,
+              name,
+              summary: result.summary,
+            };
+            if (result.proposedChangeId) {
+              proposedChangeIds.push(result.proposedChangeId);
+              yield {
+                type: "change-proposed",
+                threadId,
+                changeId: result.proposedChangeId,
+                summary: result.summary,
+              };
+            }
+          }
+        }
+      } else if (isLocalCliProvider(providerId)) {
+        // Keep every provider on the same evidence path. Don't preload unrelated grades,
+        // transcript, notes or holds into a new chat; fetch only what the question needs.
+        const contextText =
+          "Use Hayzen tools for current course data relevant to the student's question.";
         const tools = available.map((t) => ({
           name: t.name,
           description: t.description,
@@ -833,15 +951,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
             toolTranscript:
               transcript.length > 0 ? transcript.slice(-8).join("\n").slice(-32_000) : undefined,
             signal: controller.signal,
-            onUsage: (counts) => {
-              usage.input = (usage.input ?? 0) + counts.input;
-              usage.output = (usage.output ?? 0) + counts.output;
-              if (counts.cached !== undefined) usage.cached = (usage.cached ?? 0) + counts.cached;
-              if (counts.reasoning !== undefined)
-                usage.reasoning = (usage.reasoning ?? 0) + counts.reasoning;
-              if (counts.imageTokens !== undefined)
-                usage.imageTokens = (usage.imageTokens ?? 0) + counts.imageTokens;
-            },
+            onUsage: addCliUsage,
           });
           let buffer = "";
           let answering = false;
@@ -1020,6 +1130,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
               break;
             }
             case "finish-step": {
+              // The API can resolve an alias or route to a newer model.
+              const servedModel = part.response.modelId.trim();
+              if (servedModel && servedModel.length <= 160) model = servedModel;
               if (part.usage.inputTokens != null)
                 usage.input = (usage.input ?? 0) + part.usage.inputTokens;
               if (part.usage.outputTokens != null)

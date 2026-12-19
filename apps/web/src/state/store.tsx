@@ -39,6 +39,7 @@ import {
   type TransportStatus,
   type UnaryMethodName,
 } from "~/rpc/client";
+import { askStreams } from "./askStreams";
 import { setClockFormat } from "~/lib/format";
 import { contextItemKey, MAX_CONTEXT_ITEMS, readFilePayload } from "~/lib/studyContext";
 import {
@@ -384,8 +385,15 @@ export interface StudyStore {
   readonly annotationEpoch: number;
 }
 
+export const ASK_DRAFT_STORAGE_KEY = "hayzen:ask-draft";
 export const SIDE_VIEW_MIN_WIDTH = 320;
 export const SIDE_VIEW_DEFAULT_WIDTH = 460;
+export const SIDE_VIEW_MAX_WIDTH = 1200;
+export const SIDE_VIEW_MIN_MAIN_WIDTH = 420;
+/** Matches `--sidebar-width` in `styles/theme.css` (static beside the desk at `md:` >= 768px). */
+export const SIDEBAR_DOCKED_WIDTH = 248;
+/** Breakpoint (`lg:`) where Side View docks beside `<main>` instead of using the full-screen overlay. */
+export const SIDE_VIEW_DOCK_BREAKPOINT = 1024;
 const SIDE_VIEW_WIDTH_KEY = "hayzen.sideView.width";
 
 const topZ = (windows: Readonly<Record<string, FloatingWindow>>) =>
@@ -405,16 +413,37 @@ function nextDocked(
   return (after ?? before)?.id ?? null;
 }
 
-export function clampSideViewWidth(width: number): number {
-  const max =
-    typeof window === "undefined" ? 1200 : Math.max(SIDE_VIEW_MIN_WIDTH, window.innerWidth - 380);
+export interface SideViewClampOptions {
+  readonly viewportWidth?: number | undefined;
+  readonly sidebarOpen?: boolean | undefined;
+}
+
+function clampStoredSideViewWidth(width: number): number {
+  return Math.round(Math.min(SIDE_VIEW_MAX_WIDTH, Math.max(SIDE_VIEW_MIN_WIDTH, width)));
+}
+
+export function clampSideViewWidth(width: number, opts?: SideViewClampOptions): number {
+  const viewportWidth =
+    opts && "viewportWidth" in opts
+      ? opts.viewportWidth
+      : typeof window === "undefined"
+        ? undefined
+        : window.innerWidth;
+  if (viewportWidth === undefined || viewportWidth < SIDE_VIEW_DOCK_BREAKPOINT) {
+    return clampStoredSideViewWidth(width);
+  }
+  const available = viewportWidth - (opts?.sidebarOpen ? SIDEBAR_DOCKED_WIDTH : 0);
+  const max = Math.min(
+    SIDE_VIEW_MAX_WIDTH,
+    Math.max(SIDE_VIEW_MIN_WIDTH, available - SIDE_VIEW_MIN_MAIN_WIDTH),
+  );
   return Math.round(Math.min(max, Math.max(SIDE_VIEW_MIN_WIDTH, width)));
 }
 
 function readWidth(): number {
   try {
     const v = Number(localStorage.getItem(SIDE_VIEW_WIDTH_KEY));
-    return Number.isFinite(v) && v > 0 ? clampSideViewWidth(v) : SIDE_VIEW_DEFAULT_WIDTH;
+    return Number.isFinite(v) && v > 0 ? clampStoredSideViewWidth(v) : SIDE_VIEW_DEFAULT_WIDTH;
   } catch {
     return SIDE_VIEW_DEFAULT_WIDTH;
   }
@@ -425,6 +454,7 @@ function useStudyState(
   ready: boolean,
   semester: SemesterView | null,
   live: boolean,
+  sidebarOpen: boolean,
 ): StudyStore {
   // ── Materials ──
   const [materials, setMaterials] = useState<ReadonlyArray<CourseMaterial>>([]);
@@ -504,8 +534,10 @@ function useStudyState(
     (maximized: boolean) => setSideView((s) => ({ ...s, maximized, open: true })),
     [],
   );
+  const sidebarOpenRef = useRef(sidebarOpen);
+  sidebarOpenRef.current = sidebarOpen;
   const setSideViewWidth = useCallback((width: number) => {
-    const next = clampSideViewWidth(width);
+    const next = clampSideViewWidth(width, { sidebarOpen: sidebarOpenRef.current });
     setSideView((s) => (s.width === next ? s : { ...s, width: next }));
     try {
       localStorage.setItem(SIDE_VIEW_WIDTH_KEY, String(next));
@@ -764,11 +796,15 @@ function useStudyState(
     setComposerContext(next);
     return true;
   }, []);
-  const removeContextItem = useCallback(
-    (key: string) => setComposerContext((c) => c.filter((x) => contextItemKey(x) !== key)),
-    [],
-  );
-  const clearContextItems = useCallback(() => setComposerContext([]), []);
+  const removeContextItem = useCallback((key: string) => {
+    const next = contextRef.current.filter((x) => contextItemKey(x) !== key);
+    contextRef.current = next;
+    setComposerContext(next);
+  }, []);
+  const clearContextItems = useCallback(() => {
+    contextRef.current = [];
+    setComposerContext([]);
+  }, []);
   const [composerFocusNonce, setComposerFocusNonce] = useState(0);
   const requestComposerFocus = useCallback(() => setComposerFocusNonce((n) => n + 1), []);
 
@@ -979,6 +1015,9 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
           again.current = false;
           try {
             const next = await transport.call("semester.get");
+            // Demo and real semesters use separate local chat databases.
+            if (semesterRef.current && semesterRef.current.origin !== next.origin)
+              askStreams(transport).reset();
             lastFetchedRevision.current = { revision: next.revision, origin: next.origin };
             setSemester((prev) =>
               prev &&
@@ -1116,13 +1155,14 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
   }, [transport, sortThreads]);
   useEffect(() => {
     if (ready) reloadThreads();
-  }, [ready, reloadThreads]);
+  }, [ready, reloadThreads, semester?.origin]);
   const deleteThread = useCallback(
     async (threadId: ThreadId) => {
       const prev = threads;
       setThreads((t) => t.filter((x) => x.id !== threadId));
       try {
         await transport.call("chat.thread.delete", { threadId });
+        askStreams(transport).forget(threadId);
       } catch (err) {
         setThreads(prev);
         throw err;
@@ -1262,6 +1302,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
 
   const mutate = useCallback(
     async <M extends UnaryMethodName>(method: M, input?: RpcInput<M>): Promise<RpcOutput<M>> => {
+      if (method === "demo.load" || method === "demo.clear") askStreams(transport).reset();
       const out = await transport.call(method, input);
       void refresh();
       return out;
@@ -1355,12 +1396,17 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     ],
   );
 
+  const [sidebarOpen, setSidebarOpenState] = useState(() =>
+    readFlag("hayzen.sidebar", typeof window === "undefined" || window.innerWidth >= 900),
+  );
+
   // ── Study workspace (materials, Side View, composer chips, live annotations) ──
   const study = useStudyState(
     transport,
     ready,
     semester,
     transport.mode === "live" && status.kind === "open",
+    sidebarOpen,
   );
 
   // ── UI-only state ──
@@ -1368,7 +1414,7 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     ? study.sideView.tabs.find((t) => t.id === study.sideView.activeTabId)
     : undefined;
   const evidenceId = activeSideTab?.kind === "evidence" ? (activeSideTab.sourceId ?? null) : null;
-  const { openEvidenceTab, closeTab } = study;
+  const { openEvidenceTab, closeTab, clearContextItems } = study;
   const openEvidence = useCallback((id: SourceId) => openEvidenceTab(id), [openEvidenceTab]);
   const closeEvidence = useCallback(() => {
     if (activeSideTab?.kind === "evidence") closeTab(activeSideTab.id);
@@ -1379,9 +1425,6 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
     (which: "task" | "assessment" | EditorRequest | null) =>
       setAddDialogState(typeof which === "string" ? { kind: which } : which),
     [],
-  );
-  const [sidebarOpen, setSidebarOpenState] = useState(() =>
-    readFlag("hayzen.sidebar", typeof window === "undefined" || window.innerWidth >= 900),
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newChatNonce, setNewChatNonce] = useState(0);
@@ -1399,7 +1442,15 @@ export function HayzenProvider({ children }: { readonly children: ReactNode }) {
       return !o;
     });
   }, []);
-  const requestNewChat = useCallback(() => setNewChatNonce((n) => n + 1), []);
+  const requestNewChat = useCallback(() => {
+    clearContextItems();
+    try {
+      sessionStorage.removeItem(ASK_DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setNewChatNonce((n) => n + 1);
+  }, [clearContextItems]);
   const requestRenameThread = useCallback(
     (threadId: ThreadId) => {
       setSidebarOpen(true);

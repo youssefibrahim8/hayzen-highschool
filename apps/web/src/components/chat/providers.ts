@@ -28,11 +28,63 @@ export const PROVIDER_GROUP: Readonly<
   gemini: "API keys",
 };
 
-/** Quick picks only — any model string can be typed. */
-export const MODEL_HINTS: Partial<Record<AiProviderId, readonly string[]>> = {
-  claude_cli: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
-  anthropic: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
-};
+type ModelCatalog = { models: string[]; names: Record<string, string>; error: string | null };
+
+export function modelChoices(
+  catalog: ModelCatalog | null,
+  configured: string,
+  chosen: string,
+): string[] {
+  // A successful listing, even if empty, is stronger than an old saved selection.
+  return [
+    ...new Set((catalog && !catalog.error ? catalog.models : [configured, chosen]).filter(Boolean)),
+  ];
+}
+
+/** Discover account- or machine-specific IDs without generating a reply. */
+export function useProviderModelCatalog(provider: ProviderConfig | undefined, enabled: boolean) {
+  const { transport, status } = useHayzen();
+  const id = provider?.id;
+  const base = provider?.baseUrl;
+  const [state, setState] = useState<{
+    id: AiProviderId;
+    base: string | undefined;
+    catalog: ModelCatalog;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setState(null);
+    if (!enabled || !id || status.kind !== "open") return;
+    let alive = true;
+    transport.call("ai.provider.test", { id }).then(
+      (r) =>
+        alive &&
+        setState({
+          id,
+          base,
+          catalog: {
+            models: r.models ?? [],
+            names: r.modelNames ?? {},
+            error: r.ok ? null : r.message,
+          },
+        }),
+      () =>
+        alive &&
+        setState({
+          id,
+          base,
+          catalog: { models: [], names: {}, error: "Couldn’t load this provider’s model list." },
+        }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [enabled, id, base, provider?.hasKey, transport, status.kind, attempt]);
+  return {
+    catalog: state?.id === id && state?.base === base ? (state?.catalog ?? null) : null,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
 
 /** Providers whose CLI takes a reasoning effort, the levels it takes, and the one it uses unasked. */
 export const EFFORTS: Partial<
@@ -173,7 +225,9 @@ export function useProviders() {
       ready[0] ??
       null);
   const modelFor = (p: ProviderConfig) => {
-    const preferred = prefs.models[p.id] ?? p.model;
+    const saved = prefs.models[p.id] ?? p.model;
+    const preferred =
+      p.id === "gemini" && saved === "gemini-2.5-flash" ? "gemini-3.5-flash-lite" : saved;
     if (p.id !== "chatgpt_oauth") return preferred;
     const models = chatGpt.catalog?.models ?? [];
     return models.includes(preferred) ? preferred : (models[0] ?? "");

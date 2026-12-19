@@ -584,13 +584,15 @@ describe("notebooks & folders", () => {
         folderId: folder.id,
         pageCount: 1,
       });
-      expect(nb.notebook?.pages).toEqual([{ paper: "grid" }]);
+      expect(nb.notebook?.pages).toEqual([{ paper: "grid", id: expect.stringMatching(/^pg_/) }]);
 
       const grown = await updateNotebook(store, {
         id: nb.id,
         pages: [{ paper: "grid" }, { paper: "lined" }],
       });
       expect(grown.pageCount).toBe(2);
+      expect(grown.notebook?.pages[0]?.id).toBe(nb.notebook?.pages[0]?.id);
+      expect(grown.notebook?.pages[1]?.id).toMatch(/^pg_/);
       await expect(
         updateNotebook(store, { id: nb.id, pages: [{ paper: "blank" }] }),
       ).rejects.toMatchObject({ code: "Invalid" });

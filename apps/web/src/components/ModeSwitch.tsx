@@ -15,6 +15,7 @@ export function ModeSwitch() {
         return (
           <Link
             key={m.id}
+            data-tour={m.id}
             to={m.to}
             search={{}}
             aria-current={active ? "page" : undefined}

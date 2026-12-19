@@ -1,3 +1,4 @@
+import { isSupportedTimezone } from "./time.js";
 import type {
   PlatformDriverKind,
   SchoolLevel,
@@ -16,6 +17,21 @@ export interface BrightspaceDriverConfig {
    * Sync asks only for these roles, so classmates are never read; leave unset to skip the lookup.
    */
   readonly instructorRoleIds?: ReadonlyArray<number>;
+}
+
+export interface CanvasDriverConfig {
+  readonly driver: "canvas_lms";
+  readonly origin: string;
+  /** Default IANA zone when Canvas omits the course's time zone. */
+  readonly timeZone: string;
+}
+
+export interface MoodleDriverConfig {
+  readonly driver: "moodle_lms";
+  readonly origin: string;
+  /** Installation prefix such as "/moodle"; omit when Moodle is at the origin root. */
+  readonly basePath?: string;
+  readonly timeZone: string;
 }
 
 export interface BannerSsbDriverConfig {
@@ -82,7 +98,7 @@ export interface UniversityProfile {
   readonly name: string;
   readonly shortName: string;
   readonly domain: string;
-  readonly brightspaceOrigin: string;
+  readonly brightspaceOrigin?: string;
   readonly portalName: string;
   readonly portalUrl: string;
   readonly gpaMaximum: number;
@@ -96,7 +112,7 @@ export interface UniversityProfile {
   readonly zeroPointGrades?: ReadonlyArray<string>;
   /** Shared SSO identity provider hostname (when one sign-in unlocks LMS + SIS + Audit). */
   readonly ssoIdpHost?: string;
-  readonly lms?: BrightspaceDriverConfig;
+  readonly lms?: BrightspaceDriverConfig | CanvasDriverConfig | MoodleDriverConfig;
   readonly sis?: SisDriverConfig;
   readonly audit?: AuditDriverConfig;
   /** "university" (default) or "secondary" for high schools. Secondary schools get no CGPA, SIS or degree audit UI. */
@@ -452,9 +468,19 @@ export function registerUniversity(profile: UniversityProfile): void {
   if (!profile.id || RESERVED_PROTOTYPE_KEYS.has(profile.id) || !/^[a-z0-9-]+$/.test(profile.id)) {
     throw new Error(`Invalid university id: ${String(profile.id)}`);
   }
-  assertHttpsUrl(profile.brightspaceOrigin, "brightspaceOrigin");
+  if (profile.brightspaceOrigin) assertHttpsUrl(profile.brightspaceOrigin, "brightspaceOrigin");
   assertHttpsUrl(profile.portalUrl, "portalUrl");
   if (profile.lms) assertHttpsUrl(profile.lms.origin, "lms.origin");
+  if (profile.lms && profile.lms.driver !== "brightspace_d2l") {
+    assertBareOrigin(profile.lms.origin, "lms.origin");
+    if (!isSupportedTimezone(profile.lms.timeZone))
+      throw new Error(`${lmsName(profile)} lms.timeZone must be an IANA timezone.`);
+    const base = profile.lms.driver === "moodle_lms" ? profile.lms.basePath : undefined;
+    if (base !== undefined && !/^(?:\/[A-Za-z0-9_-]+)+$/.test(base))
+      throw new Error("Moodle lms.basePath must be a path like /moodle with no trailing slash.");
+  } else if (!profile.brightspaceOrigin) {
+    throw new Error("brightspaceOrigin is required for a Brightspace manifest.");
+  }
   if (profile.sis) {
     assertHttpsUrl(profile.sis.origin, "sis.origin");
     if (profile.sis.driver === "ellucian_banner_ssb")
@@ -541,6 +567,45 @@ export function universityLetterGrade(
   const value = finalRounding && uni.id === "uottawa" ? Math.round(percent) : percent;
   const match = uni.letterGrades.find(([, min]) => value >= min);
   return match ? match[0] : (uni.failingGrade ?? "F");
+}
+
+/** Canvas and Moodle only read JSON through the session; Brightspace also has files, PDFs and the study browser. */
+export function isBrightspaceLms(uni: UniversityProfile): boolean {
+  return !uni.lms || uni.lms.driver === "brightspace_d2l";
+}
+
+export function lmsOrigin(uni: UniversityProfile): string {
+  return uni.lms && !isBrightspaceLms(uni) ? uni.lms.origin : (uni.brightspaceOrigin ?? "");
+}
+
+export function lmsName(uni: UniversityProfile): "Canvas" | "Moodle" | "Brightspace" {
+  if (uni.lms?.driver === "canvas_lms") return "Canvas";
+  return uni.lms?.driver === "moodle_lms" ? "Moodle" : "Brightspace";
+}
+
+export function lmsHomeUrl(uni: UniversityProfile): string {
+  if (uni.lms?.driver === "canvas_lms") return `${uni.lms.origin}/courses`;
+  if (uni.lms?.driver === "moodle_lms") return `${uni.lms.origin}${uni.lms.basePath ?? ""}/my/`;
+  return `${lmsOrigin(uni)}/d2l/home`;
+}
+
+/** A Canvas or Moodle home page on the configured origin. Only an API call proves the session. */
+export function isSessionLmsHomeUrl(url: string, uni: UniversityProfile): boolean {
+  try {
+    const parsed = new URL(url);
+    const lms = uni.lms;
+    if (!lms || lms.driver === "brightspace_d2l") return false;
+    if (parsed.protocol !== "https:" || parsed.origin !== lms.origin) return false;
+    if (lms.driver === "canvas_lms")
+      return /^\/(?:courses(?:\/\d+)?\/?|dashboard\/?)?$/.test(parsed.pathname);
+    const base = lms.basePath ?? "";
+    return (
+      parsed.pathname.startsWith(base) &&
+      /^\/my\/(?:index\.php|courses\.php)?$/.test(parsed.pathname.slice(base.length))
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function isBrightspaceHomeUrl(url: string, universityId: UniversityId): boolean {

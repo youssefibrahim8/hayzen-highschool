@@ -1,4 +1,9 @@
-import type { CourseMaterial, MaterialAnnotation, NotebookPaper } from "@hayzen/contracts";
+import type {
+  CourseMaterial,
+  MaterialAnnotation,
+  NotebookPage,
+  NotebookPaper,
+} from "@hayzen/contracts";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { AlertCircle, Loader2, Plus } from "lucide-react";
 import { cx } from "~/lib/format";
@@ -55,7 +60,7 @@ export function NotebookDocument({
   onAddPage,
   ...writing
 }: WritingProps & {
-  readonly pages: ReadonlyArray<{ readonly paper: NotebookPaper }>;
+  readonly pages: ReadonlyArray<NotebookPage>;
   readonly onAddPage: (paper: NotebookPaper) => void;
 }) {
   const [penDown, setPenDown] = useState(false);
@@ -64,6 +69,7 @@ export function NotebookDocument({
   return (
     <PageStack
       count={pages.length}
+      pageKey={(n) => pages[n - 1]?.id ?? n}
       aspectOf={() => NOTEBOOK_ASPECT}
       penDown={penDown}
       onVisiblePage={writing.onVisiblePage}

@@ -87,6 +87,7 @@ export class OfflinePreviewTransport implements RpcTransport {
     textSize: "default",
     clock: "12h",
     reminders: false,
+    backgroundSync: false,
     notifications: { ...DEFAULT_NOTIFICATION_PREFS },
     timezone: "America/Toronto",
     universityId: "carleton",
@@ -199,6 +200,12 @@ export class OfflinePreviewTransport implements RpcTransport {
           origin: this.semester.origin,
           capabilities: { embeddedBrowser: false, safeStorage: false, mcp: false },
         };
+      case "terms.list":
+        return [];
+      case "terms.read":
+      case "terms.study":
+      case "terms.page":
+        throw new Error("No archived terms in this local demo.");
       case "semester.get":
         return this.semester;
       case "analytics.preview":
@@ -341,9 +348,10 @@ export class OfflinePreviewTransport implements RpcTransport {
       }
       case "change.undo": {
         const c = this.semester.changes.find((x) => x.id === p.id);
-        if (!c || (c.status !== "approved" && c.status !== "dismissed")) {
+        if (!c || (c.status !== "approved" && c.status !== "dismissed" && c.status !== "undone")) {
           throw new HayzenRpcError("Conflict", "Only resolved changes can be undone.");
         }
+        const reopen = c.status === "dismissed" || c.status === "undone";
         if (c.status === "approved" && c.field === "syllabus") this.applyChangeField(c, c.oldValue);
         const snap = this.snapshots.get(c.id) as Assessment | undefined;
         if (c.status === "approved" && snap) {
@@ -352,7 +360,8 @@ export class OfflinePreviewTransport implements RpcTransport {
             assessments: this.semester.assessments.map((a) => (a.id === snap.id ? snap : a)),
           };
         }
-        const res = this.resolve(c, "pending", "undo");
+        const res = this.resolve(c, reopen ? "pending" : "undone", "undo");
+        if (!reopen) return res;
         const { receiptId: _r, resolvedAt: _t, ...rest } = res.change;
         const reopened = rest as Change;
         this.semester = {
@@ -413,7 +422,7 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "brightspace.connect":
       case "brightspace.syncNow":
       case "brightspace.disconnect":
-        return this.unavailable("Connecting Brightspace");
+        return this.unavailable("Connecting your LMS");
       case "classroom.status":
       case "classroom.cancelConnect":
         return {
@@ -444,6 +453,11 @@ export class OfflinePreviewTransport implements RpcTransport {
       case "mcp.setEnabled":
       case "mcp.revealConfig":
         return this.unavailable("The local MCP server");
+      case "lectureAudio.status":
+      case "lectureAudio.save":
+      case "lectureAudio.playback":
+      case "lectureAudio.delete":
+        return this.unavailable("Lecture audio");
       case "data.export":
       case "data.wipeAll":
         return this.unavailable("Managing saved data");

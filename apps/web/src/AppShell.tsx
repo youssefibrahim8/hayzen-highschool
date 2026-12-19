@@ -35,6 +35,7 @@ import { resolveFirstRun, type FirstRunDecision } from "./lib/onboarding";
 import { NAV_SHORTCUTS } from "./lib/shortcuts";
 import { useHayzen, useStudy, useSyncProgress, useUi } from "./state/store";
 
+const WorkspaceTour = lazy(() => import("./components/WorkspaceTour"));
 const AddDialogs = lazy(() =>
   import("./components/AddDialogs").then((m) => ({ default: m.AddDialogs })),
 );
@@ -220,6 +221,7 @@ function TopBar() {
         <Button
           size="icon-sm"
           variant="ghost"
+          data-tour="sidebar"
           onClick={() => setSidebarOpen(true)}
           aria-label="Open sidebar"
           title={`Open sidebar (${MOD_KEY}+B)`}
@@ -372,8 +374,12 @@ export function AppShell() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const location = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
-  // Setup owns the whole window, so app shortcuts wait until it's done.
-  useGlobalShortcuts(setShortcutsOpen, location !== "/welcome");
+  const touring = useRouterState({
+    select: (s) =>
+      s.location.pathname === "/" && (s.location.search as { tour?: boolean }).tour === true,
+  });
+  // Neither setup nor the guided tour should let a shortcut open a second surface.
+  useGlobalShortcuts(setShortcutsOpen, location !== "/welcome" && !touring);
   // An editor opened on the old page doesn't follow along to the next one.
   useEffect(() => {
     setAddDialog(null);
@@ -451,6 +457,11 @@ export function AppShell() {
       {addDialog !== null && (
         <Suspense fallback={null}>
           <AddDialogs />
+        </Suspense>
+      )}
+      {touring && (
+        <Suspense fallback={null}>
+          <WorkspaceTour />
         </Suspense>
       )}
       <DropOverlay />

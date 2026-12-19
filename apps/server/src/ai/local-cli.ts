@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -16,6 +17,13 @@ import {
   universityLetterGrade,
 } from "@hayzen/core";
 import type { SemesterStore } from "../interfaces.js";
+import type { ToolExecutionResult } from "../tools/registry.js";
+import {
+  codexImages,
+  openCodexTurnTransport,
+  type CliToolDescriptor,
+  type CodexTurnTransport,
+} from "./local-cli-mcp.js";
 
 export type LocalCliProviderId = "claude_cli" | "agy_cli" | "codex_cli";
 
@@ -42,7 +50,7 @@ function resolveWindowsCommand(cmdPath: string): ResolvedBinary {
   }
   try {
     const content = readFileSync(cmdPath, "utf8").slice(0, 4096);
-    const match = content.match(/"%(?:dp0|~dp0)%\\([^"\r\n]+?\.(?:[cm]?js))"/i);
+    const match = content.match(/"%(?:dp0%|~dp0)[\\/]?([^"\r\n]+?\.(?:[cm]?js))"/i);
     if (match?.[1]) {
       const target = resolve(dirname(cmdPath), match[1]);
       if (existsSync(target)) {
@@ -63,7 +71,7 @@ function resolveCandidatePaths(id: LocalCliProviderId): ReadonlyArray<string> {
     if (id === "claude_cli")
       return [join(home, ".local", "bin", "claude.exe"), "claude.exe", "claude"];
     if (id === "agy_cli") return [join(localAppData, "agy", "bin", "agy.exe"), "agy.exe", "agy"];
-    return [join(appData, "npm", "codex.cmd"), "codex.cmd", "codex"];
+    return [join(appData, "npm", "codex.cmd"), "codex.cmd", "codex.exe", "codex"];
   }
   if (id === "claude_cli")
     return [join(home, ".local", "bin", "claude"), "/usr/local/bin/claude", "claude"];
@@ -77,6 +85,7 @@ function cliEnvironment(command: string): NodeJS.ProcessEnv {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env[TURN_MCP_ENV];
   if (command === process.execPath && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
   return env;
 }
@@ -117,7 +126,7 @@ const CLI_CACHE_TTL_MS = 60_000;
 export async function resolveLocalCliBinary(
   id: LocalCliProviderId,
 ): Promise<ResolvedBinary | null> {
-  const cacheKey = `${id}\0${process.env.PATH ?? ""}`;
+  const cacheKey = `${id}\0${homedir()}\0${process.env.APPDATA ?? ""}\0${process.env.LOCALAPPDATA ?? ""}\0${process.env.PATH ?? ""}`;
   const cached = resolvedCliCache.get(cacheKey);
   if (cached && Date.now() - cached.at < CLI_CACHE_TTL_MS) {
     if (
@@ -152,6 +161,67 @@ export async function resolveLocalCliBinary(
   }
   resolvedCliCache.set(cacheKey, { bin: null, at: Date.now() });
   return null;
+}
+
+const codexNativeCache = new Map<string, { ok: boolean; at: number }>();
+
+/** Only use native MCP/vision when the installed CLI can isolate this turn and accept images. */
+export async function codexNativeAvailable(): Promise<boolean> {
+  const bin = await resolveLocalCliBinary("codex_cli");
+  if (!bin || bin.shell) return false;
+  const key = JSON.stringify([bin.command, bin.prefixArgs]);
+  const cached = codexNativeCache.get(key);
+  if (cached && Date.now() - cached.at < CLI_CACHE_TTL_MS) return cached.ok;
+  const help = await execProbe(bin.command, [...bin.prefixArgs, "exec", "--help"], {
+    timeout: 5_000,
+    cwd: tmpdir(),
+  });
+  const ok =
+    help.ok &&
+    ["--ephemeral", "--ignore-user-config", "--image"].every((flag) => help.stdout.includes(flag));
+  codexNativeCache.set(key, { ok, at: Date.now() });
+  return ok;
+}
+
+const TURN_MCP_ENV = "HAYZEN_TURN_MCP_CAPABILITY";
+const CODEX_DISABLED_FEATURES = [
+  "shell_tool",
+  "skill_mcp_dependency_install",
+  "unified_exec",
+  "hooks",
+  "plugins",
+  "apps",
+  "tool_suggest",
+  "browser_use",
+  "computer_use",
+  "image_generation",
+  "view_image",
+  "multi_agent",
+  "multi_agent_v2",
+  "mentions_v2",
+] as const;
+
+function codexTurnArgs(transport: CodexTurnTransport): string[] {
+  return [
+    "--ephemeral",
+    "--ignore-user-config",
+    "-c",
+    'approval_policy="never"',
+    "-c",
+    'web_search="disabled"',
+    "-c",
+    "project_doc_max_bytes=0",
+    "-c",
+    "mcp_servers.hayzen.url=" + JSON.stringify(transport.url),
+    "-c",
+    'mcp_servers.hayzen.bearer_token_env_var="' + TURN_MCP_ENV + '"',
+    "-c",
+    "mcp_servers.hayzen.required=true",
+    ...CODEX_DISABLED_FEATURES.flatMap((feature) => ["--disable", feature]),
+    // The positional '-' precedes the variadic --image option, so it remains the stdin prompt.
+    "-",
+    ...transport.imagePaths.flatMap((path) => ["--image", path]),
+  ];
 }
 
 export async function probeLocalCli(
@@ -197,7 +267,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
   readonly contextText: string;
   readonly sourceIds: ReadonlyArray<SourceId>;
 }> {
-  const [semester, settings, materials, anns, dueCards] = await Promise.all([
+  const [semester, settings, materials, anns, dueCards, archived] = await Promise.all([
     store.getSemester(),
     store.getSettings(),
     typeof store.listMaterials === "function"
@@ -209,6 +279,7 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     typeof store.listFlashcards === "function"
       ? store.listFlashcards({ dueOnly: true }).catch(() => [])
       : Promise.resolve([]),
+    store.listArchivedTerms?.().catch(() => []) ?? Promise.resolve([]),
   ]);
   const now = new Date();
   const today = selectToday(semester, now, settings.timezone);
@@ -217,6 +288,13 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
     `=== HAYZEN SEMESTER CONTEXT (${semester.origin.toUpperCase()} · ${semester.termLabel}) ===`,
     `Local date: ${today.localDate} (${today.weekday}) · Timezone: ${settings.timezone}`,
     "",
+    ...(archived.length
+      ? [
+          "Archived past terms (read-only snapshots; the courses and grades below are for the live term only): " +
+            archived.map((a) => a.label).join(", "),
+          "",
+        ]
+      : []),
     "COURSES & DETERMINISTIC GRADE STANDING (computed by code — never redo math differently):",
   ];
 
@@ -233,12 +311,15 @@ export async function buildSemesterContext(store: SemesterStore): Promise<{
       grades.summary.currentPercent !== null
         ? `${grades.summary.currentPercent.toFixed(1)}% (${universityLetterGrade(grades.summary.currentPercent, c.universityId)})`
         : "No graded work yet";
-    const req =
-      grades.summary.requiredForTarget !== null
-        ? grades.summary.requiredForTarget > 100
-          ? "impossible (>100%)"
-          : `${grades.summary.requiredForTarget.toFixed(1)}% needed on remaining ${grades.summary.remainingWeight.toFixed(0)}% for 85%`
-        : "weights incomplete";
+    const required = grades.summary.requiredForTarget;
+    let req = grades.summary.complete ? "no open items" : "weights incomplete";
+    if (grades.examBlocked) req = "course minimum missed";
+    else if (required !== null) {
+      if (required > 100) req = "impossible (>100%)";
+      else if (grades.planInputs) req = `${required.toFixed(2)}% on each remaining item`;
+      else
+        req = `${required.toFixed(1)}% needed on remaining ${grades.summary.remainingWeight.toFixed(0)}% for 85%`;
+    }
     const updatesBits: string[] = [];
     if ((c.lmsUpdates?.unreadFeedback ?? 0) > 0)
       updatesBits.push(`${c.lmsUpdates!.unreadFeedback} unread feedback`);
@@ -517,8 +598,10 @@ export function reportedUsage(event: Record<string, unknown>) {
   };
 }
 
-export async function* streamLocalCliChat(input: {
-  readonly onUsage?: (counts: NonNullable<ReturnType<typeof reportedUsage>>) => void;
+export type CliUsage = NonNullable<ReturnType<typeof reportedUsage>>;
+
+interface LocalCliInput {
+  readonly onUsage?: (counts: CliUsage) => void;
   readonly id: LocalCliProviderId;
   readonly model: string;
   readonly effort?: ReasoningEffort | undefined;
@@ -528,10 +611,19 @@ export async function* streamLocalCliChat(input: {
   readonly prompt: string;
   readonly toolTranscript?: string | undefined;
   readonly signal: AbortSignal;
-}): AsyncGenerator<string> {
+}
+
+export async function* streamLocalCliChat(
+  input: LocalCliInput,
+  codexTurn?: CodexTurnTransport,
+): AsyncGenerator<string> {
   const bin = await resolveLocalCliBinary(input.id);
   if (!bin) {
     throw new Error(`Local CLI for ${input.id} is not installed or not on PATH.`);
+  }
+
+  if (codexTurn && (input.id !== "codex_cli" || bin.shell)) {
+    throw new Error("Codex native tools require a shell-free Codex executable.");
   }
 
   const historyBlock =
@@ -552,7 +644,9 @@ export async function* streamLocalCliChat(input: {
     `Student: ${input.prompt}`,
     ...(input.toolTranscript ? ["", "TOOL RESULTS THIS TURN:", input.toolTranscript] : []),
     "",
-    "Answer or request a Hayzen tool as instructed. Cite verified [S:<sourceId>] markers. Do not run shell commands or inspect local files.",
+    codexTurn
+      ? "Use only the direct tools advertised by Hayzen MCP for current records and pending Inbox proposals. The general tool dispatcher and research browser are not available here. Cite only [S:<sourceId>] markers supplied in this turn. Answer in chat; do not inspect the filesystem."
+      : "Answer or request a Hayzen tool as instructed. Cite verified [S:<sourceId>] markers. Do not run shell commands or inspect local files.",
   ].join("\n");
 
   const rawModel = input.model?.trim();
@@ -605,7 +699,7 @@ export async function* streamLocalCliChat(input: {
       "--json",
       ...(useModel ? ["--model", useModel] : []),
       ...effortArgs(input.id, input.effort),
-      "-",
+      ...(codexTurn ? codexTurnArgs(codexTurn) : ["-"]),
     ];
   }
 
@@ -617,12 +711,16 @@ export async function* streamLocalCliChat(input: {
   // command path with spaces would split. Every remaining arg is a fixed flag or SAFE_CLI_MODEL_RE-validated.
   const spawnCommand = bin.shell && /\s/.test(bin.command) ? `"${bin.command}"` : bin.command;
   const spawnArgs = [...bin.prefixArgs, ...args].map((a) => (bin.shell && a === "" ? '""' : a));
+  const detachGroup = process.platform !== "win32";
   const child = spawn(spawnCommand, spawnArgs, {
     stdio: ["pipe", "pipe", "pipe"],
     shell: bin.shell,
+    detached: detachGroup,
     windowsHide: true,
-    cwd: tmpdir(),
-    env: cliEnvironment(bin.command),
+    cwd: codexTurn?.cwd ?? tmpdir(),
+    env: codexTurn
+      ? { ...cliEnvironment(bin.command), [TURN_MCP_ENV]: codexTurn.secret }
+      : cliEnvironment(bin.command),
   });
 
   const queue: string[] = [];
@@ -637,6 +735,11 @@ export async function* streamLocalCliChat(input: {
     }
   };
 
+  const childExited = new Promise<void>((resolve) => {
+    child.once("close", () => resolve());
+    child.once("error", () => resolve());
+  });
+
   // Attach error handlers immediately so spawn failures or early-exit EPIPE never crash the process.
   child.on("error", (err) => {
     exitErr = err;
@@ -647,16 +750,38 @@ export async function* streamLocalCliChat(input: {
     // Ignore EPIPE if child exits before consuming stdin
   });
 
-  const stopChild = () => {
+  let killTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopping = false;
+  const killProcessTree = (sig: NodeJS.Signals) => {
+    if (detachGroup && child.pid) {
+      try {
+        process.kill(-child.pid, sig);
+        return;
+      } catch {
+        // Process group already exited; fall through to direct kill.
+      }
+    }
     try {
-      child.kill();
+      child.kill(sig);
     } catch {
       // ignore
     }
+  };
+  const stopChild = () => {
+    if (stopping || child.exitCode !== null || child.signalCode !== null) return;
+    stopping = true;
+    if (process.platform === "win32" && child.pid) {
+      execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {
+        if (child.exitCode === null && child.signalCode === null) killProcessTree("SIGTERM");
+      });
+      return;
+    }
+    killProcessTree("SIGTERM");
     // A CLI that ignores SIGTERM must not outlive the turn.
-    setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    }, 3_000).unref();
+    killTimer = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) killProcessTree("SIGKILL");
+    }, 3_000);
+    killTimer.unref();
   };
   const onAbort = () => {
     stopChild();
@@ -738,6 +863,7 @@ export async function* streamLocalCliChat(input: {
   });
 
   child.on("close", (code) => {
+    if (killTimer) clearTimeout(killTimer);
     if (input.id !== "agy_cli" && lineBuf.trim()) {
       processJsonLine(lineBuf);
       lineBuf = "";
@@ -769,5 +895,119 @@ export async function* streamLocalCliChat(input: {
   } finally {
     input.signal.removeEventListener("abort", onAbort);
     if (child.exitCode === null && child.signalCode === null) stopChild();
+    if (process.platform === "win32" && child.exitCode === null && child.signalCode === null) {
+      await Promise.race([
+        childExited,
+        new Promise<void>((resolve) => setTimeout(resolve, 2_000).unref()),
+      ]);
+    }
+  }
+}
+
+export type NativeCliEvent =
+  | { type: "text-delta"; delta: string }
+  | { type: "tool-call"; id: string; name: string; args: Record<string, unknown> }
+  | {
+      type: "tool-result";
+      id: string;
+      name: string;
+      args: Record<string, unknown>;
+      result: ToolExecutionResult;
+    };
+
+/**
+ * One ephemeral Codex process stays alive across every native MCP call and its answer.
+ * Hayzen remains the only source of durable conversation history, including edits and provider switches.
+ */
+export async function* streamNativeCodex(
+  input: Omit<LocalCliInput, "id" | "contextText" | "toolTranscript"> & {
+    readonly images: ReturnType<typeof codexImages>;
+    readonly tools: readonly CliToolDescriptor[];
+    readonly limit: number;
+    readonly execute: (
+      name: string,
+      args: Record<string, unknown>,
+      id: string,
+    ) => Promise<ToolExecutionResult>;
+  },
+): AsyncGenerator<NativeCliEvent> {
+  if (input.signal.aborted) return;
+  const local = new AbortController();
+  const signal = AbortSignal.any([input.signal, local.signal]);
+  const queue: NativeCliEvent[] = [];
+  let next: (() => void) | undefined;
+  const wake = () => {
+    next?.();
+    next = undefined;
+  };
+  const enqueue = (event: NativeCliEvent) => {
+    if (signal.aborted) return;
+    queue.push(event);
+    wake();
+  };
+  const transport = await openCodexTurnTransport({
+    images: input.images,
+    tools: input.tools,
+    limit: input.limit,
+    signal,
+    call: async (name, args) => {
+      const id = randomUUID();
+      enqueue({ type: "tool-call", id, name, args });
+      let result: ToolExecutionResult;
+      try {
+        result = await input.execute(name, args, id);
+      } catch {
+        result = {
+          data: { error: "Hayzen tool execution failed" },
+          sourceIds: [],
+          summary: "Tool failed",
+        };
+      }
+      enqueue({ type: "tool-result", id, name, args, result });
+      return result.data;
+    },
+  });
+  let done = false;
+  let failure: unknown;
+  signal.addEventListener("abort", wake, { once: true });
+  const producer = (async () => {
+    try {
+      for await (const delta of streamLocalCliChat(
+        {
+          ...input,
+          id: "codex_cli",
+          contextText: "Use Hayzen tools for current academic data relevant to the student.",
+          signal,
+        },
+        transport,
+      )) {
+        enqueue({ type: "text-delta", delta });
+      }
+    } catch (error) {
+      failure = error;
+    } finally {
+      done = true;
+      wake();
+    }
+  })();
+
+  try {
+    while (!signal.aborted && (!done || queue.length)) {
+      const event = queue.shift();
+      if (event) yield event;
+      else
+        await new Promise<void>((resolve) => {
+          next = resolve;
+        });
+    }
+    if (failure && !signal.aborted) throw failure;
+  } finally {
+    signal.removeEventListener("abort", wake);
+    local.abort();
+    try {
+      await producer;
+    } finally {
+      await transport.dispose();
+    }
   }
 }

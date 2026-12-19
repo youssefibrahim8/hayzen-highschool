@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { computeCgpaSummary } from "./cgpa.js";
 import { resolveQuoteAnchor } from "./citations.js";
 import { createDemoSemester } from "./demo.js";
 import { DEFAULT_TIMEZONE, getLocalParts } from "./time.js";
@@ -59,5 +60,18 @@ describe("demo semester integrity", () => {
         .reduce((sum, a) => sum + (weights.get(a.id) ?? 0), 0);
       expect(total, course.code).toBe(100);
     }
+  });
+
+  it("keeps demo transcript credits and CGPA aligned with profile and degree audit", () => {
+    const demo = createDemoSemester(nows[0]);
+    const summary = computeCgpaSummary(demo.transcript, demo.universityId);
+    expect(summary.totalEarnedCredits).toBe(demo.profile!.totalEarnedCredits);
+    expect(summary.totalEarnedCredits).toBe(demo.degreeAudit!.earnedCredits);
+    expect(summary.cumulativeGpa).toBe(demo.profile!.cumulativeGpa);
+    expect(summary.cumulativeGpa).toBe(demo.degreeAudit!.overallGpa);
+    expect(summary.terms.length).toBeGreaterThan(2);
+    const transcriptCodes = new Set(demo.transcript.map((c) => c.courseCode));
+    expect(transcriptCodes.size).toBe(demo.transcript.length);
+    for (const c of demo.courses) expect(transcriptCodes.has(c.code)).toBe(false);
   });
 });

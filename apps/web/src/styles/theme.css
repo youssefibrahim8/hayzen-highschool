@@ -18,8 +18,8 @@
   --surface-3: var(--accent);
   --sidebar-row: var(--sidebar-row-selected);
   --fg: var(--foreground);
-  --fg-muted: var(--muted-foreground);
-  --fg-subtle: color-mix(in srgb, var(--muted-foreground) 78%, transparent);
+  --fg-muted: var(--contrast-muted-foreground);
+  --fg-subtle: var(--contrast-muted-foreground);
   --line: var(--border);
   --line-strong: var(--input);
   --brand: var(--primary);

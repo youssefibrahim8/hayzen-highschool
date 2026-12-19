@@ -94,6 +94,11 @@ for (const file of [
   "ai-service.cjs",
   "updater.cjs",
   "zod.cjs",
+  "pdf-runtime/extract.mjs",
+  "pdf-runtime/pdf.min.mjs",
+  "pdf-runtime/pdf.worker.min.mjs",
+  "pdf-runtime/cmaps/LICENSE",
+  "pdf-runtime/standard_fonts/LICENSE_FOXIT",
 ]) {
   if (!existsSync(join(distElectron, file)))
     fail(`Missing dist-electron/${file}. Run \`pnpm build\` first.`);
@@ -171,6 +176,7 @@ const config = {
   directories: { app: stageDir, output: outDir, buildResources: resourcesDir },
   files: ["dist-electron/*.cjs", "package.json"],
   extraResources: [
+    { from: join(distElectron, "pdf-runtime"), to: "pdf-runtime" },
     { from: webDist, to: "web-dist" },
     { from: join(resourcesDir, "icon.ico"), to: "icon.ico" },
     { from: join(resourcesDir, "icon.png"), to: "icon.png" },
@@ -222,6 +228,10 @@ const config = {
     icon: "icon.png",
     category: "public.app-category.education",
     hardenedRuntime: true,
+    extendInfo: {
+      NSMicrophoneUsageDescription:
+        "Hayzen uses your microphone when you start lecture recording or dictation.",
+    },
     ...(macSigned ? { notarize: canNotarize } : { identity: null }),
   },
   dmg: {

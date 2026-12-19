@@ -21,7 +21,9 @@ The sections below are the original plan. What shipped differs in these ways:
 - **Desk link:** `desk.update` / `desk.subscribe` replace Follow-Me `/cursors` polling. Each screen announces one or two panes (material, page, reading-line offset); the desktop Side View follows the iPad live and shows its left, right or both sides; the iPad can open what the desktop has open.
 - **Lasso → Ask Hayzen:** a lasso becomes a `selection` chat context item with the printed words inside it and a cropped JPEG of page plus ink (`apps/web/src/lib/lasso.ts`). Vision models get the picture for that turn only; it is never stored. Paired devices may call `chat.send` / `chat.cancel` for threads they started.
 - **Palm rejection (2026-12-07):** the web app can't use UIKit's, so `apps/web/src/ipad/palm.ts` does it: while the Pencil is down, hovering or lifted under a second ago, touches neither write, scroll nor zoom; when the Pencil lands, anything a just-landed hand scrolled is put back and a finger stroke in progress is dropped; two contacts or a palm-sized contact never write. The first Pencil use turns finger writing off. Thresholds (`PEN_GRACE_MS`, `PALM_LEAD_MS`, `PALM_RADIUS`) are first guesses awaiting tuning on a real iPad.
-- **Not built yet:** lecture audio sync, AI margin notes on the iPad, OCR of handwriting into `ocrText`, deleting or reordering notebook pages.
+- **Search (2026-12-17):** FTS5 picks up to 60 candidate pages; BM25 over their heading/paragraph passages (720 chars, never crossing a page) picks the best section, one hit per physical page, and an FTS5 hit whose match lies past the 12,000-character passage budget still surfaces. The AI `material_search` tool and companions use this keyword path only. **Search by meaning** (desktop Courses search, one click per query) embeds the query plus a 48-passage sample from at most 36 pages through loopback Ollama `nomic-embed-text:v1.5` and fuses that with keyword results by reciprocal rank. Nothing is persisted, so coverage is a sample, not the library; full coverage needs index-time embeddings. One request at a time, a 12 s timeout and a 2 MiB response cap; any failure falls back to keyword hits (`apps/server/src/materials/meaning-search.ts`).
+- **AI notes on iPad:** per-page, read-only collapsible notes in each pane, separate from the writing surface. See [reviewing margin notes](reviewing-margin-notes.md) for exact quote review and limitations.
+- **Not built yet:** lecture audio sync, OCR of handwriting into `ocrText`, deleting or reordering notebook pages.
 
 ## 1. The Dual-Screen Desk Experience (iPad + Desktop Together)
 
@@ -42,6 +44,15 @@ When a student sits at their desk studying or working on an assignment, **each s
 │                                               │   │   your canvas)                  │
 └───────────────────────────────────────────────┘   └─────────────────────────────────┘
 ```
+
+### Current lecture-audio slice
+
+The desktop Side View can record one compressed, microphone-only clip per active document.
+The consent reminder appears before the OS asks for microphone access. Recording stops when
+the document is hidden or the app loses focus. A student's new desktop notes and highlights
+store elapsed timestamps with the local clip; the annotation's own ID is not changed. The
+paired companion, archived terms UI, ordinary exports and AI do not expose clips. iPad capture
+and per-stroke timestamps, local transcription, and transcript search remain planned.
 
 ### What belongs on the iPad (distraction-free creation & reading)
 
@@ -163,3 +174,11 @@ Before exposing tool schemas to any LLM provider or MCP client:
 | **Phase 2** | Deferred Tool Engine & Student Study Suite   | `tool_search` + `tool_call` + JSON schema compactor in `apps/server/src/tools/`, progressive material reading + ink-composited PNG region rendering, FSRS flashcard engine in `@hayzen/core`, study ROI optimizer, cheat sheet / quiz tools.                                                                                     |
 | **Phase 3** | Device Pairing & Live Sync Protocol          | QR pairing grants, paired device auth, incremental `annotation_ops` WebSocket sync (`sinceSeq`), active viewing cursor ("Follow iPad"), LAN mDNS advertisement.                                                                                                                                                                  |
 | **Phase 4** | Native iPad / iOS Companion (`apps/mobile`)  | Expo Dev Client modeled on `t3code-study/apps/mobile`, `expo-sqlite` offline store, Swift `hayzen-pdf-canvas` (`PDFView` + `PKCanvasView`), on-device Apple Vision `hayzen-ink-ocr`, time-synced lecture audio, split-view Ask Hayzen drawer.                                                                                    |
+
+## Page-accurate PDF indexing
+
+PDF import, Brightspace download, and the legacy-index upgrade use the same pinned Mozilla PDF.js parser as the viewer. A short-lived Node worker walks the document's page tree, reads its text streams (including ToUnicode maps and Forms), and preserves blank pages. Pages are physical page numbers, not printed folios. Image-only pages have no searchable text; this is not OCR. Password-protected, unreadable, or over-budget files can still be cached but never get fabricated searchable pages.
+
+Only one parser runs at once, with at most six active/queued requests, a 20 MiB document cap, 20-second execution timeout, 128 MiB V8 old-generation limit, and caps on pages and extracted text. The V8 setting is not a bound on process RSS. The worker loads data and bundled CMaps/fonts locally, never a document URL. Packaged Electron ships the worker and PDF assets outside the ASAR. Parsing and assets are not loaded at startup.
+
+A delayed pass through the real workspace upgrades old successfully cached PDFs one at a time from their immutable, hash-verified blobs. An origin/id/hash/version compare-and-swap replaces pages and FTS together without changing the original blob or annotation IDs. If a blob cannot be read, its previous index is left untouched for retry on a subsequent launch. No remote data, grades, or historical citations are rewritten.

@@ -90,6 +90,37 @@ parentPort.on("message", (msg) => {
       await store.close();
     }
   });
+
+  it("allows reopening an undone change back to pending and re-approving it without re-proposing on sync", async () => {
+    const dir = makeTempDir();
+    const store = createSqliteSemesterStore({ dataDir: dir });
+    try {
+      const sem = await store.getSemester();
+      const dueChange = sem.changes.find((c) => c.field === "due")!;
+      const beforeAsmt = sem.assessments.find((a) => a.id === dueChange.entityId)!;
+      const originalDate = beforeAsmt.due?.date;
+
+      await store.approveChange(dueChange.id);
+      const undone = await store.undoChange(dueChange.id);
+      expect(undone.change.status).toBe("undone");
+      expect(
+        (await store.getSemester()).assessments.find((a) => a.id === dueChange.entityId)?.due?.date,
+      ).toBe(originalDate);
+
+      // Reopening an undone change puts it back in Needs review so the student can reconsider it.
+      const reopened = await store.undoChange(dueChange.id);
+      expect(reopened.change.status).toBe("pending");
+      expect(reopened.change.resolvedAt).toBeUndefined();
+
+      const reapproved = await store.approveChange(dueChange.id);
+      expect(reapproved.change.status).toBe("approved");
+      expect(
+        (await store.getSemester()).assessments.find((a) => a.id === dueChange.entityId)?.due?.date,
+      ).not.toBe(originalDate);
+    } finally {
+      await store.close();
+    }
+  });
 });
 
 describe("Assessment change conflicts", () => {

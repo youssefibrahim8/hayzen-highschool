@@ -20,6 +20,7 @@ export function PageStack({
   aspectOf,
   renderPage,
   onVisiblePage,
+  pageKey,
   onPosition,
   penDown,
   handleRef,
@@ -28,6 +29,7 @@ export function PageStack({
   maxWidth = 920,
 }: {
   readonly count: number;
+  readonly pageKey?: (n: number) => string | number;
   /** Height / width of page `n` (1-based). */
   readonly aspectOf: (n: number) => number;
   readonly renderPage: (n: number, width: number, near: boolean) => ReactNode;
@@ -280,7 +282,7 @@ export function PageStack({
     const height = Math.round(width * aspectOf(n));
     pages.push(
       <div
-        key={n}
+        key={pageKey?.(n) ?? n}
         data-stack-page={n}
         className="relative flex-none shadow-[0_1px_3px_rgb(0_0_0/0.12),0_8px_24px_-12px_rgb(0_0_0/0.25)]"
         style={{ width, height }}

@@ -71,7 +71,6 @@ export const PROVIDER_CATALOG: Readonly<Record<AiProviderId, ProviderCatalogEntr
     id: "anthropic",
     label: "Claude (Anthropic API)",
     requiresKey: true,
-    // Keep in step with the Anthropic quick picks in apps/web/src/components/chat/providers.ts.
     defaultModel: "claude-sonnet-5-5",
     // The previous default, retired 2026-11-30; keys saved before then still have it stored.
     retiredModels: ["claude-sonnet-4-5"],
@@ -81,7 +80,9 @@ export const PROVIDER_CATALOG: Readonly<Record<AiProviderId, ProviderCatalogEntr
     id: "gemini",
     label: "Google Gemini (API key)",
     requiresKey: true,
-    defaultModel: "gemini-2.5-flash",
+    // Google retires this alias in favor of Flash-Lite; retain an explicit migration for saved configs.
+    defaultModel: "gemini-3.5-flash-lite",
+    retiredModels: ["gemini-2.5-flash"],
     capabilities: cloud,
   },
 };
@@ -165,12 +166,12 @@ export async function probeProvider(
       url = `${baseUrl ?? "http://127.0.0.1:11434/v1"}/models`;
       break;
     case "anthropic":
-      url = "https://api.anthropic.com/v1/models";
+      url = "https://api.anthropic.com/v1/models?limit=100";
       headers["x-api-key"] = spec.apiKey ?? "";
       headers["anthropic-version"] = "2023-06-01";
       break;
     case "gemini":
-      url = "https://generativelanguage.googleapis.com/v1beta/models";
+      url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200";
       headers["x-goog-api-key"] = spec.apiKey ?? "";
       break;
   }
@@ -222,24 +223,63 @@ export async function probeProvider(
       modelNames: Object.fromEntries(choices),
     };
   }
-  const models = extractModelIds(body);
+  const choices = catalogModels(spec.id, body);
+  const models = [...choices.keys()];
   return {
     ok: true,
-    message: models.length > 0 ? `Connected. ${models.length} models available.` : "Connected.",
-    ...(models.length > 0 ? { models: models.slice(0, 200) } : {}),
+    message: models.length
+      ? `Connected. ${models.length} models listed by this provider.`
+      : "Connected. This provider returned no selectable models.",
+    models,
+    modelNames: Object.fromEntries(choices),
   };
 }
 
-function extractModelIds(body: unknown): string[] {
-  if (!body || typeof body !== "object") return [];
+function catalogModels(provider: AiProviderId, body: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!body || typeof body !== "object") return out;
   const b = body as { data?: unknown; models?: unknown };
   const list = Array.isArray(b.data) ? b.data : Array.isArray(b.models) ? b.models : [];
-  const out: string[] = [];
   for (const item of list) {
     if (!item || typeof item !== "object") continue;
-    const rec = item as { id?: unknown; name?: unknown };
-    const id = typeof rec.id === "string" ? rec.id : typeof rec.name === "string" ? rec.name : null;
-    if (id) out.push(id.replace(/^models\//, ""));
+    const rec = item as {
+      id?: unknown;
+      name?: unknown;
+      display_name?: unknown;
+      displayName?: unknown;
+      supportedGenerationMethods?: unknown;
+    };
+    const raw =
+      typeof rec.id === "string"
+        ? rec.id.trim()
+        : typeof rec.name === "string"
+          ? rec.name.trim()
+          : "";
+    if (!raw || raw.length > 160) continue;
+    if (
+      provider === "gemini" &&
+      Array.isArray(rec.supportedGenerationMethods) &&
+      !rec.supportedGenerationMethods.includes("generateContent")
+    )
+      continue;
+    const id = provider === "gemini" ? raw.replace(/^models\//, "") : raw;
+    if (!id || out.has(id)) continue;
+    // OpenAI's own /models catalog includes speech/embeddings/images/etc. They aren't chat models.
+    if (
+      provider === "openai_compat" &&
+      /^(?:text-embedding-|whisper-|tts-|dall-e-|gpt-image-|omni-moderation-|text-moderation-|sora-)|^gpt-.*(?:realtime|audio|transcri|\btts\b)/i.test(
+        id,
+      )
+    )
+      continue;
+    const name =
+      typeof rec.display_name === "string"
+        ? rec.display_name
+        : typeof rec.displayName === "string"
+          ? rec.displayName
+          : id;
+    out.set(id, name.trim() || id);
+    if (out.size === 200) break;
   }
   return out;
 }

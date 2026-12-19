@@ -10,6 +10,10 @@ Hayzen tests run fastest and catch the most regressions when pinned at the lowes
 | `@hayzen/server` | `pnpm --filter @hayzen/server test`         | Isolated temp-dir SQLite persistence (`demo.db` vs `hayzen.db`), transactional `Change`/`Receipt` approve & undo, WS RPC token & `Origin` rejection, MCP disabled-by-default & auth checks, AI citation verification, secret redaction, and tool execution. |
 | Full workspace   | `pnpm typecheck && pnpm test && pnpm build` | Run before pushing or opening a PR.                                                                                                                                                                                                                         |
 
+### Ask evaluations
+
+`apps/server/src/ai/evals/ask-quality.test.ts` drives real multi-turn Ask (tool loop, registry, SQLite, citation and study parsing) on a synthetic semester with a scripted model, and asserts known outcomes rather than prose. To score a locally installed, tool-capable Ollama model on the same grade and outline conversations, set `HAYZEN_EVAL_OLLAMA_MODEL=<tag>` and run `pnpm --filter @hayzen/server test src/ai/evals`. It only talks to Ollama on loopback.
+
 ### Student UX sweeps
 
 Unit tests miss flows that break across screens, reloads and restarts. `scripts/ux-explore/` runs agent testers against isolated local lanes (real server, throwaway data, headless browser) and collects findings; see its README. It is dev-only and outside the pnpm workspace.

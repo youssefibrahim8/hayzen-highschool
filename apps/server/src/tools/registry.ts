@@ -3,18 +3,28 @@ import {
   AssessmentIdSchema,
   CourseIdSchema,
   CourseSyllabusSchema,
+  DegreeRuleGraphSchema,
+  GraduationPlanSchema,
   GradePlanSchema,
+  LateWorkScenarioSchema,
   MaterialIdSchema,
   DueAtSchema,
   SourceIdSchema,
+  type Assessment,
+  type GradePlan,
   type Source,
   type SourceId,
 } from "@hayzen/contracts";
 import {
+  auditCreditGaps,
+  checkGraduationPlan,
+  degreeFacts,
+  evaluateDegreeRules,
   computeCgpaSummary,
   describeAvailabilityWindow,
   evaluateCourseGrades,
   evaluateGradePlan,
+  InvalidGradeScenario,
   findFreeStudySlots,
   formatDueLabel,
   getLocalParts,
@@ -63,6 +73,42 @@ function truncateChars(text: string | undefined, maxChars: number): string {
   return `${text.slice(0, Math.max(0, maxChars - 1))}…`;
 }
 
+const ARCHIVE_OMIT_KEYS = new Set([
+  "id",
+  "courseId",
+  "materialId",
+  "sourceId",
+  "sourceIds",
+  "assessmentId",
+  "assessmentIds",
+  "categoryId",
+  "categoryIds",
+  "droppedAssessmentIds",
+  "effectiveWeights",
+]);
+
+const ArchiveTermIdSchema = z
+  .string()
+  .uuid()
+  .optional()
+  .describe("Explicit read-only archive ID from list_terms; omitted reads the live term");
+
+/** Strip archived LMS IDs so a reused ID is never passed to live mutations or citation resolvers. */
+function scopedToolData(termId: string | undefined, data: Record<string, unknown>): unknown {
+  if (!termId) return data;
+  const strip = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(strip)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v)
+              .filter(([key]) => !ARCHIVE_OMIT_KEYS.has(key))
+              .map(([k, x]) => [k, strip(x)]),
+          )
+        : v;
+  return strip(data);
+}
+
 function compactSourceSummary(s: Source) {
   return {
     id: s.id,
@@ -71,8 +117,32 @@ function compactSourceSummary(s: Source) {
     quote: truncateChars(s.quote, MAX_SOURCE_QUOTE_SUMMARY_CHARS),
     location: s.location,
     authority: s.authority,
+    observedAt: s.observedAt,
     ...(s.fullText ? { hasFullText: true } : {}),
   };
+}
+
+/** Resolve only exact identities. A plan title can differ from the LMS title.
+ * Mirror evaluateGradePlan's explicit-ID/unique-title linking, including reserved IDs. */
+function gradeItems(plan: GradePlan | undefined, assessments: readonly Assessment[]) {
+  if (!plan) return assessments.map((a) => ({ title: a.title, record: a }));
+  const items = plan.components.flatMap((c) => c.items);
+  const reserved = new Set(items.map((i) => i.assessmentId));
+  const byId = new Map(assessments.map((a) => [a.id, a]));
+  const byTitle = new Map<string, Assessment | undefined>();
+  for (const a of assessments) {
+    const key = a.title.trim().toLowerCase();
+    byTitle.set(key, byTitle.has(key) ? undefined : a);
+  }
+  return items.map(({ title, assessmentId }) => {
+    const match = byTitle.get(title.toLowerCase());
+    const record = assessmentId
+      ? byId.get(assessmentId)
+      : match && !reserved.has(match.id)
+        ? match
+        : undefined;
+    return { title, record };
+  });
 }
 
 /**
@@ -81,6 +151,21 @@ function compactSourceSummary(s: Source) {
  * creating a pending Inbox Change for explicit student approval.
  */
 const BASE_TOOLS = [
+  defineTool({
+    name: "list_terms",
+    description:
+      "List the live semester and read-only past terms. Use an archive ID with search_semester or get_course only when the student asks about a past term.",
+    readOnly: true,
+    inputSchema: z.object({}),
+    async execute(_input, store) {
+      const [live, archived] = await Promise.all([store.getSemester(), store.listArchivedTerms()]);
+      return {
+        data: { live: live.termLabel, archived },
+        sourceIds: [],
+        summary: `${archived.length} archived terms`,
+      };
+    },
+  }),
   defineTool({
     name: "get_today",
     description:
@@ -172,9 +257,10 @@ const BASE_TOOLS = [
     readOnly: true,
     inputSchema: z.object({
       query: z.string().min(1).max(200).describe("Keyword, course code, assessment name, or topic"),
+      termId: ArchiveTermIdSchema,
     }),
-    async execute({ query }, store) {
-      const semester = await store.getSemester();
+    async execute({ query, termId }, store) {
+      const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
       const q = query.toLowerCase().trim();
       const terms = q.split(/\s+/).filter(Boolean);
       const matches = (hay: string) => {
@@ -220,7 +306,8 @@ const BASE_TOOLS = [
       }
 
       return {
-        data: {
+        data: scopedToolData(termId, {
+          ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
           courses: courses.map((c) => ({
             id: c.id,
             code: c.code,
@@ -253,9 +340,9 @@ const BASE_TOOLS = [
           exams,
           transcript,
           sources: sources.map(compactSourceSummary),
-        },
-        sourceIds: [...sourceIds],
-        summary: `Found ${courses.length} courses, ${assessments.length} assessments, ${announcements.length} announcements, ${exams.length} exams, ${sources.length} sources`,
+        }),
+        sourceIds: termId ? [] : [...sourceIds],
+        summary: `${termId ? semester.termLabel + " archive: " : ""}Found ${courses.length} courses, ${assessments.length} assessments, ${announcements.length} announcements, ${exams.length} exams, ${sources.length} sources`,
       };
     },
   }),
@@ -269,9 +356,10 @@ const BASE_TOOLS = [
       courseId: CourseIdSchema.optional(),
       courseCode: z.string().min(2).max(40).optional(),
       view: z.enum(["overview", "full"]).optional(),
+      termId: ArchiveTermIdSchema,
     }),
-    async execute({ courseId, courseCode, view }, store) {
-      const semester = await store.getSemester();
+    async execute({ courseId, courseCode, view, termId }, store) {
+      const semester = termId ? await store.getArchivedSemester(termId) : await store.getSemester();
       const course = courseId
         ? semester.courses.find((c) => c.id === courseId)
         : courseCode
@@ -286,7 +374,14 @@ const BASE_TOOLS = [
       }
       if (view === "overview") {
         const { id, code, name } = course;
-        return { data: { course: { id, code, name } }, sourceIds: [], summary: code };
+        return {
+          data: scopedToolData(termId, {
+            course: { id, code, name },
+            ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
+          }),
+          sourceIds: [],
+          summary: code,
+        };
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const meetings = semester.meetings.filter((m) => m.courseId === course.id);
@@ -296,7 +391,11 @@ const BASE_TOOLS = [
       const allSources = semester.sources.filter((s) => s.courseId === course.id);
       const sources = allSources.slice(0, MAX_COURSE_SOURCES);
       const grades = evaluateCourseGrades(course, assessments, 85);
-      const outlines = ((await store.listMaterials?.(course.id)) ?? [])
+      const outlines = (
+        termId
+          ? (await store.getArchivedStudy(termId)).materials.filter((m) => m.courseId === course.id)
+          : ((await store.listMaterials?.(course.id)) ?? [])
+      )
         .filter(
           (m) =>
             m.sha256 &&
@@ -323,13 +422,14 @@ const BASE_TOOLS = [
           };
         });
       const unread = outlines.find((m) => m.status === "unread");
-      const outlinePages = unread
-        ? (await store.readMaterialPages(unread.id, 1, 5)).map((p) => ({
-            page: p.pageNumber,
-            text: p.textContent.slice(0, 3000),
-            truncated: p.textContent.length > 3000,
-          }))
-        : [];
+      const outlinePages =
+        unread && !termId
+          ? (await store.readMaterialPages(unread.id, 1, 5)).map((p) => ({
+              page: p.pageNumber,
+              text: p.textContent.slice(0, 3000),
+              truncated: p.textContent.length > 3000,
+            }))
+          : [];
       const sourceIdSet = new Set<SourceId>(sources.map((s) => s.id));
       const courseSourceIds = new Set(allSources.map((s) => s.id));
       for (const a of assessments) {
@@ -340,10 +440,13 @@ const BASE_TOOLS = [
       }
 
       return {
-        data: {
+        data: scopedToolData(termId, {
           course,
+          ...(termId ? { archive: semester.termLabel, readOnly: true } : {}),
           outlines,
-          ...(unread ? { firstRead: { materialId: unread.id, pages: outlinePages } } : {}),
+          ...(unread && !termId
+            ? { firstRead: { materialId: unread.id, pages: outlinePages } }
+            : {}),
           meetings,
           assessments: assessments.map((a) => ({
             id: a.id,
@@ -380,8 +483,8 @@ const BASE_TOOLS = [
           },
           sources: sources.map(compactSourceSummary),
           ...(allSources.length > sources.length ? { totalSources: allSources.length } : {}),
-        },
-        sourceIds: [...sourceIdSet],
+        }),
+        sourceIds: termId ? [] : [...sourceIdSet],
         summary: `${course.code} (${assessments.length} assessments, ${announcements.length} announcements, ${allSources.length} sources)`,
       };
     },
@@ -551,19 +654,26 @@ const BASE_TOOLS = [
       plan: GradePlanSchema.optional().describe(
         "Temporary full syllabus or hypothetical plan, including exams absent from the LMS",
       ),
+      lateWork: LateWorkScenarioSchema.optional().describe(
+        "Optional explicit late-day and shared grace-day allocation for ungraded hypothetical plan items.",
+      ),
       solveFor: z
         .string()
+        .trim()
+        .min(1)
         .max(240)
         .optional()
-        .describe("Item title to isolate. Returns bounds if other scores are unknown."),
+        .describe(
+          "Open item title or ID. Report bounds, not the equal-score average, if others remain.",
+        ),
       scenarioScores: z
         .record(z.string(), z.number().min(0).max(100))
         .optional()
         .describe(
-          "Map of assessmentId or plan item title to hypothetical percent. Leave the item to solve for unset.",
+          "Map of assessment ID or item title to hypothetical percent. Regrades are temporary. Leave the item to solve for unset.",
         ),
     }),
-    async execute({ courseId, targetPercent, scenarioScores, plan, solveFor }, store) {
+    async execute({ courseId, targetPercent, scenarioScores, plan, solveFor, lateWork }, store) {
       const semester = await store.getSemester();
       const course = semester.courses.find((c) => c.id === courseId);
       if (!course) {
@@ -571,57 +681,201 @@ const BASE_TOOLS = [
       }
       const assessments = semester.assessments.filter((a) => a.courseId === course.id);
       const selected = plan ?? course.syllabus?.plan;
-      const projection = selected
-        ? evaluateGradePlan(selected, assessments, targetPercent, scenarioScores)
-        : undefined;
-      const other = projection?.openItems.filter((t) => t !== solveFor) ?? [];
-      const bound = (score: number) => {
-        if (!selected) return null;
-        const assumed = Object.fromEntries(other.map((t) => [t, score]));
-        const run = evaluateGradePlan(selected, assessments, targetPercent, {
-          ...scenarioScores,
-          ...assumed,
-        });
+      if (!selected && lateWork?.length) {
         return {
-          achievable: run.attainable,
-          needed: run.attainable ? run.simulation.requiredOnOpen : null,
+          data: { error: "Late work requires a confirmed or hypothetical syllabus plan." },
+          sourceIds: [],
+          summary: "Invalid grade scenario",
         };
+      }
+      const items = gradeItems(selected, assessments).filter((i) => i.record?.state !== "excused");
+      const key = (item: (typeof items)[number]) => item.record?.id ?? item.title;
+      const resolve = (name: string) => {
+        const matches = items.filter(
+          (i) => key(i) === name || i.title.trim().toLowerCase() === name.trim().toLowerCase(),
+        );
+        return matches.length === 1 ? matches[0] : undefined;
       };
-      const bounds =
-        solveFor && projection?.openItems.includes(solveFor) && other.length
-          ? { solveFor, other, otherAtZero: bound(0), otherAtFull: bound(100) }
+      const invalid = (error: string) => ({
+        data: {
+          error,
+          items: items.map((i) => ({
+            title: i.title,
+            id: i.record?.id,
+            recorded: i.record?.score,
+          })),
+        },
+        sourceIds: [],
+        summary: "Check the grade scenario",
+      });
+      const assumed = new Map<string, number>();
+      const regrades = [];
+      for (const [name, score] of Object.entries(scenarioScores ?? {})) {
+        const item = resolve(name);
+        if (!item || assumed.has(key(item)))
+          return invalid("Use a distinct, unambiguous ID or title for each score: " + name);
+        assumed.set(key(item), score);
+        if (item.record?.score != null && item.record.score !== score) {
+          regrades.push({ title: item.title, recorded: item.record.score, hypothetical: score });
+        }
+      }
+      // The core deliberately prioritizes recorded marks. Only the what-if copy can change.
+      const rows = regrades.length
+        ? assessments.map((a) =>
+            a.score !== null && assumed.has(a.id) ? { ...a, score: assumed.get(a.id)! } : a,
+          )
+        : assessments;
+      const scores = Object.fromEntries(assumed);
+      const target = solveFor ? resolve(solveFor) : undefined;
+      if (solveFor && !target) {
+        return invalid(
+          "Choose one ungraded item by ID or exact title, without assuming its score" +
+            (selected ? "" : ", or provide a syllabus plan") +
+            ": " +
+            solveFor,
+        );
+      }
+      let projection: ReturnType<typeof evaluateGradePlan> | undefined;
+      try {
+        if (selected) {
+          projection = evaluateGradePlan(selected, rows, targetPercent, scores, {
+            lateWork,
+            solveFor: target?.title,
+          });
+        }
+      } catch (error) {
+        if (!(error instanceof InvalidGradeScenario)) throw error;
+        return { data: { error: error.message }, sourceIds: [], summary: "Invalid grade scenario" };
+      }
+      const result = projection ?? evaluateCourseGrades(course, rows, targetPercent, scores);
+      const openTitles = projection && new Set(projection.openItems);
+      const open = items.filter((i) =>
+        openTitles
+          ? openTitles.has(i.title)
+          : i.record?.score === null &&
+            i.record.state !== "missed" &&
+            !assumed.has(key(i)) &&
+            (result.categoryMode || (i.record.weight ?? 0) > 0),
+      );
+      if (target && !result.categoryMode && !target.record?.weight) {
+        return invalid(
+          "The requested item has no positive weight. Confirm the grading rules before calculating its target.",
+        );
+      }
+      if (solveFor && (!target || !open.includes(target))) {
+        return invalid(
+          "Choose one ungraded item by ID or exact title, without assuming its score: " + solveFor,
+        );
+      }
+      const other = open.filter((i) => i !== target);
+      const bound = (score: number) => {
+        const scenario = { ...scores, ...Object.fromEntries(other.map((i) => [key(i), score])) };
+        const run = evaluateCourseGrades(course, rows, targetPercent, scenario);
+        const required = run.simulation.requiredOnOpen;
+        const achievable = required !== null && required <= 100 && !run.examBlocked;
+        return { achievable, needed: achievable ? required : null };
+      };
+      const bounds = projection
+        ? projection.bounds
+        : target && other.length && result.simulation.complete
+          ? {
+              solveFor: target.title,
+              other: other.map((i) => i.title),
+              otherAtZero: bound(0),
+              otherAtFull: bound(100),
+            }
           : undefined;
-      const result =
-        projection ??
-        evaluateCourseGrades(course, assessments, targetPercent, scenarioScores ?? {});
-      const sourceIds = semester.sources
-        .filter((s) => s.courseId === course.id && s.kind === "syllabus")
-        .map((s) => s.id);
+      const warnings: string[] = [];
+      if (!result.simulation.complete)
+        warnings.push("Grading rules are incomplete. Do not give a required score.");
+      if (result.summary.unweightedGradedCount) {
+        warnings.push(
+          "Some recorded marks are not included in these rules. Verify the item links and weights.",
+        );
+      }
+      if (!plan && course.syllabus?.plan) {
+        const outline = await store.getMaterial?.(
+          MaterialIdSchema.parse(course.syllabus.materialId),
+        );
+        if (
+          !outline ||
+          outline.courseId !== course.id ||
+          outline.sha256 !== course.syllabus.contentHash
+        ) {
+          warnings.push(
+            "The saved outline no longer matches an available file. Verify its rules before relying on this estimate.",
+          );
+        }
+      }
+      if (
+        semester.changes?.some(
+          (c) =>
+            c.status === "pending" &&
+            c.courseId === course.id &&
+            (c.field === "syllabus" || c.field === "score" || c.field === "weight"),
+        )
+      ) {
+        warnings.push("An Inbox grading change is pending and has not been applied.");
+      }
+      const linked = new Set(items.flatMap((i) => i.record?.sourceIds ?? []));
+      const sources = semester.sources
+        .filter(
+          (s) =>
+            s.courseId === course.id &&
+            linked.has(s.id) &&
+            (s.kind === "brightspace_grade" || s.kind === "syllabus" || s.kind === "manual"),
+        )
+        .slice(0, MAX_COURSE_SOURCES)
+        .map(({ id, kind, title, observedAt }) => ({ id, kind, title, observedAt }));
       return {
         data: {
           courseCode: course.code,
           universityId: course.universityId,
           targetPercent,
           targetLetter: universityLetterGrade(targetPercent, course.universityId),
-          estimate: Boolean(bounds || plan || Object.keys(scenarioScores ?? {}).length),
+          estimate: Boolean(bounds || plan || lateWork?.length || assumed.size || warnings.length),
+          basis: plan ? "temporary plan" : selected ? "saved outline" : "course gradebook",
+          ...(sources.length ? { sources } : {}),
+          ...(regrades.length ? { hypotheticalRegrades: regrades } : {}),
           ...(bounds ? { bounds } : {}),
+          openItems: projection?.openItems ?? open.map((i) => i.title),
           ...(projection
             ? {
-                openItems: projection.openItems,
                 attainable: projection.attainable,
                 atRequiredScore: projection.atRequiredScore,
                 componentPoints: projection.componentPoints,
                 failedMinimumsAtBest: projection.failedMinimumsAtBest,
+                failedPassCountsAtBest: projection.failedPassCountsAtBest,
+                winningSchemes: projection.winningSchemes,
+                marginalPoints: projection.marginalPoints,
               }
             : {}),
-          summary: result.summary,
+          summary: assumed.size
+            ? (selected
+                ? evaluateGradePlan(selected, assessments, targetPercent)
+                : evaluateCourseGrades(course, assessments, targetPercent)
+              ).summary
+            : result.summary,
           simulation: result.simulation,
           droppedAssessmentIds: result.droppedAssessmentIds,
           effectiveWeights: result.effectiveWeights,
           examBlocked: result.examBlocked,
-          notes: result.notes,
+          notes: [
+            ...warnings,
+            ...result.notes,
+            ...(regrades.length
+              ? [
+                  "Summary uses recorded marks. Simulation uses hypothetical regrades only; no grades changed.",
+                ]
+              : []),
+            ...(bounds
+              ? [
+                  "Use bounds for the requested item. requiredOnOpen is the equal score across all open items.",
+                ]
+              : []),
+          ],
         },
-        sourceIds,
+        sourceIds: sources.map((s) => s.id),
         summary: `Simulated ${course.code} for target ${targetPercent}%`,
       };
     },
@@ -881,6 +1135,60 @@ const BASE_TOOLS = [
     },
   }),
 
+  defineTool({
+    name: "prereq_chain_check",
+    description:
+      "Check prerequisite chains across drafted future terms against the local transcript. Supply only rules from the student or the official calendar; never infer them from a flat course list. Omit a course's rule when unknown; `rule: null` means the calendar lists none. A draft, not an enrollment check.",
+    readOnly: true,
+    inputSchema: z.object({ plan: GraduationPlanSchema }),
+    async execute({ plan }, store) {
+      const semester = await store.getSemester();
+      const { issues, terms } = checkGraduationPlan(
+        plan,
+        degreeFacts(semester.transcript, semester.degreeAudit),
+        semester.termLabel,
+      );
+      return {
+        data: { mode: "what_if", issues, terms },
+        sourceIds: [],
+        summary: issues.length
+          ? "Prerequisite draft needs review"
+          : "Checked drafted course sequence against recorded credits and supplied rules",
+      };
+    },
+  }),
+  defineTool({
+    name: "elective_gap_analyze",
+    description:
+      "Show numeric credit gaps published by the local degree audit. Optionally evaluate a student- or catalog-supplied requirement tree and draft plan. Never infer rules, credit values, course eligibility, or GPA scope from an audit title or guess graduation clearance.",
+    readOnly: true,
+    inputSchema: z.object({
+      rule: DegreeRuleGraphSchema.optional(),
+      plan: GraduationPlanSchema.optional(),
+    }),
+    async execute({ rule, plan }, store) {
+      const semester = await store.getSemester();
+      const recorded = degreeFacts(semester.transcript, semester.degreeAudit);
+      const draft = plan ? checkGraduationPlan(plan, recorded, semester.termLabel) : undefined;
+      return {
+        data: {
+          audit: semester.degreeAudit ? "synced" : "unavailable",
+          gaps: auditCreditGaps(semester.degreeAudit),
+          ...(rule
+            ? {
+                scenario: evaluateDegreeRules(rule, draft?.facts ?? recorded),
+                note: "Scenario counts only explicitly eligible credits. It is not a university audit or a graduation decision.",
+              }
+            : {}),
+          ...(draft ? { issues: draft.issues } : {}),
+        },
+        sourceIds: semester.degreeAudit?.sourceId ? [semester.degreeAudit.sourceId] : [],
+        summary: semester.degreeAudit
+          ? "Read published degree-audit credit gaps"
+          : "No degree audit is synced",
+      };
+    },
+  }),
   defineTool({
     name: "get_degree_audit",
     description:

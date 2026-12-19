@@ -16,10 +16,18 @@ import type {
   MaterialPage,
   MaterialSearchHit,
   NoteFolder,
+  NotebookPageEditInput,
+  NotebookPageId,
   RpcInput,
   RpcParsedInput,
 } from "@hayzen/contracts";
-import { scheduleFlashcardReview, segmentTextDocument } from "@hayzen/core";
+import {
+  editNotebookPages,
+  notebookPageRelocator,
+  pageIdentityAt,
+  scheduleFlashcardReview,
+  segmentTextDocument,
+} from "@hayzen/core";
 
 /**
  * In-memory course materials, annotations and FSRS flashcards for the Offline preview.
@@ -497,7 +505,9 @@ export class OfflineStudyData {
           byteSize: 0,
           pageCount: 1,
           downloadState: "cached",
-          notebook: { pages: [{ paper: input.paper ?? "lined" }] },
+          notebook: {
+            pages: [{ id: this.nextId("pg") as NotebookPageId, paper: input.paper ?? "lined" }],
+          },
           createdAt: now,
           updatedAt: now,
         };
@@ -513,7 +523,10 @@ export class OfflineStudyData {
           input.courseId === undefined ? current.courseId : (input.courseId ?? undefined);
         const folderId =
           input.folderId === undefined ? current.folderId : (input.folderId ?? undefined);
-        const pages = input.pages ?? current.notebook.pages;
+        const pages = (input.pages ?? current.notebook.pages).map((pg, i) => ({
+          ...pg,
+          id: pg.id ?? current.notebook!.pages[i]?.id ?? (this.nextId("pg") as NotebookPageId),
+        }));
         const next: CourseMaterial = {
           ...rest,
           ...(courseId ? { courseId } : {}),
@@ -521,11 +534,67 @@ export class OfflineStudyData {
           title: input.title ?? current.title,
           fileName: input.title ?? current.fileName,
           pageCount: pages.length,
-          notebook: { pages },
+          notebook: { ...current.notebook, pages },
           updatedAt: new Date().toISOString(),
         };
         this.materials.set(next.id, next);
         return done(next);
+      }
+      case "notebooks.pages.edit": {
+        const input = p as NotebookPageEditInput;
+        const current = this.requireMaterial(input.id);
+        if (!current.notebook || current.sourceKind !== "notebook")
+          throw new HayzenRpcError("NotFound", "Notebook not found.");
+        const layout = editNotebookPages(
+          current.notebook,
+          input.expectedRevision,
+          input.edit,
+          () => this.nextId("pg") as NotebookPageId,
+        );
+        if ((layout.pageRevision ?? 0) === (current.notebook.pageRevision ?? 0))
+          return done(current);
+        const next: CourseMaterial = {
+          ...current,
+          notebook: layout,
+          pageCount: layout.pages.length,
+          updatedAt: new Date().toISOString(),
+        };
+        this.materials.set(next.id, next);
+        const relocate = notebookPageRelocator(current, layout);
+        for (const ann of this.annotations.values()) {
+          if (ann.materialId !== next.id) continue;
+          const { pageHidden: _h, ...base } = ann;
+          const updated: MaterialAnnotation = { ...base, ...relocate(ann.pageNumber, ann.pageId) };
+          this.annotations.set(updated.id, updated);
+          this.emit(
+            this.op(
+              updated.id,
+              updated.materialId,
+              updated.pageHidden ? "delete" : "upsert",
+              updated.pageHidden ? undefined : updated,
+            ),
+          );
+        }
+        for (const card of this.cards.values()) {
+          if (card.materialId !== next.id || card.pageNumber === undefined) continue;
+          const { pageHidden: _h, ...base } = card;
+          this.cards.set(card.id, { ...base, ...relocate(card.pageNumber, card.pageId) });
+        }
+        return done(next);
+      }
+      case "notebooks.pages.snapshot": {
+        const current = this.requireMaterial(p.id);
+        if (!current.notebook || current.sourceKind !== "notebook")
+          throw new HayzenRpcError("NotFound", "Notebook not found.");
+        if ((current.notebook.pageRevision ?? 0) !== Number(p.expectedRevision))
+          throw new HayzenRpcError(
+            "Conflict",
+            "The notebook layout changed. Refresh before exporting.",
+          );
+        const annotations = [...this.annotations.values()].filter(
+          (a) => a.materialId === current.id && !a.pageHidden,
+        );
+        return done({ material: current, annotations });
       }
       case "notebooks.delete": {
         if (this.materials.get(String(p.id))?.sourceKind !== "notebook")
@@ -570,6 +639,7 @@ export class OfflineStudyData {
         const list = [...this.annotations.values()]
           .filter(
             (a) =>
+              !a.pageHidden &&
               (!p.materialId || a.materialId === p.materialId) &&
               (!p.courseId || a.courseId === p.courseId) &&
               (!p.tag || a.tag === p.tag) &&
@@ -584,11 +654,14 @@ export class OfflineStudyData {
         const now = new Date().toISOString();
         const prev = input.id ? this.annotations.get(input.id) : undefined;
         const tag = input.tag ?? prev?.tag ?? "key";
+        const pageId =
+          input.pageId ?? (mat.notebook ? pageIdentityAt(mat, input.pageNumber) : undefined);
         const next: MaterialAnnotation = {
           ...prev,
           id: (input.id ?? this.nextId("ann")) as AnnotationId,
           materialId: mat.id,
           pageNumber: input.pageNumber,
+          ...(pageId ? { pageId } : {}),
           kind: input.kind,
           layer: input.layer ?? prev?.layer ?? "student",
           color: input.color ?? prev?.color ?? TAG_COLOR[tag],
@@ -627,6 +700,7 @@ export class OfflineStudyData {
         const list = [...this.cards.values()]
           .filter(
             (c) =>
+              !c.pageHidden &&
               (!p.courseId || c.courseId === p.courseId) &&
               (!p.materialId || c.materialId === p.materialId) &&
               (!p.dueOnly || Date.parse(c.dueAt) <= now),
@@ -638,6 +712,9 @@ export class OfflineStudyData {
         const input = p as RpcInput<"flashcards.create">;
         const now = new Date().toISOString();
         const created = input.cards.map<Flashcard>((c) => {
+          const mat = c.materialId ? this.materials.get(c.materialId) : undefined;
+          const pageId =
+            mat?.notebook && c.pageNumber ? pageIdentityAt(mat, c.pageNumber) : undefined;
           const card: Flashcard = {
             id: this.nextId("fc") as FlashcardId,
             front: c.front,
@@ -653,6 +730,7 @@ export class OfflineStudyData {
             ...(c.courseId ? { courseId: c.courseId } : {}),
             ...(c.materialId ? { materialId: c.materialId } : {}),
             ...(c.pageNumber ? { pageNumber: c.pageNumber } : {}),
+            ...(pageId ? { pageId } : {}),
             ...(c.annotationId ? { annotationId: c.annotationId } : {}),
           } as Flashcard;
           this.cards.set(card.id, card);

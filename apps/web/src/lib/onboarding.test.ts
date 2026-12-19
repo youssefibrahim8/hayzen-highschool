@@ -1,6 +1,6 @@
 import type { Connection, SemesterView } from "@hayzen/contracts";
 import { describe, expect, it } from "vitest";
-import { hasOwnSemester, isFreshWorkspace, resolveFirstRun } from "./onboarding";
+import { hasOwnSemester, isFreshWorkspace, resolveFirstRun, tourPosition } from "./onboarding";
 
 type Shape = Pick<SemesterView, "origin" | "courses" | "connections">;
 
@@ -79,7 +79,36 @@ describe("isFreshWorkspace", () => {
     expect(isFreshWorkspace(wiped)).toBe(true);
   });
 
-  it("is not fresh once any sign-in was attempted, even a failed one", () => {
+  it("resumes after a canceled first sign-in, unless the student skipped setup", () => {
+    const lastAttemptAt = "2026-12-01T10:00:00.000Z";
+    for (const base of [demo, wiped]) {
+      const semester = { ...base, connections: [conn({ lastAttemptAt })] };
+      expect(
+        resolveFirstRun({ mode: "live", settings: { onboardingCompletedAt: null }, semester }),
+      ).toEqual({ decision: "welcome", persistCompletion: false });
+      expect(
+        resolveFirstRun({
+          mode: "live",
+          settings: { onboardingCompletedAt: lastAttemptAt },
+          semester,
+        }),
+      ).toEqual({ decision: "app", persistCompletion: false });
+    }
+  });
+
+  it("keeps real courses and prior successful connections out of setup after a cancel", () => {
+    const lastAttemptAt = "2026-12-01T10:00:00.000Z";
+    const lastSuccessAt = "2026-11-30T10:00:00.000Z";
+    expect(isFreshWorkspace({ ...synced, connections: [conn({ lastAttemptAt })] })).toBe(false);
+    expect(
+      isFreshWorkspace({ ...wiped, connections: [conn({ lastAttemptAt, lastSuccessAt })] }),
+    ).toBe(false);
+    expect(
+      isFreshWorkspace({ ...wiped, connections: [conn({ lastAttemptAt, courseCount: 3 })] }),
+    ).toBe(false);
+  });
+
+  it("preserves the existing migration for errors and expired sessions", () => {
     expect(
       isFreshWorkspace({
         ...demo,
@@ -107,5 +136,40 @@ describe("hasOwnSemester", () => {
     expect(
       hasOwnSemester({ origin: "real", courses: [], connections: [conn({ state: "connected" })] }),
     ).toBe(true);
+  });
+});
+
+describe("tourPosition", () => {
+  const card = { width: 368, height: 220 };
+  const viewport = { width: 1280, height: 720 };
+
+  it("leaves titlebar tabs visible above the card", () => {
+    const p = tourPosition({ left: 290, top: 4, width: 75, height: 36 }, card, viewport);
+    expect(p.panel.top).toBeGreaterThan(40);
+    expect(p.focus).toEqual({ left: 286, top: 0, width: 83, height: 44 });
+  });
+
+  it("places a sidebar label next to the card and clamps to the bottom of the window", () => {
+    const p = tourPosition({ left: 8, top: 670, width: 228, height: 32 }, card, viewport);
+    expect(p.panel.left).toBeGreaterThan(236);
+    expect(p.panel.top + card.height).toBeLessThanOrEqual(704);
+  });
+
+  it("keeps the card reachable without a phantom highlight on a missing or offscreen target", () => {
+    const hidden = { left: -240, top: 38, width: 220, height: 32 };
+    const p = tourPosition(hidden, card, viewport);
+    expect(p.focus).toBeNull();
+    expect(p).toEqual(tourPosition(null, card, viewport));
+    expect(p.panel).toEqual({ left: 456, top: 250 });
+  });
+
+  it("keeps narrow titlebar targets and the entire coach card onscreen", () => {
+    const p = tourPosition(
+      { left: 282, top: 3, width: 70, height: 32 },
+      { ...card, width: 328 },
+      { width: 360, height: 640 },
+    );
+    expect(p.panel.left).toBe(16);
+    expect(p.panel.top).toBeGreaterThan(35);
   });
 });

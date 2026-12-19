@@ -1,3 +1,4 @@
+import { offlineNotebookSnapshot, replayOfflineInk } from "./offline-notebook.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -32,13 +33,16 @@ import type {
   CourseGradingRules,
   CourseId,
   CourseMaterial,
+  CourseSyllabus,
   DegreeAuditSummary,
   DueAt,
   ExamEvent,
   MaterialId,
+  LectureAudioSave,
   MessageId,
   Receipt,
   ReceiptId,
+  RpcParsedInput,
   SemesterOrigin,
   SemesterView,
   Source,
@@ -54,8 +58,31 @@ import type {
 import { createDemoSemester } from "@hayzen/core/demo";
 import { mergeSyncedAssessment } from "@hayzen/core/lms-activity";
 import { recordStudyAnswer } from "@hayzen/core/study";
+import {
+  canScanSyllabus,
+  extractSyllabusDraft,
+  isOutlineCandidate,
+  SYLLABUS_PAGE_LIMIT,
+} from "@hayzen/core/syllabus-draft";
 import type { ProposeChangeInput } from "../interfaces.js";
 import { configureSqliteDatabase, migrateSqliteDatabase } from "./schema.js";
+import {
+  archiveBeforeBrightspaceSync,
+  archiveBeforeSisSync,
+  archiveList,
+  archivedMaterialByHash,
+  incomingCourseTerm,
+  readArchive,
+  readArchivePage,
+  readArchiveStudy,
+} from "./term-archive.js";
+import {
+  readLectureAudioInfo,
+  readLectureAudioPlayback,
+  removeLectureAudio,
+  removeMaterialLectureAudio,
+  writeLectureAudio,
+} from "./lecture-audio.js";
 import * as matOps from "./materials-ops.js";
 
 interface ProviderMetaRow {
@@ -90,6 +117,7 @@ export class SqliteEngine {
   private configDb: DatabaseSync;
   private activeDb: DatabaseSync;
   private origin: SemesterOrigin;
+  private lectureAudioGeneration = randomUUID();
   private readonly stmtCache = new WeakMap<DatabaseSync, Map<string, StatementSync>>();
   private cachedSettings: AppSettings | null = null;
   private cachedSemester: SemesterView | null = null;
@@ -146,6 +174,7 @@ export class SqliteEngine {
 
   private switchOrigin(next: SemesterOrigin, persistMeta = true): void {
     if (this.origin === next) return;
+    this.lectureAudioGeneration = randomUUID();
     this.cachedSemester = null;
     this.cachedRevision = null;
     this.stmtCache.delete(this.activeDb);
@@ -360,6 +389,55 @@ export class SqliteEngine {
     }
   }
 
+  private assertLectureAudioMaterial(materialId: MaterialId): void {
+    if (this.origin !== "real")
+      throw new HayzenRpcError("Unavailable", "Lecture recording is not available in Sample Data.");
+    if (!this.getMaterial(materialId))
+      throw new HayzenRpcError("NotFound", "This document is no longer in the active workspace.");
+  }
+
+  getLectureAudioStatus(materialId: MaterialId) {
+    this.assertLectureAudioMaterial(materialId);
+    return {
+      generation: this.lectureAudioGeneration,
+      clip: readLectureAudioInfo(this.dataDir, materialId),
+    };
+  }
+
+  saveLectureAudio(input: LectureAudioSave) {
+    this.assertLectureAudioMaterial(input.materialId);
+    if (input.generation !== this.lectureAudioGeneration)
+      throw new HayzenRpcError(
+        "Conflict",
+        "The workspace changed before the recording could save.",
+      );
+    const validIds = new Set(
+      this.listAnnotations({ materialId: input.materialId, layer: "student" })
+        .filter((annotation) => annotation.kind === "note" || annotation.kind === "highlight")
+        .map((annotation) => annotation.id),
+    );
+    const seen = new Set<string>();
+    const cues = input.cues
+      .filter(({ annotationId, offsetMs }) => {
+        if (offsetMs >= input.durationMs || !validIds.has(annotationId) || seen.has(annotationId))
+          return false;
+        seen.add(annotationId);
+        return true;
+      })
+      .sort((a, b) => a.offsetMs - b.offsetMs);
+    return writeLectureAudio(this.dataDir, { ...input, cues });
+  }
+
+  getLectureAudioPlayback(materialId: MaterialId, id: string) {
+    this.assertLectureAudioMaterial(materialId);
+    return readLectureAudioPlayback(this.dataDir, materialId, id);
+  }
+
+  deleteLectureAudio(materialId: MaterialId, id: string) {
+    this.assertLectureAudioMaterial(materialId);
+    return { deleted: removeLectureAudio(this.dataDir, materialId, id) };
+  }
+
   // ── Public Operations ──────────────────────────────────────────────────────
 
   getOrigin(): SemesterOrigin {
@@ -412,6 +490,22 @@ export class SqliteEngine {
     };
     this.cachedSemester = base;
     return base;
+  }
+
+  listArchivedTerms() {
+    return archiveList(this.activeDb);
+  }
+  getArchivedSemester(id: string) {
+    return readArchive(this.activeDb, id);
+  }
+  getArchivedStudy(id: string) {
+    return readArchiveStudy(this.activeDb, id);
+  }
+  getArchivedPage(input: { termId: string; materialId: MaterialId; pageNumber: number }) {
+    return readArchivePage(this.activeDb, input);
+  }
+  archivedBlobReference(hash: string) {
+    return archivedMaterialByHash(this.activeDb, hash);
   }
 
   updateCourse(input: {
@@ -673,20 +767,89 @@ export class SqliteEngine {
     }
   }
 
+  /** Automatic drafts must be reproducible from today's active course, assessments and exact source pages. */
+  private assertAutoSyllabusEvidence(
+    course: Course | undefined,
+    next: CourseSyllabus,
+    mode: "propose" | "approve",
+  ): void {
+    const material = this.getMaterial(next.materialId as MaterialId);
+    if (
+      this.origin !== "real" ||
+      !course ||
+      course.term !== next.sourceTerm ||
+      !material ||
+      material.courseId !== course.id ||
+      material.sha256 !== next.contentHash ||
+      !canScanSyllabus(material)
+    )
+      throw new HayzenRpcError(
+        "Conflict",
+        "Course or outline changed. Review the current term's outline.",
+      );
+    const pages = this.readMaterialPages(material.id, 1, SYLLABUS_PAGE_LIMIT + 1);
+    const rows = this.stmt(this.activeDb, "SELECT json FROM assessments WHERE course_id = ?").all(
+      course.id,
+    ) as Array<{ json: string }>;
+    const assessments = rows.map((r) => JSON.parse(r.json) as Assessment);
+    const { facts, plan } = extractSyllabusDraft(pages, assessments);
+    const planMismatch =
+      (mode === "propose" || next.plan !== undefined) &&
+      JSON.stringify(plan ?? null) !== JSON.stringify(next.plan ?? null);
+    if (
+      !isOutlineCandidate(material, pages) ||
+      !facts.length ||
+      JSON.stringify(facts) !== JSON.stringify(next.facts) ||
+      planMismatch ||
+      (course.syllabus?.plan && !next.plan)
+    )
+      throw new HayzenRpcError(
+        "Conflict",
+        "Outline citations or linked assessments changed. Review the source again.",
+      );
+  }
+
   proposeChange(input: ProposeChangeInput): { change: Change; revision: number } {
+    let newValue = input.newValue;
     if (input.field === "syllabus") {
       const next = CourseSyllabusSchema.parse(input.newValue);
-      const changes = this.readAllJson<Change>("changes");
+      newValue = next;
+      const changes = this.readAllJson<Change>("changes").filter(
+        (c) => c.entityId === input.entityId && c.field === "syllabus",
+      );
+      const priorDraft = (c: Change) => c.newValue as CourseSyllabus;
+      const sameTerm = (c: Change) =>
+        !next.sourceTerm ||
+        !priorDraft(c).sourceTerm ||
+        priorDraft(c).sourceTerm === next.sourceTerm;
       const previous = changes.find(
-        (c) =>
-          c.entityId === input.entityId &&
-          c.field === "syllabus" &&
-          (c.newValue as { contentHash: string }).contentHash === next.contentHash,
+        (c) => sameTerm(c) && priorDraft(c).contentHash === next.contentHash,
       );
       if (previous) return { change: previous, revision: this.getRevision() };
+      if (next.sourceTerm !== undefined) {
+        const row = this.stmt(this.activeDb, "SELECT json FROM courses WHERE id = ?").get(
+          input.entityId,
+        ) as { json: string } | undefined;
+        const course = row ? (JSON.parse(row.json) as Course) : undefined;
+        this.assertAutoSyllabusEvidence(course, next, "propose");
+        if (JSON.stringify(course?.syllabus ?? null) !== JSON.stringify(input.oldValue))
+          throw new HayzenRpcError(
+            "Conflict",
+            "The accepted outline changed before this review was prepared.",
+          );
+        // Do not silently dismiss a manual review or a different document's pending review.
+        if (
+          changes.some(
+            (c) =>
+              sameTerm(c) &&
+              c.status === "pending" &&
+              (!priorDraft(c).sourceTerm || priorDraft(c).materialId !== next.materialId),
+          )
+        )
+          throw new HayzenRpcError("Conflict", "Review the course's pending outline first.");
+      }
       for (const c of changes) {
-        if (c.entityId === input.entityId && c.field === "syllabus" && c.status === "pending")
-          this.dismissChange(c.id);
+        if (sameTerm(c) && c.status === "pending") this.dismissChange(c.id);
       }
     }
     const change: Change = {
@@ -697,7 +860,7 @@ export class SqliteEngine {
       entityTitle: input.entityTitle,
       field: input.field,
       oldValue: input.oldValue,
-      newValue: input.newValue,
+      newValue,
       oldDisplay: input.oldDisplay,
       newDisplay: input.newDisplay,
       reason: input.reason,
@@ -772,6 +935,8 @@ export class SqliteEngine {
             "Conflict",
             "Course or outline changed. Review the latest outline.",
           );
+        if (next.sourceTerm !== undefined)
+          this.assertAutoSyllabusEvidence(current, next, "approve");
         previousSnapshot = current;
         this.stmt(this.activeDb, "UPDATE courses SET json = ? WHERE id = ?").run(
           JSON.stringify({ ...current, syllabus: next }),
@@ -928,7 +1093,7 @@ export class SqliteEngine {
     }
   }
 
-  /** Reverses an approved or dismissed change using its stored Receipt snapshot in one transaction. */
+  /** Reverses an approved or dismissed change (or reopens an undone change) in one transaction. */
   undoChange(id: ChangeId): { change: Change; receipt: Receipt; revision: number } {
     this.activeDb.exec("BEGIN IMMEDIATE;");
     try {
@@ -937,7 +1102,11 @@ export class SqliteEngine {
         | undefined;
       if (!row) throw new HayzenRpcError("NotFound", `Change ${id} not found.`);
       const change = JSON.parse(row.json) as Change;
-      if (change.status !== "approved" && change.status !== "dismissed") {
+      if (
+        change.status !== "approved" &&
+        change.status !== "dismissed" &&
+        change.status !== "undone"
+      ) {
         throw new HayzenRpcError(
           "Conflict",
           `Change ${id} cannot be undone from status ${change.status}.`,
@@ -945,7 +1114,7 @@ export class SqliteEngine {
       }
 
       let restoredFrom: unknown = null;
-      const wasDismissed = change.status === "dismissed";
+      const reopenPending = change.status === "dismissed" || change.status === "undone";
       if (change.status === "approved" && change.receiptId) {
         const rRow = this.activeDb
           .prepare("SELECT json FROM receipts WHERE id = ?")
@@ -1050,11 +1219,11 @@ export class SqliteEngine {
       };
       const updated: Change = {
         ...change,
-        status: wasDismissed ? "pending" : "undone",
+        status: reopenPending ? "pending" : "undone",
         receiptId: undoReceipt.id,
-        ...(wasDismissed ? {} : { resolvedAt: now }),
+        ...(reopenPending ? {} : { resolvedAt: now }),
       };
-      if (wasDismissed) {
+      if (reopenPending) {
         delete (updated as { resolvedAt?: string }).resolvedAt;
       }
 
@@ -1107,6 +1276,7 @@ export class SqliteEngine {
     universityId: UniversityId;
     /** Which LMS wrote these rows: "bs" Brightspace (default) or "gc" Google Classroom. Pruning only touches that LMS's rows. */
     idPrefix?: "bs" | "gc" | undefined;
+    lmsDriver?: "canvas_lms" | "moodle_lms";
     courses: ReadonlyArray<Course>;
     assessments: ReadonlyArray<Assessment>;
     announcements?: ReadonlyArray<Announcement> | undefined;
@@ -1120,11 +1290,24 @@ export class SqliteEngine {
   }): { coursesSynced: number; changesProposed: number; revision: number } {
     const prefix = payload.idPrefix ?? "bs";
     return this.runRealDbTransaction(() => {
+      // Google Classroom is an extra account next to the school LMS, not a term feed: it must never
+      // trigger the semester rollover archive, and it prunes only its own `gc` rows.
+      const isClassroom = prefix === "gc";
+      const shouldPruneBrightspace = payload.lmsDriver === undefined && !isClassroom;
+      const detectedTerm = shouldPruneBrightspace
+        ? archiveBeforeBrightspaceSync(
+            this.activeDb,
+            payload.courses,
+            payload.universityId,
+            payload.syncedAt,
+            this.getRevision(),
+          )
+        : incomingCourseTerm(payload.courses);
       const existingCourses = new Map(this.readAllJson<Course>("courses").map((c) => [c.id, c]));
 
       // Prune stale Brightspace-synced courses (old terms, clubs, previous retake attempts)
       // when a non-empty current-term course set arrives from Brightspace.
-      if (payload.courses.length > 0) {
+      if (payload.courses.length > 0 && (isClassroom || (shouldPruneBrightspace && detectedTerm))) {
         const keepIds = new Set<string>(payload.courses.map((c) => c.id));
         const delCourse = this.activeDb.prepare("DELETE FROM courses WHERE id = ?");
         const delCourseAsmts = this.activeDb.prepare(
@@ -1299,7 +1482,12 @@ export class SqliteEngine {
           const changed =
             mat.remoteModifiedAt && mat.remoteModifiedAt !== existing?.remoteModifiedAt;
           const rawHtml = existing?.mimeType === "text/html" && !existing.htmlIndexed;
-          if (existing?.downloadState === "indexed" && !changed && !rawHtml) {
+          if (
+            existing &&
+            (existing.downloadState === "indexed" || existing.downloadState === "cached") &&
+            !changed &&
+            !rawHtml
+          ) {
             const nextCourseId = mat.courseId ?? existing.courseId;
             if (
               nextCourseId === existing.courseId &&
@@ -1323,7 +1511,7 @@ export class SqliteEngine {
               JSON.stringify(updated),
             );
           } else {
-            if (existing?.downloadState === "indexed") {
+            if (existing?.downloadState === "indexed" || existing?.downloadState === "cached") {
               delMatFts.run(mat.id);
               delMatPages.run(mat.id);
             }
@@ -1382,14 +1570,13 @@ export class SqliteEngine {
       }
 
       this.setMeta(this.activeDb, "last_synced_at", payload.syncedAt);
-      const detectedTerm = payload.courses
-        .map((c) => c.term)
-        .find((t) => t && t !== "Current Semester");
-      // Brightspace knows the real term ("Fall 2026"); Classroom only fills the label when nothing better is there.
-      const currentTerm = this.getMeta(this.activeDb, "term_label");
-      if (prefix === "bs" || !currentTerm || currentTerm === "Current Semester") {
-        this.setMeta(this.activeDb, "term_label", detectedTerm ?? "Current Semester");
-      }
+      if (isClassroom) {
+        // The school LMS knows the real term ("Fall 2026"); Classroom only fills the label when nothing better is there.
+        const currentTerm = this.getMeta(this.activeDb, "term_label");
+        if (!currentTerm || currentTerm === "Current Semester") {
+          this.setMeta(this.activeDb, "term_label", detectedTerm ?? "Current Semester");
+        }
+      } else if (detectedTerm) this.setMeta(this.activeDb, "term_label", detectedTerm);
 
       const conn: Connection = {
         provider: prefix === "gc" ? "google_classroom" : "brightspace",
@@ -1432,6 +1619,14 @@ export class SqliteEngine {
     revision: number;
   } {
     return this.runRealDbTransaction(() => {
+      const sisTerm = archiveBeforeSisSync(this.activeDb, {
+        termLabel: payload.termLabel,
+        meetingsCount: payload.meetings.length,
+        examsCount: payload.exams.length,
+        universityId: payload.universityId,
+        syncedAt: payload.syncedAt,
+        revision: this.getRevision(),
+      });
       if (payload.meetings.length > 0) {
         this.activeDb.exec("DELETE FROM meetings;");
         const insMtg = this.activeDb.prepare(
@@ -1513,8 +1708,8 @@ export class SqliteEngine {
       if (payload.profile) {
         this.setMeta(this.activeDb, "student_profile_json", JSON.stringify(payload.profile));
       }
-      if (payload.termLabel) {
-        this.setMeta(this.activeDb, "term_label", payload.termLabel);
+      if (sisTerm) {
+        this.setMeta(this.activeDb, "term_label", sisTerm);
       }
 
       const insSrc = this.activeDb.prepare(
@@ -1620,6 +1815,7 @@ export class SqliteEngine {
   }
 
   wipeAll(): void {
+    this.lectureAudioGeneration = randomUUID();
     this.cachedSettings = null;
     this.cachedSemester = null;
     this.cachedRevision = null;
@@ -1636,7 +1832,9 @@ export class SqliteEngine {
       rmSync(blobsDir, { recursive: true, force: true });
     }
     this.configDb
-      .prepare("DELETE FROM meta WHERE key IN ('provider_meta_json', 'settings_json')")
+      .prepare(
+        "DELETE FROM meta WHERE key IN ('provider_meta_json', 'settings_json', 'offline_workspace_generation')",
+      )
       .run();
     this.origin = "real";
     this.setMeta(this.configDb, "active_origin", "real");
@@ -1869,13 +2067,72 @@ export class SqliteEngine {
   getMaterialBySha256(sha256: string, courseId?: CourseId) {
     return matOps.getMaterialBySha256Db(this.activeDb, sha256, courseId);
   }
+  offlineWorkspaceGeneration(): string {
+    const existing = this.getMeta(this.configDb, "offline_workspace_generation");
+    if (existing) return existing;
+    const value = randomUUID();
+    this.setMeta(this.configDb, "offline_workspace_generation", value);
+    return value;
+  }
+  offlineNotebookSnapshot(id: Parameters<typeof offlineNotebookSnapshot>[1]) {
+    return offlineNotebookSnapshot(this.activeDb, id);
+  }
+  replayOfflineInk(input: Parameters<typeof replayOfflineInk>[2]) {
+    return replayOfflineInk(this.activeDb, () => this.getRevision(), input);
+  }
   upsertMaterial(
     material: Parameters<typeof matOps.upsertMaterialDb>[2],
     pages?: Parameters<typeof matOps.upsertMaterialDb>[3],
   ) {
     return matOps.upsertMaterialDb(this.activeDb, () => this.bumpRevision(), material, pages);
   }
+  replacePdfIndex(
+    origin: SemesterOrigin,
+    id: MaterialId,
+    sha256: string,
+    version: number,
+    pages: ReadonlyArray<import("@hayzen/core").ExtractedPageDraft>,
+  ) {
+    if (this.origin !== origin || !pages.length) return null;
+    const current = this.getMaterial(id);
+    if (
+      !current ||
+      current.sha256 !== sha256 ||
+      (current.downloadState !== "indexed" && current.downloadState !== "cached") ||
+      (current.pdfTextVersion ?? 0) >= version
+    )
+      return null;
+    // Never reinsert a deleted material. Keep every field edited since the extraction began.
+    return this.upsertMaterial(
+      { ...current, downloadState: "indexed", pdfTextVersion: version, pageCount: pages.length },
+      pages,
+    ).revision;
+  }
+  snapshotNotebook(input: RpcParsedInput<"notebooks.pages.snapshot">) {
+    const material = this.getMaterial(input.id);
+    if (!material?.notebook || material.sourceKind !== "notebook")
+      throw new HayzenRpcError("NotFound", "Notebook not found.");
+    if ((material.notebook.pageRevision ?? 0) !== input.expectedRevision)
+      throw new HayzenRpcError(
+        "Conflict",
+        "The notebook layout changed. Refresh before exporting.",
+      );
+    return {
+      material,
+      annotations: matOps.listAnnotationsDb(this.activeDb, { materialId: material.id }),
+    };
+  }
+  editNotebookPage(input: Parameters<typeof matOps.editNotebookPageDb>[3]) {
+    return matOps.editNotebookPageDb(
+      this.activeDb,
+      () => this.bumpRevision(),
+      () => this.getRevision(),
+      input,
+    );
+  }
   deleteMaterial(id: Parameters<typeof matOps.deleteMaterialDb>[3]) {
+    if (this.origin === "real" && this.getMaterial(id))
+      removeMaterialLectureAudio(this.dataDir, id);
     return matOps.deleteMaterialDb(
       this.activeDb,
       () => this.bumpRevision(),
@@ -1903,6 +2160,9 @@ export class SqliteEngine {
     endPage?: number,
   ) {
     return matOps.readMaterialPagesDb(this.activeDb, materialId, startPage, endPage);
+  }
+  listMaterialSearchPages(input: Parameters<typeof matOps.listMaterialSearchPagesDb>[1]) {
+    return matOps.listMaterialSearchPagesDb(this.activeDb, input);
   }
   searchMaterials(input: Parameters<typeof matOps.searchMaterialsDb>[1]) {
     return matOps.searchMaterialsDb(this.activeDb, input);

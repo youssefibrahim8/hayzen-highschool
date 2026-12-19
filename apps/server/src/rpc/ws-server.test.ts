@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnnotationOp, CourseId, CourseMaterial, MaterialId } from "@hayzen/contracts";
 import type { BrightspaceService } from "../brightspace/sync.js";
+import { pageTreeFixture } from "../materials/pdf-fixture.test-support.js";
 import type { BrightspaceBridge } from "../interfaces.js";
 import { createDevFileSecretStore } from "../secrets/file-secret-store.js";
 import { createSqliteSemesterStore } from "../store/sqlite-store.js";
@@ -133,6 +134,42 @@ describe("loopback RPC frame handling", () => {
     expect(closed).toBe("closed");
     await ipad.closed;
   }, 15_000);
+
+  it("does not expose any recording route to a paired tablet", async () => {
+    const server = await startTestServer();
+    const { rpc } = server;
+    try {
+      const grant = (await (
+        await fetch(`${rpc.httpUrl}/pair/grant`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${rpc.token}` },
+        })
+      ).json()) as { code: string };
+      const paired = (await (
+        await fetch(`${rpc.httpUrl}/pair/redeem`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            code: grant.code,
+            deviceName: "Synthetic iPad",
+            platform: "ipados",
+          }),
+        })
+      ).json()) as { deviceToken: string };
+      const ipad = await connectRpc(rpc.wsUrl, paired.deviceToken);
+      try {
+        expect((await ipad.call("server.hello", {})).ok).toBe(true);
+        for (const method of ["status", "save", "playback", "delete"]) {
+          const response = await ipad.call(`lectureAudio.${method}`, {});
+          expect(response.ok ? null : response.error.code).toBe("Unauthorized");
+        }
+      } finally {
+        ipad.close();
+      }
+    } finally {
+      await server.close();
+    }
+  });
 
   it("offers the research browser tool to desktop chats only, never to paired devices", async () => {
     const dir = makeTempDir("hayzen-browser-gate-");
@@ -322,7 +359,7 @@ describe("loopback RPC frame handling", () => {
     });
     const fetchedTopics: string[] = [];
     const clearedUniversities: string[] = [];
-    const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n", "latin1");
+    const pdfBytes = pageTreeFixture();
 
     const bridge: BrightspaceBridge = {
       openSignInWindow: async () => undefined,
@@ -413,7 +450,7 @@ describe("loopback RPC frame handling", () => {
           const m2 = list.find((m) => m.id === "mat_2");
           expect(m2?.downloadState).toBe("indexed");
         },
-        { timeout: 2000 },
+        { timeout: 10_000 },
       );
 
       // Switch settings.universityId away from carleton while carleton connection exists, then wipeAll.

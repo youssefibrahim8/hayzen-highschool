@@ -17,8 +17,8 @@
  * "Classic" keeps the original zinc + indigo look and sets nothing here.
  *
  * Theme packs (.hayzen-theme.json, styles/theme-packs.css) reuse this derivation: applyThemePack()
- * sets html[data-palette="pack"] and writes the pack's validated colours to --t-* inline. The
- * optional --t-on-accent, --t-muted and --t-line only exist for packs; stock palettes fall back.
+ * sets html[data-palette="pack"] and writes the pack's validated colours to --t-* inline. Stock
+ * dark palettes also set --t-on-accent where white on the mid-lightness accent would miss AA.
  */
 
 /* ── Palettes ─────────────────────────────────────────────────────────────── */
@@ -101,6 +101,7 @@ html.dark[data-palette="paper"] {
   --t-ink: #ece6d8;
   --t-accent: oklch(0.6 0.15 285);
   --t-accent-ink: oklch(0.8 0.1 285);
+  --t-on-accent: #000;
 }
 
 html[data-palette="grove"] {
@@ -116,6 +117,7 @@ html.dark[data-palette="grove"] {
   --t-ink: oklch(0.94 0.015 160);
   --t-accent: oklch(0.6 0.13 158);
   --t-accent-ink: oklch(0.8 0.12 158);
+  --t-on-accent: #000;
 }
 
 html[data-palette="ocean"] {
@@ -131,6 +133,7 @@ html.dark[data-palette="ocean"] {
   --t-ink: oklch(0.94 0.015 230);
   --t-accent: oklch(0.6 0.14 238);
   --t-accent-ink: oklch(0.8 0.11 230);
+  --t-on-accent: #000;
 }
 
 html[data-palette="ember"] {
@@ -146,6 +149,7 @@ html.dark[data-palette="ember"] {
   --t-ink: oklch(0.94 0.018 65);
   --t-accent: oklch(0.63 0.16 42);
   --t-accent-ink: oklch(0.8 0.12 55);
+  --t-on-accent: #000;
 }
 
 html[data-palette="iris"] {
@@ -161,6 +165,7 @@ html.dark[data-palette="iris"] {
   --t-ink: oklch(0.94 0.018 300);
   --t-accent: oklch(0.6 0.19 295);
   --t-accent-ink: oklch(0.8 0.12 300);
+  --t-on-accent: #000;
 }
 
 html[data-palette="rose"] {
@@ -176,6 +181,7 @@ html.dark[data-palette="rose"] {
   --t-ink: oklch(0.94 0.018 350);
   --t-accent: oklch(0.6 0.19 352);
   --t-accent-ink: oklch(0.81 0.11 352);
+  --t-on-accent: #000;
 }
 
 /* ── Derivation: every palette fills t3code's roles from canvas/ink/accent ─── */
@@ -193,7 +199,7 @@ html[data-palette]:not([data-palette="hayzen"]) {
   --secondary: color-mix(in oklab, var(--t-ink) 4%, var(--t-canvas));
   --secondary-foreground: var(--t-ink);
   --muted: color-mix(in oklab, var(--t-ink) 4%, var(--t-canvas));
-  --muted-foreground: var(--t-muted, color-mix(in oklab, var(--t-ink) 62%, var(--t-canvas)));
+  --muted-foreground: var(--t-muted, color-mix(in oklab, var(--t-ink) 68%, var(--t-canvas)));
   --accent: color-mix(in oklab, var(--t-ink) 7%, var(--t-canvas));
   --accent-foreground: var(--t-ink);
   --border: var(--t-line, color-mix(in oklab, var(--t-ink) 13%, var(--t-canvas)));
@@ -207,7 +213,7 @@ html[data-palette]:not([data-palette="hayzen"]) {
   --sidebar-foreground: var(--t-ink);
   --sidebar-muted-foreground: var(
     --t-muted,
-    color-mix(in oklab, var(--t-ink) 62%, var(--t-canvas))
+    color-mix(in oklab, var(--t-ink) 68%, var(--t-canvas))
   );
   --sidebar-control-surface: color-mix(in oklab, var(--t-ink) 6%, var(--t-canvas));
   --sidebar-row-hover: color-mix(in oklab, var(--t-ink) 5%, var(--t-canvas));

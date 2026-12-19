@@ -104,9 +104,15 @@ export function handleCompanionApp(
   }
 
   const rel = path.slice("/ipad/".length);
-  const isPage = rel === "" || rel === "index.html";
+  const isOfflineShell = rel === "offline-shell.html";
+  const isOfflineWorker = rel === "offline-worker.js";
+  if ((isOfflineShell || isOfflineWorker) && url.search) {
+    sendText(404, "Not found");
+    return true;
+  }
+  const isPage = rel === "" || rel === "index.html" || isOfflineShell;
   // Only the iPad page, its hashed assets and the icon are served; nothing else from the web build.
-  if (!isPage && !rel.startsWith("assets/") && rel !== "icon.png") {
+  if (!isPage && !isOfflineWorker && !rel.startsWith("assets/") && rel !== "icon.png") {
     sendText(404, "Not found");
     return true;
   }
@@ -114,7 +120,9 @@ export function handleCompanionApp(
     ? join(appDir, "ipad.html")
     : rel === "icon.png"
       ? join(appDir, "icon.png")
-      : resolveInside(join(appDir, "assets"), rel.slice("assets/".length));
+      : isOfflineWorker
+        ? join(appDir, "offline-worker.js")
+        : resolveInside(join(appDir, "assets"), rel.slice("assets/".length));
   if (!filePath || !existsSync(filePath) || !statSync(filePath).isFile()) {
     sendText(404, "Not found");
     return true;
@@ -131,6 +139,8 @@ export function handleCompanionApp(
       "referrer-policy": "no-referrer",
       "content-security-policy": CSP,
     });
+  } else if (isOfflineWorker) {
+    headers["cache-control"] = "no-store";
   } else {
     headers["cache-control"] = rel.startsWith("assets/")
       ? "public, max-age=31536000, immutable"

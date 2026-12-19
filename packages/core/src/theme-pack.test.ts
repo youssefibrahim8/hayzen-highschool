@@ -147,6 +147,10 @@ describe("validateThemePack", () => {
     expect(validateThemePack({ ...good, dark: { ...good.dark, onAccent: "#a29aff" } }).ok).toBe(
       false,
     );
+    // Semantic positive/negative diff rows must stay legible on cards too.
+    const checks = themeContrastChecks(good.dark, "dark");
+    expect(checks.some((c) => c.label === "positive diff on card" && c.min >= 4.5)).toBe(true);
+    expect(checks.some((c) => c.label === "negative diff on card" && c.min >= 4.5)).toBe(true);
   });
 
   it("checks text against the backdrop and texture it would sit on", () => {

@@ -1,16 +1,21 @@
 {
   "name": "@hayzen/core",
-  "version": "2.0.0-alpha.8",
+  "version": "2.0.0-alpha.9",
   "private": true,
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./moodle": "./src/moodle.ts",
+    "./canvas": "./src/canvas.ts",
     "./practice": "./src/practice.ts",
+    "./campus-exports": "./src/campus-exports.ts",
     "./demo": "./src/demo.ts",
     "./fsrs": "./src/fsrs.ts",
     "./lms-activity": "./src/lms-activity.ts",
     "./materials": "./src/materials.ts",
     "./study": "./src/study.ts",
+    "./notebook-pdf": "./src/notebook-pdf.ts",
+    "./syllabus-draft": "./src/syllabus-draft.ts",
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"

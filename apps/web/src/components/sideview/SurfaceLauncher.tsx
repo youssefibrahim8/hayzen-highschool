@@ -199,18 +199,18 @@ export function SurfaceLauncher({
                         <MenuItem onClick={() => openBrowser("https://www.youtube.com/")}>
                           YouTube
                         </MenuItem>
-                        {universityId && semester?.origin === "real" && (
-                          <MenuItem
-                            onClick={() =>
-                              openBrowser(
-                                getUniversity(universityId).brightspaceOrigin,
-                                universityId,
-                              )
-                            }
-                          >
-                            Brightspace
-                          </MenuItem>
-                        )}
+                        {universityId &&
+                          semester?.origin === "real" &&
+                          getUniversity(universityId).brightspaceOrigin && (
+                            <MenuItem
+                              onClick={() => {
+                                const origin = getUniversity(universityId).brightspaceOrigin;
+                                if (origin) openBrowser(origin, universityId);
+                              }}
+                            >
+                              Brightspace
+                            </MenuItem>
+                          )}
                       </MenuPopup>
                     </Menu>
                   )}

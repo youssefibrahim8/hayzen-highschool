@@ -7,12 +7,21 @@ import {
   isBannerSessionExpired,
   isPeopleSoftSessionExpired,
   isBrightspaceHomeUrl,
+  isSessionLmsHomeUrl,
+  isBrightspaceLms,
+  lmsHomeUrl,
+  type UniversityProfile,
+  lmsOrigin,
   isPlatformSignInCompleteUrl,
   isPortalOriginReady,
   isSsoLogoutUrl,
   KeyedLock,
   sisEntryUrl,
 } from "@hayzen/core";
+import { buildMoodleApiScript } from "./moodle-session-fetch.js";
+import { moodleCoursesCall, moodleResponseData } from "@hayzen/core/moodle";
+import { canvasCoursesPath } from "@hayzen/core/canvas";
+import { buildCanvasApiScript } from "./canvas-session-fetch.js";
 import type {
   BrightspaceBridge,
   BrightspaceFetchResult,
@@ -463,6 +472,48 @@ export function createElectronBrightspaceBridge(
     }
   };
 
+  const executeLmsFetch = async (
+    win: BrowserWindow,
+    uni: UniversityProfile,
+    apiPath: string,
+  ): Promise<BrightspaceFetchResult> => {
+    const empty: BrightspaceFetchResult = {
+      status: 0,
+      data: null,
+      isJson: false,
+      redirectedToSso: false,
+    };
+    if (win.isDestroyed()) return empty;
+    const script =
+      uni.lms?.driver === "moodle_lms"
+        ? buildMoodleApiScript(uni.lms, apiPath)
+        : buildCanvasApiScript(lmsOrigin(uni), apiPath);
+    if (!script) return empty;
+    try {
+      // Separate world so same-origin page scripts cannot tamper with this fetch.
+      return (await win.webContents.executeJavaScriptInIsolatedWorld(1001, [
+        { code: script },
+      ])) as BrightspaceFetchResult;
+    } catch {
+      return empty;
+    }
+  };
+
+  const verifyLmsSession = async (win: BrowserWindow, uni: UniversityProfile): Promise<boolean> => {
+    if (uni.lms?.driver === "moodle_lms") {
+      const result = moodleResponseData((await executeLmsFetch(win, uni, moodleCoursesCall)).data);
+      return (
+        "data" in result && Array.isArray((result.data as { courses?: unknown } | null)?.courses)
+      );
+    }
+    const result = await executeLmsFetch(
+      win,
+      uni,
+      canvasCoursesPath.replace("per_page=50", "per_page=1"),
+    );
+    return result.status === 200 && result.isJson && Array.isArray(result.data);
+  };
+
   const verifyAuthenticatedInWindow = async (win: BrowserWindow): Promise<boolean> => {
     const versions = await executeSameOriginFetch(win, "/d2l/api/versions/");
     if (versions.status !== 200 || !versions.isJson || !Array.isArray(versions.data)) return false;
@@ -560,6 +611,7 @@ export function createElectronBrightspaceBridge(
       readonly expectedOrigin: string;
       readonly universityId: UniversityId;
       readonly isBrightspace: boolean;
+      readonly sessionOnly?: boolean;
       readonly ssoButtonPattern?: string | undefined;
       readonly isCancelled: () => boolean;
       readonly signal?: AbortSignal | undefined;
@@ -606,6 +658,19 @@ export function createElectronBrightspaceBridge(
         resolve({ outcome, landedUrl: finalUrl });
       };
 
+      const shouldBlock = (url: string): boolean => {
+        if (isSsoLogoutUrl(url)) return true;
+        if (!opts.sessionOnly) return false;
+        try {
+          const parsed = new URL(url);
+          return (
+            parsed.origin !== opts.expectedOrigin || /^\/logout(?:\/|$)/i.test(parsed.pathname)
+          );
+        } catch {
+          return true;
+        }
+      };
+
       const onAbort = () => finish("cancelled", "");
       const onClosed = () => finish("cancelled", "");
       const onGone = () => finish("load_error", "");
@@ -619,7 +684,7 @@ export function createElectronBrightspaceBridge(
         if (!isMainFrame || settled) return;
         clearPendingTimer();
         // Never follow Banner's p_idm_logout / wsignout1.0 global sign-out bounce!
-        if (isSsoLogoutUrl(url)) {
+        if (shouldBlock(url)) {
           if (!win.isDestroyed()) wc.stop();
           finish("needs_reauth", url);
         }
@@ -632,7 +697,7 @@ export function createElectronBrightspaceBridge(
         _isInPlace?: boolean,
         isMainFrame = true,
       ) => {
-        if (!isMainFrame || settled || !isSsoLogoutUrl(url)) return;
+        if (!isMainFrame || settled || !shouldBlock(url)) return;
         evt.preventDefault();
         finish("needs_reauth", url);
       };
@@ -645,7 +710,7 @@ export function createElectronBrightspaceBridge(
       ) => {
         if (!isMainFrame || settled) return;
         clearPendingTimer();
-        if (isSsoLogoutUrl(url)) {
+        if (shouldBlock(url)) {
           if (!win.isDestroyed()) wc.stop();
           finish("needs_reauth", url);
         }
@@ -671,6 +736,14 @@ export function createElectronBrightspaceBridge(
           return;
         }
         void (async () => {
+          if (opts.sessionOnly) {
+            const url = wc.getURL();
+            // Only the interactive sign-in window may navigate an IdP. The API call in the
+            // existing same-origin session, not the landing page's URL, verifies authorization.
+            const ready = isSessionLmsHomeUrl(url, getUniversity(opts.universityId));
+            finish(ready ? "landed" : "needs_reauth", url);
+            return;
+          }
           const dom = await inspectSsoPage(win, opts.ssoButtonPattern);
           if (settled) return;
           if (opts.isCancelled() || win.isDestroyed()) {
@@ -816,9 +889,11 @@ export function createElectronBrightspaceBridge(
       const overallTimer = setTimeout(() => {
         if (settled) return;
         const cur = win.isDestroyed() ? "" : wc.getURL();
-        const isReady = opts.isBrightspace
-          ? isBrightspaceHomeUrl(cur, opts.universityId)
-          : isPortalOriginReady(cur, opts.expectedOrigin);
+        const isReady = opts.sessionOnly
+          ? isSessionLmsHomeUrl(cur, getUniversity(opts.universityId))
+          : opts.isBrightspace
+            ? isBrightspaceHomeUrl(cur, opts.universityId)
+            : isPortalOriginReady(cur, opts.expectedOrigin);
         finish(isReady ? "landed" : "needs_reauth", cur);
       }, opts.timeoutMs ?? 25_000);
 
@@ -843,14 +918,17 @@ export function createElectronBrightspaceBridge(
     });
   };
 
-  const acquireBrightspaceWindow = async (
+  const acquireLmsWindow = async (
     universityId: UniversityId,
     forceRecreate = false,
     failedWin?: BrowserWindow,
     signal?: AbortSignal,
   ): Promise<AcquireWindowResult> => {
     const uni = getUniversity(universityId);
-    const origin = uni.brightspaceOrigin;
+    const origin = lmsOrigin(uni);
+    const sessionOnly = !isBrightspaceLms(uni);
+    const home = (url: string) =>
+      sessionOnly ? isSessionLmsHomeUrl(url, uni) : isBrightspaceHomeUrl(url, universityId);
     const slot = getOrCreateSlot(brightspaceSlotKey(universityId), universityId, origin);
     clearTimeout(slot.idleTimer);
     slot.idleTimer = undefined;
@@ -863,7 +941,7 @@ export function createElectronBrightspaceBridge(
       slot.win &&
       slot.win !== failedWin &&
       !slot.win.isDestroyed() &&
-      isBrightspaceHomeUrl(slot.win.webContents.getURL(), universityId)
+      home(slot.win.webContents.getURL())
     ) {
       return { win: slot.win, redirectedToSso: false, landedUrl: slot.win.webContents.getURL() };
     }
@@ -872,7 +950,7 @@ export function createElectronBrightspaceBridge(
       !forceRecreate &&
       slot.win &&
       !slot.win.isDestroyed() &&
-      isBrightspaceHomeUrl(slot.win.webContents.getURL(), universityId)
+      home(slot.win.webContents.getURL())
     ) {
       return { win: slot.win, redirectedToSso: false, landedUrl: slot.win.webContents.getURL() };
     }
@@ -887,7 +965,7 @@ export function createElectronBrightspaceBridge(
         !forceRecreate &&
         slot.win &&
         !slot.win.isDestroyed() &&
-        isBrightspaceHomeUrl(slot.win.webContents.getURL(), universityId)
+        home(slot.win.webContents.getURL())
       ) {
         return { win: slot.win, redirectedToSso: false, landedUrl: slot.win.webContents.getURL() };
       }
@@ -897,7 +975,7 @@ export function createElectronBrightspaceBridge(
         slot.win &&
         slot.win !== failedWin &&
         !slot.win.isDestroyed() &&
-        isBrightspaceHomeUrl(slot.win.webContents.getURL(), universityId)
+        home(slot.win.webContents.getURL())
       ) {
         return { win: slot.win, redirectedToSso: false, landedUrl: slot.win.webContents.getURL() };
       }
@@ -934,11 +1012,13 @@ export function createElectronBrightspaceBridge(
       let chain: Awaited<ReturnType<typeof waitForSsoChain>>;
       try {
         chain = await waitForSsoChain(win, {
-          entryUrl: `${origin}/d2l/home`,
+          entryUrl: lmsHomeUrl(uni),
           expectedOrigin: origin,
           universityId,
-          isBrightspace: true,
-          ssoButtonPattern: uni.lms?.ssoButtonPattern,
+          isBrightspace: !sessionOnly,
+          sessionOnly,
+          ssoButtonPattern:
+            uni.lms?.driver === "brightspace_d2l" ? uni.lms.ssoButtonPattern : undefined,
           isCancelled: () => slot.generation !== gen,
           signal,
         });
@@ -983,7 +1063,7 @@ export function createElectronBrightspaceBridge(
   };
 
   const beginSync = async (universityId: UniversityId): Promise<void> => {
-    await acquireBrightspaceWindow(universityId);
+    if (isBrightspaceLms(getUniversity(universityId))) await acquireLmsWindow(universityId);
   };
 
   const endSync = async (): Promise<void> => {
@@ -1002,7 +1082,7 @@ export function createElectronBrightspaceBridge(
       if (signal?.aborted) {
         return { res: { status: 0, data: null, isJson: false, redirectedToSso: false }, win: null };
       }
-      const { win, redirectedToSso } = await acquireBrightspaceWindow(
+      const { win, redirectedToSso } = await acquireLmsWindow(
         universityId,
         forceRecreate,
         failedWin,
@@ -1019,16 +1099,15 @@ export function createElectronBrightspaceBridge(
       }
 
       const uni = getUniversity(universityId);
-      const slot = getOrCreateSlot(
-        brightspaceSlotKey(universityId),
-        universityId,
-        uni.brightspaceOrigin,
-      );
+      const origin = lmsOrigin(uni);
+      const slot = getOrCreateSlot(brightspaceSlotKey(universityId), universityId, origin);
       slot.inFlight += 1;
       clearTimeout(slot.idleTimer);
       slot.idleTimer = undefined;
       try {
-        const res = await executeSameOriginFetch(win, apiPath);
+        const res = !isBrightspaceLms(uni)
+          ? await executeLmsFetch(win, uni, apiPath)
+          : await executeSameOriginFetch(win, apiPath);
         return { res, win };
       } finally {
         slot.inFlight = Math.max(0, slot.inFlight - 1);
@@ -1054,7 +1133,18 @@ export function createElectronBrightspaceBridge(
       c.expirationDate === undefined || c.expirationDate > nowSec + 30;
 
     try {
-      const bsCookies = await bsSession.cookies.get({ url: uni.brightspaceOrigin });
+      if (uni.lms?.driver === "moodle_lms") {
+        const cookies = await bsSession.cookies.get({ url: lmsHomeUrl(uni) });
+        return cookies.some((c) => isLive(c) && c.name.startsWith("MoodleSession") && !!c.value);
+      }
+      if (uni.lms?.driver === "canvas_lms") {
+        const cookies = await bsSession.cookies.get({
+          url: uni.lms.origin,
+          name: "canvas_session",
+        });
+        return cookies.some((c) => isLive(c) && c.value.length > 0);
+      }
+      const bsCookies = await bsSession.cookies.get({ url: lmsOrigin(uni) });
       const hasBsSession = bsCookies.some(
         (c) => isLive(c) && /^d2l(?:Secure)?SessionVal$/i.test(c.name) && c.value.length > 0,
       );
@@ -1079,13 +1169,15 @@ export function createElectronBrightspaceBridge(
   const checkSession = async (universityId: UniversityId): Promise<boolean> => {
     const slotKey = brightspaceSlotKey(universityId);
     const uni = getUniversity(universityId);
-    const slot = getOrCreateSlot(slotKey, universityId, uni.brightspaceOrigin);
+    const slot = getOrCreateSlot(slotKey, universityId, lmsOrigin(uni));
     try {
-      const { win, redirectedToSso } = await acquireBrightspaceWindow(universityId);
+      const { win, redirectedToSso } = await acquireLmsWindow(universityId);
       if (redirectedToSso || !win) return false;
       slot.inFlight += 1;
       try {
-        return await verifyAuthenticatedInWindow(win);
+        return !isBrightspaceLms(uni)
+          ? await verifyLmsSession(win, uni)
+          : await verifyAuthenticatedInWindow(win);
       } finally {
         slot.inFlight = Math.max(0, slot.inFlight - 1);
       }
@@ -1116,7 +1208,7 @@ export function createElectronBrightspaceBridge(
     const safeParent = parent && !parent.isDestroyed() ? parent : null;
 
     let targetPlatform: ConnectionProvider = platform;
-    let startUrl = `${uni.brightspaceOrigin}/d2l/home`;
+    let startUrl = lmsHomeUrl(uni);
     let windowTitle = `Sign in to ${uni.shortName} — Hayzen`;
 
     const sisStart = sisEntryUrl(uni);
@@ -1252,7 +1344,10 @@ export function createElectronBrightspaceBridge(
           if (targetPlatform === "brightspace") {
             // Verify real authenticated session inside the same-origin Brightspace window
             // (Brightspace /d2l/home returns an HTTP 200 JS-redirect stub before /d2l/login).
-            if (await verifyAuthenticatedInWindow(win)) {
+            const authenticated = !isBrightspaceLms(uni)
+              ? await verifyLmsSession(win, uni)
+              : await verifyAuthenticatedInWindow(win);
+            if (authenticated) {
               void finish();
             }
           } else if (targetPlatform === "banner_sis" || uni.audit?.driver === "peoplesoft_cs") {
@@ -1628,7 +1723,15 @@ export function createElectronBrightspaceBridge(
   const fetchBinary = async (universityId: UniversityId, apiPath: string, signal?: AbortSignal) => {
     const uni = getUniversity(universityId);
     const bsSession = await getReadySession(universityId);
-    const expectedOrigin = new URL(uni.brightspaceOrigin).origin;
+    if (!isBrightspaceLms(uni)) {
+      return {
+        status: 404,
+        bytes: Buffer.alloc(0),
+        contentType: "application/octet-stream",
+        redirectedToSso: false,
+      };
+    }
+    const expectedOrigin = new URL(lmsOrigin(uni)).origin;
 
     const resolveSafeUrl = (candidate: string, base: string): string | null => {
       if (!candidate || /^(?:\/\/|\/\\|\\)/.test(candidate)) return null;

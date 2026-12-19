@@ -7,4 +7,5 @@ export { resolveGoogleOAuthClient } from "./classroom/google-oauth.js";
 export * from "./store/sqlite-store.js";
 export * from "./secrets/file-secret-store.js";
 export * from "./sync/pairing.js";
+export { companionTlsFromEnv } from "./sync/companion-tls.js";
 export type { DesktopNotifier } from "./notifications/scheduler.js";

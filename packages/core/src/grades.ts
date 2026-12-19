@@ -33,6 +33,8 @@ export interface CourseGradesResult {
   readonly planInputs?: ReadonlyArray<{ id: string; title: string; weight: number }>;
   readonly examBlocked: boolean;
   readonly effectiveWeights: Readonly<Record<string, number>>;
+  /** Confirmed plan: attainable course-point gain from one open score moving 0→100, others held at their low bound. */
+  readonly marginalPoints?: Readonly<Record<string, number>>;
   /** IDs of assessments currently dropped under category drop-lowest rules (unattempted/missed work drops first). */
   readonly droppedAssessmentIds: ReadonlyArray<AssessmentId>;
 }

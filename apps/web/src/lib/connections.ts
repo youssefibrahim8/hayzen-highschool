@@ -1,4 +1,10 @@
-import type { Connection, ConnectionProvider, ConnectionState } from "@hayzen/contracts";
+import type {
+  Connection,
+  ConnectionProvider,
+  ConnectionState,
+  UniversityManifestSummary,
+} from "@hayzen/contracts";
+import { lmsName } from "./schools";
 
 export const CONNECTION_WORD: Readonly<Record<ConnectionState, string>> = {
   disconnected: "Not connected",
@@ -84,4 +90,14 @@ export function overallState(connections: ReadonlyArray<Connection> | undefined)
     if (states.includes(s)) return s;
   }
   return "disconnected";
+}
+
+export function providerName(
+  provider: ConnectionProvider,
+  summary: UniversityManifestSummary | undefined,
+): string {
+  if (provider === "brightspace" && summary?.drivers.includes("moodle_lms")) return "Moodle";
+  if (provider === "brightspace" && summary?.drivers.includes("canvas_lms")) return "Canvas";
+  // Ontario high school boards run Brightspace as the provincial VLE.
+  return provider === "brightspace" ? lmsName(summary) : PROVIDER_LABEL[provider].name;
 }

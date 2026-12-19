@@ -68,6 +68,16 @@ function moduleLeaf(modulePath: string | undefined): string | null {
   return parts.length > 0 ? parts[parts.length - 1]! : null;
 }
 
+export function materialSubtitle(material: CourseMaterial, hideModulePath = false): string {
+  const leaf = hideModulePath ? null : moduleLeaf(material.modulePath);
+  const titleKey = material.title.trim().toLowerCase();
+  const fileName =
+    material.mimeType === NOTEBOOK_MIME_TYPE || material.fileName.trim().toLowerCase() === titleKey
+      ? null
+      : material.fileName;
+  return [leaf, fileName, materialMeta(material) || null].filter(Boolean).join(" · ");
+}
+
 /**
  * A material row: click opens it in the Side View, drag attaches it to the AI composer.
  * Outside a folder it names the file's module; inside one, `hideModulePath` keeps it from repeating the folder.
@@ -120,13 +130,7 @@ export function MaterialRow({
           {material.title}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {[
-            hideModulePath ? null : moduleLeaf(material.modulePath),
-            material.fileName,
-            materialMeta(material) || null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          {materialSubtitle(material, hideModulePath)}
         </span>
       </span>
       {trailing}

@@ -50,3 +50,7 @@ The hayzen.ca landing page (`apps/site`) shows the logos of AI providers Hayzen 
 [`@lobehub/icons-static-svg`](https://github.com/lobehub/lobe-icons) (MIT). The logos and names are
 trademarks of their respective owners, are used only to identify those services, and do not imply
 affiliation or endorsement.
+
+## Mozilla PDF.js
+
+The offline PDF extractor redistributes the pinned `pdfjs-dist` build (Apache License 2.0), its CMaps, and its standard fonts. The desktop resource bundle includes the upstream `LICENSE`, `cmaps/LICENSE`, `standard_fonts/LICENSE_FOXIT`, and `standard_fonts/LICENSE_LIBERATION`.

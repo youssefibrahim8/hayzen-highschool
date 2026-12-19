@@ -106,6 +106,8 @@ export const AppSettingsSchema = z.object({
   /** Master switch for desktop notifications (deadlines, exams, classes, grades) while Hayzen is open. */
   reminders: z.boolean().default(false),
   notifications: NotificationPrefsSchema.prefault({}),
+  /** Desktop-only opt-in: re-sync the LMS in the background with the existing session while Hayzen is open. */
+  backgroundSync: z.boolean().default(false),
   timezone: IanaTimezoneSchema.default("America/Toronto"),
   universityId: UniversityIdSchema.default("carleton"),
   mcpEnabled: z.boolean().default(false),

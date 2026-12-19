@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "~/components/bits";
+import { CampusExportPreview } from "~/components/CampusExportPreview";
 import { CapabilityChips, useUniversities } from "~/components/ConnectSheet";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -59,7 +60,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { ClassroomConnect } from "~/components/ClassroomConnect";
-import { isSecondary, lmsName, schoolGroup, sortSchools } from "~/lib/schools";
+import { isSecondary, schoolGroup, sortSchools } from "~/lib/schools";
 import { Spinner } from "~/components/ui/spinner";
 import { Privacy } from "~/components/Privacy";
 import { Switch } from "~/components/ui/switch";
@@ -67,7 +68,7 @@ import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import {
   CONNECTION_WORD,
   connectionOf,
-  PROVIDER_LABEL,
+  providerName,
   PROVIDER_ORDER,
   stateDot,
 } from "~/lib/connections";
@@ -90,7 +91,7 @@ import { THEME_PRESETS, type ThemeSwatch } from "~/lib/themes";
 import { ThemeGallery } from "~/components/ThemeGallery";
 import { QrCode } from "~/components/QrCode";
 import { ProviderLogo } from "~/components/ProviderLogo";
-import { modelFullName } from "~/components/chat/modelName";
+import { catalogModelName, modelFullName } from "~/components/chat/modelName";
 import { isReady, useProviderList } from "~/components/chat/providers";
 import { providerList } from "~/components/chat/providerList";
 import { useThemeGallery } from "~/lib/useThemeGallery";
@@ -890,6 +891,20 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
           />
         )}
 
+        <SettingsRow
+          title="Workspace tour"
+          description="Find your grades, study materials and assistant in the app."
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void navigate({ to: "/", search: { tour: true } })}
+            >
+              Take the tour
+            </Button>
+          }
+        />
+
         {visiblePlatforms.map((p) => {
           const c = connectionOf(semester?.connections, p);
           const isThisSyncing = syncing && syncProgress?.platform === p;
@@ -912,7 +927,7 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium text-foreground">
-                    {p === "brightspace" ? lmsName(summary) : PROVIDER_LABEL[p].name}
+                    {providerName(p, summary)}
                   </span>
                   <span
                     className={cx(
@@ -959,6 +974,25 @@ function University({ onError }: { readonly onError: (m: string | null) => void 
         })}
 
         {showClassroom && <ClassroomConnect className="px-4 py-3" />}
+        {mode === "live" && Boolean(window.hayzen) && (
+          <SettingsRow
+            title="Refresh Brightspace courses in the background"
+            description="While Hayzen is open, re-sync your courses about every 30 minutes with your current sign-in, outside quiet hours. It never asks you to sign in. SIS and degree audit still sync manually."
+            control={
+              <Switch
+                aria-label="Refresh Brightspace courses in the background"
+                checked={settings?.backgroundSync ?? false}
+                disabled={!settings}
+                onCheckedChange={(checked) => {
+                  onError(null);
+                  void updateSettings({ backgroundSync: checked }).catch((e) =>
+                    onError(errorMessage(e)),
+                  );
+                }}
+              />
+            }
+          />
+        )}
 
         <div className="flex flex-wrap items-center justify-end gap-2 bg-muted/20 px-4 py-2.5">
           {anyConnected && mode === "live" && (
@@ -1117,9 +1151,17 @@ function ChatGptCard({
           </div>
           <p className="text-xs leading-normal text-muted-foreground">
             {signedIn
-              ? `Signed in${email ? ` as ${email}` : ""}. Hayzen uses your existing subscription.`
-              : "Sign in once with your ChatGPT account — no API key, nothing extra to pay for."}
+              ? `Signed in${email ? ` as ${email}` : ""}. AI requests use your ChatGPT plan allowance and any credits you’ve allowed.`
+              : "No API key needed. AI requests use your ChatGPT plan allowance, which can be shared with Codex."}
           </p>
+          <a
+            className="inline-block text-xs text-foreground underline underline-offset-2"
+            href="https://chatgpt.com/settings/usage"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Manage ChatGPT app limits
+          </a>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {signedIn ? (
@@ -1156,13 +1198,21 @@ function ChatGptCard({
 
 const PROVIDER_BLURB: Partial<Record<AiProviderId, string>> = {
   claude_cli: "Your local Claude Code subscription — no API key.",
-  agy_cli: "Your Antigravity / Google subscription via agy — no API key.",
-  codex_cli: "Your local ChatGPT / Codex CLI login — no API key.",
+  agy_cli:
+    "Uses your configured Antigravity CLI account and its applicable limits. Not Gemini web chat or NotebookLM.",
+  codex_cli: "Uses the allowance tied to your local Codex CLI login. No API key.",
   ollama: "Free and fully local. Runs models on this computer.",
   openai_compat: "OpenAI, OpenRouter, Groq, LM Studio or any OpenAI-compatible endpoint.",
   anthropic: "Claude models with your Anthropic API key.",
-  gemini: "Google Gemini with your AI Studio API key.",
+  gemini:
+    "Use a Google AI Studio key. Eligible Gemini API models have a free tier with separate limits.",
 };
+
+export function providerModelSubtitle(model: string): string | null {
+  const friendly = modelFullName(model);
+  if (!friendly || friendly.toLowerCase() === "default model") return null;
+  return friendly;
+}
 
 function ProviderCard({
   p,
@@ -1177,6 +1227,8 @@ function ProviderCard({
   const [model, setModel] = useState(p.model);
   const [baseUrl, setBaseUrl] = useState(p.baseUrl ?? "");
   const [models, setModels] = useState<string[] | null>(null);
+  const [modelNames, setModelNames] = useState<Record<string, string>>({});
+  const [customModel, setCustomModel] = useState(false);
   const [busy, setBusy] = useState<"save" | "test" | "remove" | null>(null);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1187,7 +1239,12 @@ function ProviderCard({
   useEffect(() => {
     setModel(p.model);
     setBaseUrl(p.baseUrl ?? "");
-  }, [p.model, p.baseUrl]);
+    setModels(null);
+    setModelNames({});
+  }, [p.id, p.baseUrl]);
+  useEffect(() => {
+    setModel(p.model);
+  }, [p.model]);
 
   const dirty =
     (!p.enabled && !p.requiresKey) ||
@@ -1228,7 +1285,10 @@ function ProviderCard({
     try {
       const r = await transport.call("ai.provider.test", { id: p.id });
       setResult({ ok: r.ok, message: r.message });
-      if (r.models?.length && (!cli || r.models.length > 1)) setModels(r.models);
+      if (r.ok && r.models) {
+        setModels(r.models);
+        setModelNames(r.modelNames ?? {});
+      }
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -1250,7 +1310,17 @@ function ProviderCard({
     }
   };
 
-  const modelOptions = models ? Array.from(new Set([p.model, ...models])).filter(Boolean) : null;
+  const modelOptions =
+    models?.length && !customModel ? [...new Set([model, ...models].filter(Boolean))] : null;
+  const modelSubtitle = providerModelSubtitle(model);
+  const modelHint =
+    p.id === "agy_cli"
+      ? "Use the provider default or paste an exact ID from agy models."
+      : p.id === "codex_cli"
+        ? "Use the Codex default or enter an exact ID supported by your CLI and account."
+        : p.id === "claude_cli"
+          ? "Use an exact ID or a Claude Code alias such as opus or sonnet."
+          : "Test the saved connection to load models from this provider.";
 
   return (
     <div className="overflow-hidden rounded-xl border border-border/60 bg-card/40 shadow-xs/5">
@@ -1310,32 +1380,43 @@ function ProviderCard({
               </FieldBlock>
             )}
 
-            <FieldBlock
-              label="Default model"
-              hint="You can also switch models per message from the composer."
-            >
+            <FieldBlock label="Default model" hint={modelHint}>
               {modelOptions ? (
                 <Select value={model} onValueChange={(v) => v && setModel(v)}>
                   <SelectTrigger size="sm" aria-label="Default model">
-                    <SelectValue>{modelFullName(model)}</SelectValue>
+                    <SelectValue>{catalogModelName(model, modelNames[model])}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {modelOptions.map((m) => (
                       <SelectItem key={m} value={m}>
-                        {modelFullName(m)}
+                        {catalogModelName(m, modelNames[m])}
+                        {!models?.includes(m) && " (not listed)"}
                       </SelectItem>
                     ))}
                   </SelectPopup>
                 </Select>
               ) : (
-                <Input
-                  size="sm"
-                  font="mono"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  spellCheck={false}
-                />
+                <>
+                  {modelSubtitle && <p className="text-sm text-foreground">{modelSubtitle}</p>}
+                  <Input
+                    aria-label="Exact model ID"
+                    size="sm"
+                    font="mono"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    spellCheck={false}
+                  />
+                </>
               )}
+              {models?.length ? (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-2"
+                  onClick={() => setCustomModel((v) => !v)}
+                >
+                  {customModel ? "Use the provider’s model list" : "Enter an exact model ID"}
+                </button>
+              ) : null}
             </FieldBlock>
 
             {showBaseUrl && (
@@ -1428,7 +1509,7 @@ const PROVIDER_GROUPS: ReadonlyArray<{
   },
   {
     title: "Local models",
-    note: "Private and free — nothing leaves this computer.",
+    note: "No cloud AI quota when you connect to Ollama on this computer.",
     ids: ["ollama"],
   },
   {
@@ -1456,6 +1537,42 @@ function AiProviders() {
 
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-border px-4 py-3">
+        <h3 className="text-sm font-semibold text-foreground">
+          Keep your Codex allowance for coding
+        </h3>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Choose Gemini with an AI Studio API key, or run a model locally with Ollama. Gemini limits
+          and pricing are separate from your ChatGPT plan. Don’t send personal or confidential
+          material on the Gemini free tier. Select the provider in Ask before sending.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground">
+          <a
+            className="underline underline-offset-2"
+            href="https://aistudio.google.com/app/apikey"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Get a Gemini API key
+          </a>
+          <a
+            className="underline underline-offset-2"
+            href="https://ai.google.dev/gemini-api/docs/pricing"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Gemini pricing &amp; data usage
+          </a>
+          <a
+            className="underline underline-offset-2"
+            href="https://ollama.com/download"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Get Ollama
+          </a>
+        </div>
+      </div>
       <ChatGptCard provider={chatgpt} onChanged={load} />
       {(error || providers?.some((p) => p.unavailable)) && (
         <Alert variant="error">
@@ -1513,6 +1630,8 @@ interface LanTargetView {
 
 interface LanStatusView {
   readonly lanEnabled: boolean;
+  readonly lanTransport?: "https" | "http";
+  readonly lanTransportError?: string | null;
   readonly lanPort: number | null;
   readonly lanUrls: ReadonlyArray<string>;
   readonly lanTargets?: ReadonlyArray<LanTargetView>;
@@ -1544,6 +1663,7 @@ function DevicesGroup() {
   const [justPairedName, setJustPairedName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [lanBusy, setLanBusy] = useState(false);
+  const [lanConfirmOpen, setLanConfirmOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
@@ -1552,6 +1672,7 @@ function DevicesGroup() {
   const aliveRef = useRef(true);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const knownDeviceIdsRef = useRef<Set<string>>(new Set());
+  const showQrButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -1637,10 +1758,21 @@ function DevicesGroup() {
       setTick(Date.now());
       setSelectedAddress(res.lanTargets?.[0]?.address ?? null);
     } catch (e) {
-      if (aliveRef.current) setError(errorMessage(e));
+      if (aliveRef.current) {
+        setError(errorMessage(e));
+        loadLanStatus();
+      }
     } finally {
       if (aliveRef.current) setBusy(false);
     }
+  };
+
+  const requestQrCode = () => {
+    if (!lanStatus?.lanEnabled && lanStatus?.lanTransport !== "https") {
+      setLanConfirmOpen(true);
+      return;
+    }
+    void showQrCode();
   };
 
   const toggleLan = async (enabled: boolean) => {
@@ -1656,7 +1788,10 @@ function DevicesGroup() {
       setLanStatus(next);
       if (!enabled) setGrant(null);
     } catch (e) {
-      if (aliveRef.current) setError(errorMessage(e));
+      if (aliveRef.current) {
+        setError(errorMessage(e));
+        loadLanStatus();
+      }
     } finally {
       if (aliveRef.current) setLanBusy(false);
     }
@@ -1705,7 +1840,13 @@ function DevicesGroup() {
           title="Pair an iPad or tablet"
           description="Scan a QR code with the iPad Camera, then add Hayzen to the Home Screen for a full-screen Apple Pencil notebook. No App Store or cloud needed."
           control={
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void showQrCode()}>
+            <Button
+              ref={showQrButtonRef}
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={requestQrCode}
+            >
               {busy ? <Spinner /> : <QrCodeIcon />}
               {grant ? "New QR code" : "Show QR code"}
             </Button>
@@ -1815,6 +1956,16 @@ function DevicesGroup() {
                     <Button size="xs" variant="ghost" onClick={() => setGrant(null)}>
                       Hide
                     </Button>
+                    {lanStatus?.lanEnabled && devices.length === 0 && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={lanBusy}
+                        onClick={() => void toggleLan(false)}
+                      >
+                        Turn off Wi-Fi
+                      </Button>
+                    )}
                     <span className="ml-auto text-[0.68rem] text-muted-foreground">
                       Code:{" "}
                       <code className="rounded bg-card px-1.5 py-0.5 font-mono text-foreground ring-1 ring-border">
@@ -1824,7 +1975,9 @@ function DevicesGroup() {
                   </div>
 
                   <p className="text-[0.68rem] text-muted-foreground">
-                    If your firewall asks, allow Hayzen on private networks.
+                    {lanStatus?.lanTransport === "https"
+                      ? "Open the HTTPS link only if your tablet trusts the certificate. Do not continue past a trust warning."
+                      : "This link uses unencrypted HTTP. Use a trusted private network or encrypted overlay, never public Wi-Fi."}
                   </p>
                 </div>
               </div>
@@ -1846,8 +1999,12 @@ function DevicesGroup() {
           title="Allow iPad over local Wi-Fi"
           description={
             lanStatus?.lanEnabled
-              ? `Listening on local Wi-Fi (port ${lanStatus.lanPort ?? 47821}) for paired tablets only. Settings, AI keys, and MCP stay loopback-only.`
-              : "Off (loopback only). Turns on automatically when you show a QR code."
+              ? lanStatus.lanTransport === "https"
+                ? "On · HTTPS with your configured certificate. Only paired tablets can access study data."
+                : "On · Unencrypted HTTP. Use only on a trusted private network or encrypted overlay."
+              : lanStatus?.lanTransport === "https"
+                ? "Off · HTTPS required. No unencrypted fallback."
+                : "Off (loopback only). Turn this on or confirm when showing a QR code to pair over unencrypted HTTP."
           }
           control={
             <Switch
@@ -1858,6 +2015,23 @@ function DevicesGroup() {
             />
           }
         />
+
+        {lanStatus?.lanTransportError && !lanStatus.lanEnabled && (
+          <SettingsRow
+            title="Secure pairing unavailable"
+            description={lanStatus.lanTransportError}
+            control={
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={lanBusy}
+                onClick={() => void toggleLan(false)}
+              >
+                Forget saved HTTPS preference
+              </Button>
+            }
+          />
+        )}
 
         {devices.map((d) => (
           <SettingsRow
@@ -1892,6 +2066,33 @@ function DevicesGroup() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+
+      <Dialog open={lanConfirmOpen} onOpenChange={setLanConfirmOpen}>
+        <DialogPopup className="max-w-md" finalFocus={showQrButtonRef}>
+          <DialogHeader>
+            <DialogTitle>Allow iPad over local Wi-Fi?</DialogTitle>
+            <DialogDescription>
+              Hayzen will listen on your local Wi-Fi over unencrypted HTTP so your iPad can pair and
+              read study files. Use this only on a trusted private network or encrypted overlay,
+              never public Wi-Fi.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setLanConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setLanConfirmOpen(false);
+                void showQrCode();
+              }}
+            >
+              Turn on Wi-Fi &amp; show QR
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }
@@ -1993,6 +2194,8 @@ function DataGroup() {
   const [error, setError] = useState<string | null>(null);
   const [wipeOpen, setWipeOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
+  const wipeTriggerRef = useRef<HTMLButtonElement>(null);
+  const wipeInputRef = useRef<HTMLInputElement>(null);
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -2056,6 +2259,7 @@ function DataGroup() {
           description="Deletes courses, history, chats and saved keys from this computer. This can't be undone."
           control={
             <Button
+              ref={wipeTriggerRef}
               size="sm"
               variant="destructive-outline"
               disabled={mode === "offline"}
@@ -2078,7 +2282,7 @@ function DataGroup() {
       )}
 
       <Dialog open={wipeOpen} onOpenChange={setWipeOpen}>
-        <DialogPopup className="max-w-md">
+        <DialogPopup className="max-w-md" initialFocus={wipeInputRef} finalFocus={wipeTriggerRef}>
           <DialogHeader>
             <DialogTitle>Wipe everything?</DialogTitle>
             <DialogDescription>
@@ -2089,10 +2293,10 @@ function DataGroup() {
           <DialogPanel>
             <FieldBlock label='Type "delete" to confirm'>
               <Input
+                ref={wipeInputRef}
                 value={confirmText}
                 onChange={(e) => setConfirmText(e.target.value)}
                 placeholder="delete"
-                autoFocus
               />
             </FieldBlock>
           </DialogPanel>
@@ -2231,14 +2435,43 @@ function UpdatesGroup() {
   );
 }
 
+export function pickActiveSettingsSection(
+  sections: ReadonlyArray<{ readonly id: string; readonly top: number }>,
+  scroller: {
+    readonly top: number;
+    readonly scrollTop: number;
+    readonly clientHeight: number;
+    readonly scrollHeight: number;
+  },
+  stickyOffset: number,
+): string | null {
+  if (sections.length === 0) return null;
+  if (scroller.scrollTop <= 8) return sections[0]!.id;
+  if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8) {
+    return sections[sections.length - 1]!.id;
+  }
+  const threshold = scroller.top + stickyOffset;
+  let active = sections[0]!.id;
+  for (const section of sections) {
+    if (section.top <= threshold) active = section.id;
+    else break;
+  }
+  return active;
+}
+
 export default function SettingsPage() {
   const hash = useRouterState({ select: (s) => s.location.hash });
   const [error, setError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string>(hash || "appearance");
+  const navRef = useRef<HTMLElement>(null);
+  const jumpLockUntilRef = useRef(0);
+
+  const visibleSections = SECTIONS.filter(([id]) => id !== "updates" || HAS_UPDATER);
 
   useEffect(() => {
     if (!hash) return;
     setActiveSection(hash);
+    jumpLockUntilRef.current = Date.now() + 650;
     const t = setTimeout(
       () => document.getElementById(hash)?.scrollIntoView({ block: "start", behavior: "smooth" }),
       60,
@@ -2246,20 +2479,80 @@ export default function SettingsPage() {
     return () => clearTimeout(t);
   }, [hash]);
 
+  useEffect(() => {
+    const scroller = document.getElementById("main");
+    if (!scroller) return;
+    const ids = SECTIONS.filter(([id]) => id !== "updates" || HAS_UPDATER).map(([id]) => id);
+    let resyncTimer: ReturnType<typeof setTimeout> | null = null;
+    const sync = () => {
+      const remaining = jumpLockUntilRef.current - Date.now();
+      if (remaining > 0) {
+        if (!resyncTimer) {
+          resyncTimer = setTimeout(() => {
+            resyncTimer = null;
+            sync();
+          }, remaining + 20);
+        }
+        return;
+      }
+      if (resyncTimer) {
+        clearTimeout(resyncTimer);
+        resyncTimer = null;
+      }
+      const scrollerRect = scroller.getBoundingClientRect();
+      const stickyOffset = (navRef.current?.getBoundingClientRect().height ?? 48) + 24;
+      const sections: Array<{ id: string; top: number }> = [];
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el) sections.push({ id, top: el.getBoundingClientRect().top });
+      }
+      const next = pickActiveSettingsSection(
+        sections,
+        {
+          top: scrollerRect.top,
+          scrollTop: scroller.scrollTop,
+          clientHeight: scroller.clientHeight,
+          scrollHeight: scroller.scrollHeight,
+        },
+        stickyOffset,
+      );
+      if (next) setActiveSection((prev) => (prev === next ? prev : next));
+    };
+    const unlock = () => {
+      jumpLockUntilRef.current = 0;
+    };
+    scroller.addEventListener("scroll", sync, { passive: true });
+    scroller.addEventListener("wheel", unlock, { passive: true });
+    scroller.addEventListener("touchstart", unlock, { passive: true });
+    scroller.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+    return () => {
+      if (resyncTimer) clearTimeout(resyncTimer);
+      scroller.removeEventListener("scroll", sync);
+      scroller.removeEventListener("wheel", unlock);
+      scroller.removeEventListener("touchstart", unlock);
+      scroller.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
   return (
     <div className="enter mx-auto max-w-[820px] pb-16">
       <PageHeader title="Settings" />
 
       <nav
+        ref={navRef}
         aria-label="Settings sections"
         className="sticky top-0 z-10 -mx-1 mb-3 flex flex-wrap gap-1 border-b border-border/60 bg-background/90 px-1 py-2 backdrop-blur"
       >
-        {SECTIONS.filter(([id]) => id !== "updates" || HAS_UPDATER).map(([id, label]) => (
+        {visibleSections.map(([id, label]) => (
           <button
             type="button"
             key={id}
+            aria-current={activeSection === id ? "location" : undefined}
             onClick={() => {
               setActiveSection(id);
+              jumpLockUntilRef.current = Date.now() + 650;
               document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
             }}
             className={cx(
@@ -2300,7 +2593,7 @@ export default function SettingsPage() {
       <SettingsSection
         id="university"
         title="School"
-        note="One school sign-in connects your LMS (and, at universities, the SIS and degree audit). High schools can add Google Classroom."
+        note="Connect your school’s learning platform, plus the student portal and degree audit at universities. High schools can add Google Classroom."
       >
         <University onError={setError} />
       </SettingsSection>
@@ -2335,6 +2628,7 @@ export default function SettingsPage() {
 
       <SettingsSection id="data" title="Your data" note="Stored locally on this computer.">
         <DataGroup />
+        <CampusExportPreview />
       </SettingsSection>
 
       {HAS_UPDATER && (

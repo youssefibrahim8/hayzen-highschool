@@ -487,7 +487,7 @@ export function parseCourseBrightspacePayload(input: {
   /** Dropbox, quiz or grade entries folded into another item that is the same work. */
   readonly absorbed: ReadonlyArray<{ readonly id: AssessmentId; readonly into: AssessmentId }>;
 } {
-  const origin = getUniversity(input.universityId).brightspaceOrigin;
+  const origin = getUniversity(input.universityId).brightspaceOrigin ?? "";
   const orgId = input.course.brightspaceOrgId ?? input.course.id;
   const courseHome = `${origin}/d2l/home/${orgId}`;
   const observedMs = Date.parse(input.observedAt);
