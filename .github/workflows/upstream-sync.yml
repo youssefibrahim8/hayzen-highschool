@@ -40,6 +40,9 @@ jobs:
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+      # Pin gh to this repo: it otherwise prefers the `upstream` remote added below and would act on
+      # omaribrahim6/hayzen.
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
         with:
